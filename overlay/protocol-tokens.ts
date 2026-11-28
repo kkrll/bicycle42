@@ -8,8 +8,13 @@
 // host's view asks ("view" until "stop"), and again only when asked ("refresh") or after a change
 // the view made itself.
 //
-// A value the reviewer sets is the page's at once (a stylesheet of the layer's own, over the
-// page's), and stays until it is put back ("reset") or the page is loaded again. The agent is told
+// The page changing its theme while the view is up (a class or an attribute of the root element's,
+// the system's scheme) is told without being asked.
+//
+// A value the reviewer sets is the page's at once: written in the rule it is set for, in that
+// rule itself (so the cascade is the page's own: its layers, its specificity, its order), and put
+// back exactly; only a value with no rule named is in a stylesheet of the layer's own, over the
+// page's. It stays until it is put back ("reset") or the page is loaded again. The agent is told
 // by the host, in words: the overlay sends no note for it.
 // Its strings are the page's own text: the host draws them as text, never as markup.
 
@@ -21,8 +26,9 @@ export type TokenKind = "colour" | "size" | "time" | "ease" | "shadow" | "font" 
 export type TokenWhere = {
   scope: string
   value: string
-  /** The declaration in effect on the root element (the last rule in the stylesheets' order whose
-   *  selector the root element matches and whose at-rules hold): at most one of a variable's. */
+  /** The declaration the root element's value comes from, of those whose selector matches it and
+   *  whose conditions hold (at-rules, the stylesheet's media and whether it is on, an import's):
+   *  at most one of a variable's. */
   on?: true
   /** The value written is itself a colour (no `var()` in it): that colour. */
   lch?: Lch
@@ -50,7 +56,9 @@ export type Token = {
   /** A colour whose value is only its numbers: the function its uses wrap it in
    *  (`hsl(var(--x) / 0.5)`: "hsl"; told from the name and the numbers when no use says), and
    *  whether the numbers are written with commas (`15, 23, 42`, for `rgba(var(--x), 0.5)`). A
-   *  value set is to be written the same way, with no alpha of its own. */
+   *  value set is to be written the same way, with no alpha of its own. Not given when the
+   *  numbers carry an alpha of their own (`240 10% 4% / 0.5`): such a variable is not a colour
+   *  here, and is changed as text. */
   bare?: { fn: "hsl" | "rgb" | "oklch"; commas?: true }
   /** Registered (`@property`, or from script): its syntax, whether it inherits, its initial value. */
   registered?: { syntax: string; inherits: boolean; initial?: string }
@@ -62,14 +70,15 @@ export type Token = {
   uses: number
   /** Not in effect on the root element: a component's own. */
   local?: true
-  /** The reviewer's value where no rule is named for it (a variable no readable rule declares,
-   *  or none of whose rules is in effect on the root element): set on the root element's rule.
+  /** The reviewer's value where no rule is named for it (a variable no readable rule declares):
+   *  set on the root element's rule.
    *  A value set for a rule is that rule's (`where[i].set`). `value` is what it now comes to. */
   set?: string
   /** …and what it came to before. */
   was?: string
   /** A value is set and the page's own declaration still wins (an `!important` in a layer, a
-   *  registered property that will not take the value): what is shown is not what was set. */
+   *  registered property that will not take the value, a rule whose value does not show on the
+   *  rule's own elements, a rule that could not be written): what is shown is not what was set. */
   held?: true
 }
 
@@ -109,7 +118,8 @@ export type TokensView = {
 /** What the host's view asks. "view": it is shown, read the variables (and again on "refresh")
  *  until "stop". "set": this value for the variable, on the page at once, in one rule: `scope` is
  *  the rule's place in the variable's `where`; without it, the declaration in effect on the root
- *  element (`on`), or the root element's own rule when there is none. The other rules (another
+ *  element (`on`); else, of a variable the root element has none of (`local`), the first rule
+ *  listed; else the root element's own rule. The other rules (another
  *  theme's) keep theirs. An empty value puts that one back. "reset": every value put back. */
 export type TokensAct =
   | { type: "view" }

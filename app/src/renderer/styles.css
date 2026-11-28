@@ -3535,29 +3535,48 @@ details[open] > summary > .caret {
 }
 
 /* What a view has unsent and this message takes with it (store.ts, offerPending): chips over the
-   words, each taken out with its ×. */
+   words, in rows, each taken out with its ×. */
+.composer-pending-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  /* On the box's top edge, as tabs on a folder: the gap under the tabs is the box's own border. */
+  margin: 0 0 -7px;
+  position: relative;
+  z-index: 1;
+}
+
 .composer-pending {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap-reverse;
   gap: 2px;
-  /* Three rows of them, and the rest scrolled to: the bar says there are more. */
-  max-height: 86px;
+  /* Three rows of them, and the rest scrolled to: the count after them says there are more. */
+  max-height: 88px;
   overflow-y: auto;
   scrollbar-width: thin;
-  /* On the box's top edge, as tabs on a folder: the gap under the tabs is the box's own border. */
-  margin: 0 0 -7px;
-  padding: 0 6px;
-  position: relative;
-  z-index: 1;
+}
+
+/* How many there are, when not all show: words, not a chip, on the line of the row next the box. */
+.pending-count {
+  flex: none;
+  height: 28px;
+  padding-right: 4px;
+  line-height: 28px;
+  font-size: var(--text-control);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pending-count[hidden] {
+  display: none;
 }
 
 /* The box under tabs: its top left corner square, where the first tab stands. */
 .composer-box.tabbed {
   border-top-left-radius: 0;
-}
-
-.composer-pending {
-  padding-left: 0;
 }
 
 .pending-chip {

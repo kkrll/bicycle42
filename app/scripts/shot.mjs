@@ -68,6 +68,20 @@ const DS_MANY = `(async () => {
   window.__ds = out
 })()`
 
+/** The design system's picker: the first value a slider sends (after a value already set is put back) must move
+ *  no slider: what is over them may not come, go or change height then. Says the Hue slider's box before and after,
+ *  and is an error when they differ. */
+const DS_SLIDER_STAYS = `(async () => {
+  const box = () => { const r = document.querySelector('.ds-slider input[aria-label="Hue"]').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(",") }
+  const back = document.querySelector(".ds-where .text-btn")
+  if (back) { back.click(); await ${pause(250)} }
+  const before = box(), l = document.querySelector('.ds-slider input[aria-label="Lightness"]')
+  l.value = String(Number(l.value) - 0.1); l.dispatchEvent(new Event("input", { bubbles: true })); await ${pause(350)}
+  const after = box(), set = !!document.querySelector(".ds-big-was")
+  if (before !== after || !set) console.error("the Hue slider moved with the first value set: " + before + " → " + after + (set ? "" : " (and nothing was set)"))
+  return "Hue slider at " + before + ", after the first value set at " + after
+})()`
+
 /** name, mock scenario, then optional: extra query, script to run after load, ms to wait, size. */
 /** Presses the page's button that asks the agent to get the site running. */
 const START_SITE = `document.querySelector('.page-empty .page-actions .btn.primary').click()`
@@ -88,9 +102,9 @@ const SHOTS = [
   // One rule of two chosen as the one to change, and its value set (the other theme's is left).
   { name: "ds-rule", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--theme"]'), pause(100), click(".ds-where-row:nth-child(2) .ds-where-pick"), pause(100), setValue("#f4e9d8"), pause(200)], wait: 500 },
   // A variable that refers to another, one whose own rule holds it, and a value that is no colour.
-  { name: "ds-alias", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--accent"]')], wait: 500 },
+  { name: "ds-alias", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--accent"]')], wait: 500, report: DS_SLIDER_STAYS },
   { name: "ds-bare", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--background"]'), pause(100), setValue("#12")], wait: 500 },
-  { name: "ds-held", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--legacy-link"]'), pause(100), setValue("#b00020"), pause(200)], wait: 500 },
+  { name: "ds-held", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--legacy-link"]'), pause(100), setValue("#b00020"), pause(200)], wait: 500, report: DS_SLIDER_STAYS },
   // A narrow window: what is chosen lies over the list's foot.
   { name: "ds-narrow", mock: "review", query: "&device=ds", size: [900, 800], run: [click('.ds-swatch[title^="--brand-500"]')], wait: 500 },
   // Twenty values changed: the chips over the message box.

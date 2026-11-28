@@ -641,6 +641,25 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     return found && !found.images ? found : undefined
   }
   const menuId = "composer-menu"
+  // What goes with the message, as chips in rows over the box; past three rows the rest is
+  // scrolled to, and a count says there is more. (Measured without the count, which takes room
+  // from the chips: with it there, whether they fit would depend on whether it is.)
+  const pendingItems = createMemo(() => pendingSources().flatMap((src) => src.items()))
+  let pendingList: HTMLDivElement | undefined
+  let pendingCount: HTMLSpanElement | undefined
+  const countPending = () => {
+    if (!pendingList?.isConnected || !pendingCount) return
+    pendingCount.hidden = true
+    pendingCount.hidden = pendingList.scrollHeight <= pendingList.clientHeight + 1
+  }
+  const pendingRoom = new ResizeObserver(countPending)
+  createEffect(() => {
+    pendingItems()
+    pendingRoom.disconnect()
+    if (pendingList?.isConnected && pendingList.parentElement) pendingRoom.observe(pendingList.parentElement)
+    countPending()
+  })
+  onCleanup(() => pendingRoom.disconnect())
 
   return (
     <div class="composer">
@@ -648,8 +667,9 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
         <p class="form-error">{error()}</p>
       </Show>
       <Show when={pendingSources().length}>
-        <div class="composer-pending" aria-label="Goes with this message">
-          <For each={pendingSources().flatMap((src) => src.items())}>
+        <div class="composer-pending-row">
+        <div class="composer-pending" aria-label="Goes with this message" ref={pendingList}>
+          <For each={pendingItems()}>
             {(item) => (
               <span class="pending-chip" title={item.title ?? item.label}>
                 <Show when={item.swatch}>
@@ -661,13 +681,28 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
                   </button>
                 </Show>
                 <Show when={item.remove}>
-                  <button type="button" class="icon-btn small pending-x" aria-label={item.removeLabel ?? `Take out: ${item.label}`} title={item.removeLabel} onClick={() => item.remove!()}>
+                  <button
+                    type="button"
+                    class="icon-btn small pending-x"
+                    aria-label={item.removeLabel ?? `Take out: ${item.label}`}
+                    title={item.removeLabel}
+                    onClick={() => {
+                      item.remove!()
+                      // (The chip goes, and its button with it: the keys are left in the box.)
+                      field.focus()
+                    }}
+                  >
                     <Icon name="close" />
                   </button>
                 </Show>
               </span>
             )}
           </For>
+        </div>
+        {/* More of them than the rows show: how many there are in all, said quietly after them. */}
+        <span class="pending-count" hidden ref={pendingCount}>
+          {pendingItems().length} to send
+        </span>
         </div>
       </Show>
       <div

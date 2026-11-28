@@ -1649,7 +1649,7 @@ async function main() {
   const wide = page.view.getBounds()
   // The page's design system in its place (Desktop | Phone | Design system): its variables are read
   // though the page is not shown meanwhile (a page that is not shown is given no frames to send with).
-  await js(`(() => { const s = document.createElement("style"); s.id = "b42-ds-probe"; s.textContent = ":root{--b42-probe:#123456} .b42-dark{--b42-probe:#eeeeee}"; document.head.append(s) })()`)
+  await js(`(() => { const s = document.createElement("style"); s.id = "b42-ds-probe"; s.textContent = ":root{--b42-probe:#123456;--b42-alias:var(--b42-probe)} .b42-dark{--b42-probe:#eeeeee}"; document.head.append(s) })()`)
   await ui(`document.querySelector('[data-device="ds"]').click()`)
   const dsRead = await until(() => ui(`!!document.querySelector('.ds-swatch[title^="--b42-probe"]')`), 4000)
   check("the design system's view lists the page's variables, with the page away", dsRead === true, String(await ui(`document.querySelector(".ds-list")?.textContent.slice(0, 120)`)))
@@ -1669,6 +1669,14 @@ async function main() {
   await dsKey("Enter")
   const dsChosen = (await until(() => ui(`(() => { const d = document.querySelector(".ds-detail"), r = ${probe}.getBoundingClientRect(); return d.querySelector(".ds-detail-name")?.textContent === "--b42-probe" && d.contains(document.activeElement) && r.x === ${dsBefore.x} && r.y === ${dsBefore.y} })()`), 3000)) as boolean
   check("…and Enter chooses it, moves nothing, and puts the keys in the column", dsChosen === true, String(await ui(`document.activeElement.className + " " + JSON.stringify(${probe}.getBoundingClientRect())`)))
+  // In the column the keys are on the colour's first slider; the notations are one stop of Tab, and the rules another.
+  const dsStops = (await ui(`document.activeElement?.getAttribute("aria-label") + "|" + document.querySelectorAll('.ds-notations [tabindex="0"]').length + "/" + document.querySelectorAll('.ds-notations [role="radio"]').length + "|" + document.querySelectorAll('.ds-where-pick[tabindex="0"]').length + "/" + document.querySelectorAll('.ds-where-pick[role="radio"]').length`)) as string
+  check("…on its Lightness slider, the notations one stop of Tab and the rules under Declared in another", dsStops === "Lightness|1/6|1/2", dsStops)
+  await ui(`document.querySelector('.ds-where-pick[tabindex="0"]').focus()`)
+  await dsKey("ArrowDown")
+  const dsAimed = (await ui(`[...document.querySelectorAll(".ds-where-pick")].map((b) => (b === document.activeElement ? "keys:" : "") + b.tabIndex + ":" + b.getAttribute("aria-checked")).join(" ")`)) as string
+  check("…where the down arrow goes to the next rule and chooses it", dsAimed === "-1:false keys:0:true", dsAimed)
+  await dsKey("ArrowUp")
   // A value is one rule's: the one chosen under "Declared in" is named to the page by its place.
   const sets: Array<{ name: string; value: string; scope?: number }> = []
   const sendToPage = wc.send.bind(wc)
@@ -1690,8 +1698,50 @@ async function main() {
   const dsRefused = (await until(() => ui(`!!document.querySelector(".ds-refused")`), 2000)) as boolean
   await sleep(100)
   check("…and a value that is no colour is refused there, and not set", dsRefused === true && !sets.some((x) => x.value === "#12"), JSON.stringify(sets))
+  // Escape gives up what is being typed, in the Value field and in a slider's number, and sets nothing;
+  // the keys stay in the field (the next Escape is the one that leaves the column).
+  const dsEscape = async (field: string, text: string) => {
+    await ui(`(() => { const el = document.querySelector(${JSON.stringify(field)}); el.focus(); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+    const sent = sets.length
+    await dsKey("Escape")
+    await sleep(100)
+    return `${await ui(`(() => { const el = document.querySelector(${JSON.stringify(field)}); return el.value + "|" + (document.activeElement === el) + "|" + !!document.querySelector(".ds-refused") })()`)}|${sets.length - sent}`
+  }
+  const numberWas = (await ui(`document.querySelector(".ds-slider-said").value`)) as string
+  const escValue = await dsEscape(".ds-value", "#00ff00"), escNumber = await dsEscape(".ds-slider-said", "12")
+  check("…Escape gives up what is typed into Value or a slider's number: the text is as before, nothing is set, the keys stay", escValue === "#abcdef|true|false|0" && escNumber === `${numberWas}|true|false|0` && numberWas !== "12", `${escValue} ${escNumber}`)
   await ui(`document.querySelector(".ds-where .text-btn")?.click()`)
   await until(() => sets.some((x) => x.value === "" && x.scope === 1), 2000)
+  const afterBack = (await ui(`document.activeElement.className + "|" + document.activeElement.getAttribute("aria-checked")`)) as string
+  check("…after Put back the keys are on that rule's row, not lost with the button", afterBack === "ds-where-pick|true", afterBack)
+  // A variable that refers to another: the first value its sliders send makes it a value of its own, and
+  // nothing over the sliders comes or goes with it (the hand is on one).
+  await ui(`document.querySelector('.ds-swatch[title^="--b42-alias"]').click()`)
+  await until(() => ui(`document.querySelector(".ds-detail-name")?.textContent === "--b42-alias" && !!document.querySelector('.ds-slider input[aria-label="Hue"]')`), 3000)
+  const hueBox = `(() => { const r = document.querySelector('.ds-slider input[aria-label="Hue"]').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(",") })()`
+  const noticeNow = `[...document.querySelectorAll(".ds-refers-words > span:not(.off)")].map((e) => e.textContent.trim()).join("")`
+  const hueBefore = (await ui(hueBox)) as string, noticeBefore = (await ui(noticeNow)) as string
+  await ui(`(() => { const l = document.querySelector('.ds-slider input[aria-label="Lightness"]'); l.value = String(Number(l.value) + 0.1); l.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+  const aliasSet = (await until(() => ui(`!!document.querySelector(".ds-big-was")`), 3000)) as boolean
+  const hueAfter = (await ui(hueBox)) as string, noticeAfter = (await ui(noticeNow)) as string
+  check("a reference changed with a slider becomes a value of its own, and the sliders stay where they are: the notice over them is kept, and says so", aliasSet === true && hueBefore === hueAfter && /^Refers to --b42-probe/.test(noticeBefore) && /^Was a reference to --b42-probe/.test(noticeAfter), `${hueBefore} → ${hueAfter}; "${noticeBefore}" → "${noticeAfter}"`)
+  // Its chip's × puts the value back, and leaves the keys in the message box.
+  if (await until(() => ui(`!!document.querySelector(".pending-chip .pending-x")`), 1500)) {
+    await ui(`document.querySelector(".pending-chip .pending-x").click()`)
+    await until(() => ui(`!document.querySelector(".ds-big-was")`), 2000)
+    const afterChip = (await ui(`document.activeElement.tagName + "|" + !!document.activeElement.closest(".composer")`)) as string
+    check("…its chip's × puts it back and leaves the keys in the message box", afterChip === "TEXTAREA|true", afterChip)
+  } else {
+    await ui(`document.querySelector(".ds-big-was")?.click()`)
+    await until(() => ui(`!document.querySelector(".ds-big-was")`), 2000)
+  }
+  // The same text comes to another colour when what it refers to changes on the page: the sliders follow.
+  const lightness = `document.querySelector('.ds-slider-said[aria-label="Lightness, as a number"]')?.value`
+  const lBefore = (await ui(lightness)) as string
+  await js(`document.getElementById("b42-ds-probe").textContent = ":root{--b42-probe:#f0e0d0;--b42-alias:var(--b42-probe)} .b42-dark{--b42-probe:#eeeeee}"`)
+  await ui(`document.querySelector(".ds-head > .icon-btn").click()`)
+  const lFollowed = (await until(async () => (await ui(lightness)) !== lBefore, 3000)) as boolean
+  check("…and when the variable it refers to changes on the page, its sliders say the new colour (the text is the same)", lFollowed === true && (await ui(`document.querySelector(".ds-value").value`)) === "var(--b42-probe)", `${lBefore} → ${await ui(lightness)}`)
   wc.send = sendToPage
   await ui(`document.querySelector('[data-device="desktop"]').click()`)
   await until(() => state().page.device === "desktop")

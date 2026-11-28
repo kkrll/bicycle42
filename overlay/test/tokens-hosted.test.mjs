@@ -49,10 +49,11 @@ const PAGE = `
 `;
 
 /** A page with this stylesheet (and body), the tokens pane the host's and asked for. */
-async function open(css, { html = "", body = "" } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+async function open(css, { html = "", body = "", routes = {}, scheme = "light" } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, colorScheme: scheme });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  for (const [file, text] of Object.entries(routes)) await page.route(`**/${file}`, (route) => route.fulfill({ contentType: "text/css", body: text }));
   await page.route("**/harness/facts.html", (route) => route.fulfill({
     contentType: "text/html",
     body: `<!doctype html><html lang="en" ${html}><head><meta charset="utf-8"><title>Tokens test page</title><style>${css}</style></head><body><div class="card">Card</div>${body}</body></html>`,
@@ -73,6 +74,15 @@ const view = (page) => page.evaluate(() => window.__harness.view("tokens"));
 const token = async (page, name) => (await view(page)).tokens.find((t) => t.name === name);
 const computed = (f, name) => f.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 const near = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
+/** What `name` comes to on the first element `sel` finds (">>" steps into a shadow root). */
+const at = (f, name, sel) => f.evaluate(([n, s]) => {
+  let el = document;
+  for (const part of s.split(" >> ")) el = (el.shadowRoot || el).querySelector(part);
+  return getComputedStyle(el).getPropertyValue(n).trim();
+}, [name, sel]);
+const rootStyle = (f) => f.evaluate(() => document.documentElement.getAttribute("style") || "");
+const wheres = (t) => t.where.map((w) => `${w.scope} = ${w.value}${w.on ? " [on]" : ""}${w.set !== undefined ? ` [set ${w.set}]` : ""}`);
+const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 3000 });
 
 test("a value set is one rule's: the other theme keeps its own, and a value put back is gone", async () => {
   const { page, f, errors } = await open(PAGE, { html: 'class="dark"' });
@@ -208,11 +218,11 @@ test("a value the page's own declaration holds: written into the layer it is in,
   assert.equal(await computed(f, "--layered"), "blue");
   assert.equal((await token(page, "--layered")).held, undefined);
   assert.equal(await f.evaluate(() => document.documentElement.style.getPropertyValue("--layered")), "");
-  // In a layer of no name: on the root element itself; gone when put back.
+  // In a layer of no name: in the rule itself, as any; gone when put back.
   await act(page, { type: "set", name: "--anon", value: "blue" });
   assert.equal(await computed(f, "--anon"), "blue");
   assert.equal((await token(page, "--anon")).held, undefined);
-  assert.equal(await f.evaluate(() => document.documentElement.style.getPropertyValue("--anon")), "blue");
+  assert.equal(await rootStyle(f), "");
   await act(page, { type: "set", name: "--anon", value: "" });
   assert.equal(await computed(f, "--anon"), "red");
   assert.equal(await f.evaluate(() => document.documentElement.hasAttribute("style") && document.documentElement.getAttribute("style") !== ""), false);
@@ -223,6 +233,15 @@ test("a value the page's own declaration holds: written into the layer it is in,
   await act(page, { type: "set", name: "--reg", value: "12px" });
   t = await token(page, "--reg");
   assert.deepEqual([t.set, t.held, t.value], ["12px", undefined, "12px"]);
+  // A value the engine reads its own way (a backslash at the end) is on the root element while
+  // it is tried, and nothing of it is left there after.
+  await act(page, { type: "set", name: "--reg", value: "a\\" });
+  assert.equal((await token(page, "--reg")).held, true);
+  assert.notEqual(await rootStyle(f), "");
+  await act(page, { type: "reset" });
+  assert.equal(await rootStyle(f), "");
+  assert.equal(await computed(f, "--reg"), "4px");
+  assert.equal(await f.evaluate(() => document.adoptedStyleSheets.length), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -263,6 +282,277 @@ test("a value the code now says itself is no longer set", async () => {
   const t = await token(page, "--x");
   assert.deepEqual(t.where, [{ scope: ":root", value: "2px", on: true }]);
   assert.equal(await f.evaluate(() => document.adoptedStyleSheets.length), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ── a value set is written in its own rule: the cascade is the page's ────────────────────────
+test("a stylesheet's own conditions are weighed: its media, whether it is on, an import's media and layer", async () => {
+  // <style media> that does not hold, after the rule that does.
+  {
+    const { page, f, errors } = await open(`:root { --x: light; }`, { body: `<style media="(prefers-color-scheme: dark)">:root { --x: dark-sheet; }</style>` });
+    assert.deepEqual(wheres(await token(page, "--x")), [":root = light [on]", "@media (prefers-color-scheme: dark) :root = dark-sheet"]);
+    await act(page, { type: "set", name: "--x", value: "EDIT" });
+    assert.equal(await computed(f, "--x"), "EDIT");
+    let t = await token(page, "--x");
+    assert.deepEqual([wheres(t)[0], t.held, await rootStyle(f)], [":root = light [on] [set EDIT]", undefined, ""]);
+    // The system turns dark: the other sheet's rule is in effect, and marked, with its own value.
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.equal(await computed(f, "--x"), "dark-sheet");
+    await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--x").where[1].on);
+    await page.emulateMedia({ colorScheme: "light" });
+    await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--x").where[0].on);
+    assert.equal(await computed(f, "--x"), "EDIT");
+    await act(page, { type: "set", name: "--x", value: "" });
+    assert.equal(await computed(f, "--x"), "light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.equal(await computed(f, "--x"), "dark-sheet");
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  // A stylesheet that is off (an alternate theme).
+  {
+    const { page, f, errors } = await open(`:root { --x: light; }`, { body: `<style id="alt">:root { --x: alt-theme; }</style><script>document.getElementById("alt").sheet.disabled = true</script>` });
+    assert.deepEqual(wheres(await token(page, "--x")), [":root = light [on]", ":root = alt-theme"]);
+    await act(page, { type: "set", name: "--x", value: "EDIT" });
+    assert.equal(await computed(f, "--x"), "EDIT");
+    assert.deepEqual([(await token(page, "--x")).where.map((w) => w.set), await rootStyle(f)], [["EDIT", undefined], ""]);
+    await f.evaluate(() => (document.getElementById("alt").sheet.disabled = false));
+    assert.equal(await computed(f, "--x"), "alt-theme");
+    await f.evaluate(() => (document.getElementById("alt").sheet.disabled = true));
+    await act(page, { type: "set", name: "--x", value: "" });
+    assert.equal(await computed(f, "--x"), "light");
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  // An import for print, and one into a layer (whose rule, of more weight, loses to an unlayered one).
+  {
+    const { page, f, errors } = await open(`:root { --x: screen; --z: unlayered; } .card { --z: card; }`, {
+      body: `<style>@import url("imp.css") print; @import url("base.css") layer(base);</style>`,
+      routes: { "imp.css": ":root { --x: print; }", "base.css": "html:root { --z: from-layer; }" },
+    });
+    assert.deepEqual(wheres(await token(page, "--x")), [":root = screen [on]", "@media print :root = print"]);
+    assert.deepEqual(wheres(await token(page, "--z")), [":root = unlayered [on]", ".card = card", "@layer base html:root = from-layer"]);
+    await act(page, { type: "set", name: "--x", value: "EDIT" });
+    assert.deepEqual([await computed(f, "--x"), (await token(page, "--x")).where.map((w) => w.set)], ["EDIT", ["EDIT", undefined]]);
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await computed(f, "--x"), "print");
+    await page.emulateMedia({ media: "screen" });
+    await act(page, { type: "set", name: "--z", value: "EDIT", scope: 1 });
+    assert.deepEqual([await computed(f, "--z"), await at(f, "--z", ".card"), (await token(page, "--z")).held], ["unlayered", "EDIT", undefined]);
+    await act(page, { type: "reset" });
+    assert.deepEqual([await computed(f, "--x"), await computed(f, "--z"), await at(f, "--z", ".card")], ["screen", "unlayered", "card"]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("what is in effect is what the root element shows: a selector of more weight, a later layer, an important one in an earlier layer", async () => {
+  const css = `
+    html.dark { --x: dark; } :root { --x: light; }
+    :root { --a: 1px; --b: 2px; } html.dark { --v: var(--a); } :root { --v: var(--b); }
+    @layer { :root { --l: anon; } } @layer theme { :root { --l: theme; } }
+    @layer one, two; @layer one { :root { --i: one !important; } } @layer two { :root { --i: two !important; } }
+  `;
+  const { page, f, errors } = await open(css, { html: 'class="dark"' });
+  const flip = (dark) => f.evaluate((d) => document.documentElement.classList.toggle("dark", d), dark);
+  assert.deepEqual(wheres(await token(page, "--x")), ["html.dark = dark [on]", ":root = light"]);
+  assert.deepEqual(wheres(await token(page, "--l")), ["@layer :root = anon", "@layer theme :root = theme [on]"]);
+  assert.deepEqual(wheres(await token(page, "--i")), ["@layer one :root = one [on]", "@layer two :root = two"]);
+  assert.deepEqual([await computed(f, "--x"), await computed(f, "--v"), await computed(f, "--l"), await computed(f, "--i")], ["dark", "1px", "theme", "one"]);
+
+  // No rule named: the dark theme's, though `:root` is written after it. The light theme keeps its own.
+  await act(page, { type: "set", name: "--x", value: "EDIT" });
+  let t = await token(page, "--x");
+  assert.deepEqual([wheres(t), t.held, await rootStyle(f), await computed(f, "--x")], [["html.dark = dark [on] [set EDIT]", ":root = light"], undefined, "", "EDIT"]);
+  await flip(false);
+  assert.equal(await computed(f, "--x"), "light");
+  // (…and the page's switch is seen: `:root` is the one in effect now.)
+  await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--x").where[1].on);
+  await flip(true);
+  await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--x").where[0].on);
+
+  // Where the values written do not say which (both are var()s), the first guess is the later
+  // rule: the root element does not follow a value set there, and the one it follows is found.
+  assert.deepEqual(wheres(await token(page, "--v")), ["html.dark = var(--a)", ":root = var(--b) [on]"]);
+  await act(page, { type: "set", name: "--v", value: "9px" });
+  t = await token(page, "--v");
+  assert.deepEqual([wheres(t), t.held, t.value, await rootStyle(f)], [["html.dark = var(--a) [on] [set 9px]", ":root = var(--b)"], undefined, "9px", ""]);
+  await flip(false);
+  assert.equal(await computed(f, "--v"), "2px");
+  await flip(true);
+
+  // A layer of no name stays a layer: its rule does not come to beat the named one after it.
+  await act(page, { type: "set", name: "--l", value: "EDIT", scope: 0 });
+  assert.deepEqual([await computed(f, "--l"), (await token(page, "--l")).held], ["theme", undefined]);
+  await act(page, { type: "set", name: "--l", value: "EDIT2" });
+  assert.deepEqual([await computed(f, "--l"), (await token(page, "--l")).where.map((w) => w.set)], ["EDIT2", ["EDIT", "EDIT2"]]);
+  // Important in two layers: the earlier one's.
+  await act(page, { type: "set", name: "--i", value: "EDIT" });
+  t = await token(page, "--i");
+  assert.deepEqual([await computed(f, "--i"), t.where.map((w) => w.set), t.held, await rootStyle(f)], ["EDIT", ["EDIT", undefined], undefined, ""]);
+
+  // Put back, one by one: as before, in both themes.
+  for (const name of ["--x", "--v", "--i"]) await act(page, { type: "set", name, value: "" });
+  await act(page, { type: "set", name: "--l", value: "", scope: 0 });
+  await act(page, { type: "set", name: "--l", value: "" });
+  assert.deepEqual([await computed(f, "--x"), await computed(f, "--v"), await computed(f, "--l"), await computed(f, "--i")], ["dark", "1px", "theme", "one"]);
+  await flip(false);
+  assert.deepEqual([await computed(f, "--x"), await computed(f, "--v")], ["light", "2px"]);
+  assert.equal((await view(page)).tokens.some((x) => x.set !== undefined || x.where.some((w) => w.set !== undefined)), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a variable of many rules: each keeps its place, past the ones listed", async () => {
+  let css = "";
+  for (let i = 0; i < 26; i++) css += `.c${i} { --x: v${i}; } `;
+  const { page, f, errors } = await open(css, { body: `<p id="both" class="c0 c25">p</p><i class="c3">i</i>` });
+  assert.deepEqual([await at(f, "--x", "#both"), await at(f, "--x", "i.c3")], ["v25", "v3"]);
+  const t = await token(page, "--x");
+  assert.deepEqual([t.local, t.where.length, t.where[3].scope], [true, 8, ".c3"]);
+  await act(page, { type: "set", name: "--x", value: "EDIT", scope: 3 });
+  assert.deepEqual([await at(f, "--x", "#both"), await at(f, "--x", "i.c3"), (await token(page, "--x")).held], ["v25", "EDIT", undefined]);
+  await act(page, { type: "set", name: "--x", value: "", scope: 3 });
+  assert.deepEqual([await at(f, "--x", "#both"), await at(f, "--x", "i.c3")], ["v25", "v3"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a shadow root's rules and a scope's are written where they are: the host's document rule still wins, the scope keeps its limit", async () => {
+  const css = `my-card { --x: doc; } @scope (.box) to (.stop) { p { --s: scoped; } } .p2 { --s: p2; }`;
+  const body = `<my-card><template shadowrootmode="open"><style>:host { --x: shadow-default; } .inner { --in: 1px; }</style><b class="inner">b</b></template></my-card>
+    <div class="box"><p id="a">a</p><p id="b" class="p2">b</p><div class="stop"><p id="c">c</p></div></div>`;
+  const { page, f, errors } = await open(css, { body });
+  const all = async () => [await at(f, "--x", "my-card"), await at(f, "--in", "my-card >> .inner"), await at(f, "--s", "#a"), await at(f, "--s", "#b"), await at(f, "--s", "#c")];
+  const before = await all();
+  assert.deepEqual(before, ["doc", "1px", "scoped", "p2", ""]);
+  assert.deepEqual(wheres(await token(page, "--x")), ["my-card = doc", "<my-card> :host = shadow-default"]);
+  assert.deepEqual(wheres(await token(page, "--s")), ["@scope (.box) to (.stop) p = scoped", ".p2 = p2"]);
+
+  await act(page, { type: "set", name: "--x", value: "EDIT", scope: 0 });
+  assert.equal(await at(f, "--x", "my-card"), "EDIT");
+  // The host's own default, set: the document's rule still wins on the host, and that is said.
+  await act(page, { type: "set", name: "--x", value: "", scope: 0 });
+  await act(page, { type: "set", name: "--x", value: "EDIT", scope: 1 });
+  assert.deepEqual([await at(f, "--x", "my-card"), (await token(page, "--x")).held], ["doc", true]);
+  // A rule inside the shadow root.
+  await act(page, { type: "set", name: "--in", value: "5px", scope: 0 });
+  assert.deepEqual([await at(f, "--in", "my-card >> .inner"), (await token(page, "--in")).where[0].set, (await token(page, "--in")).held], ["5px", "5px", undefined]);
+  // The scope's rule: of no more weight than it had, and not past the limit.
+  await act(page, { type: "set", name: "--s", value: "EDIT", scope: 0 });
+  assert.deepEqual([await at(f, "--s", "#a"), await at(f, "--s", "#b"), await at(f, "--s", "#c")], ["EDIT", "p2", ""]);
+  await act(page, { type: "reset" });
+  assert.deepEqual(await all(), before);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a rule's value that does not show on the rule's own elements is said to be held", async () => {
+  const { page, f, errors } = await open(`@layer { .card { --x: imp !important; } } .card { --x: plain; } body { --y: 1px; }`, { body: "" });
+  assert.equal(await at(f, "--x", ".card"), "imp");
+  await act(page, { type: "set", name: "--x", value: "EDIT", scope: 1 });
+  let t = await token(page, "--x");
+  assert.deepEqual([await at(f, "--x", ".card"), t.where[1].set, t.held], ["imp", "EDIT", true]);
+  await act(page, { type: "set", name: "--x", value: "", scope: 1 });
+  await act(page, { type: "set", name: "--x", value: "EDIT", scope: 0 });
+  t = await token(page, "--x");
+  assert.deepEqual([await at(f, "--x", ".card"), t.where[0].set, t.held], ["EDIT", "EDIT", undefined]);
+  // No rule named, of a variable the root element has none of: the first rule listed, not `:root`.
+  await act(page, { type: "set", name: "--x", value: "" });
+  assert.equal(await at(f, "--x", ".card"), "imp");
+  await act(page, { type: "set", name: "--y", value: "2px" });
+  t = await token(page, "--y");
+  assert.deepEqual([t.where[0].set, t.set, await computed(f, "--y"), await at(f, "--y", "body"), await f.evaluate(() => document.adoptedStyleSheets.length)], ["2px", undefined, "", "2px", 0]);
+  await act(page, { type: "set", name: "--y", value: "" });
+  assert.equal(await at(f, "--y", "body"), "1px");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the page switches its theme while the view is up: what is in effect and light-dark() are told again, with no look asked", async () => {
+  const { page, f, errors } = await open(`:root { color-scheme: light; --c: light-dark(#fff, #000); --t: a; --u: a2; } .dark { color-scheme: dark; --t: b; --u: b2; }`);
+  let t = await token(page, "--c");
+  assert.ok(near(t.lch[0], 1), JSON.stringify(t.lch));
+  assert.deepEqual(wheres(await token(page, "--t")), [":root = a [on]", ".dark = b"]);
+  const sent = await page.evaluate(() => window.__harness.panel.length);
+  await f.evaluate(() => document.documentElement.classList.add("dark"));
+  await until(page, () => {
+    const ts = window.__harness.view("tokens").tokens;
+    return ts.find((x) => x.name === "--c").lch[0] === 0 && ts.find((x) => x.name === "--t").where[1].on;
+  });
+  assert.deepEqual(wheres(await token(page, "--t")), [":root = a", ".dark = b [on]"]);
+  // (Only the tokens went, not the whole view.)
+  assert.deepEqual(await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part || { whole: 1 })), sent), [["tokens"]]);
+  // A value set now is the dark theme's, in its rule: nothing on the root element, the light theme as it was.
+  await act(page, { type: "set", name: "--t", value: "EDIT" });
+  t = await token(page, "--t");
+  assert.deepEqual([wheres(t), t.held, await rootStyle(f), await computed(f, "--t")], [[":root = a", ".dark = b [on] [set EDIT]"], undefined, "", "EDIT"]);
+  await f.evaluate(() => document.documentElement.classList.remove("dark"));
+  assert.equal(await computed(f, "--t"), "a");
+  await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--t").where[0].on);
+  // A value set the moment after the switch, before it is told: the theme's now in effect all the same.
+  await f.evaluate(() => document.documentElement.classList.add("dark"));
+  await act(page, { type: "set", name: "--u", value: "EDIT" });
+  t = await token(page, "--u");
+  assert.deepEqual([wheres(t), t.held, await rootStyle(f), await computed(f, "--u")], [[":root = a2", ".dark = b2 [on] [set EDIT]"], undefined, "", "EDIT"]);
+  await f.evaluate(() => document.documentElement.classList.remove("dark"));
+  assert.equal(await computed(f, "--u"), "a2");
+  // Not after "stop".
+  await act(page, { type: "stop" });
+  await f.evaluate(() => document.documentElement.classList.add("dark"));
+  await page.waitForTimeout(250);
+  assert.equal(await view(page), null);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the rules read again while a value is set: what the page writes is the value, what was set is set, and it stays with its rule", async () => {
+  const { page, f, errors } = await open(`:root { --x: 1px; --o: 4px; } :root { --x: 2px; } .u { margin: var(--o); }`, { html: 'style="--h: 1px"', body: `<script>document.body.style.setProperty("--bodyv", "3px")</script><p style="--el: 4px">p</p>` });
+  const uses = (await token(page, "--o")).uses;
+  await act(page, { type: "set", name: "--x", value: "var(--o)" });
+  await act(page, { type: "refresh" });
+  let t = await token(page, "--x");
+  assert.deepEqual([wheres(t), t.where[1].was, t.value], [[":root = 1px", ":root = 2px [on] [set var(--o)]"], "2px", "4px"]);
+  // (The value set is not read as a use of the page's.)
+  assert.equal((await token(page, "--o")).uses, uses);
+  // The body's own style is listed, and written there; another element's is not.
+  const v = await view(page);
+  assert.deepEqual(v.tokens.find((x) => x.name === "--bodyv").where, [{ scope: "<body style>", value: "3px" }]);
+  assert.equal(v.tokens.some((x) => x.name === "--el"), false);
+  await act(page, { type: "set", name: "--bodyv", value: "5px" });
+  assert.equal(await at(f, "--bodyv", "body"), "5px");
+  await act(page, { type: "set", name: "--bodyv", value: "" });
+  assert.equal(await f.evaluate(() => document.body.getAttribute("style")), "--bodyv: 3px;");
+
+  // A rule put in before: the value set is still the same rule's, though it is now the third.
+  await f.evaluate(() => document.querySelector("style").sheet.insertRule(":root { --x: 0px; }", 0));
+  await act(page, { type: "refresh" });
+  t = await token(page, "--x");
+  assert.deepEqual([wheres(t), await computed(f, "--x")], [[":root = 0px", ":root = 1px", ":root = 2px [on] [set var(--o)]"], "4px"]);
+  // The stylesheet replaced (a hot reload), another rule of the same scope before: the rule that
+  // writes what the edited one wrote.
+  await act(page, { type: "set", name: "--x", value: "7px" });
+  await f.evaluate(() => (document.querySelector("style").textContent = ":root { --x: 9px; } :root { --x: 0px; --o: 4px; } :root { --x: 1px; } :root { --x: 2px; }"));
+  assert.equal(await computed(f, "--x"), "2px");
+  await act(page, { type: "refresh" });
+  t = await token(page, "--x");
+  assert.deepEqual([wheres(t), await computed(f, "--x")], [[":root = 9px", ":root = 0px", ":root = 1px", ":root = 2px [on] [set 7px]"], "7px"]);
+  // …and where none writes that any more, the one as far down among the rules of its scope.
+  await f.evaluate(() => (document.querySelector("style").textContent = ":root { --x: 10px; --o: 4px; } :root { --x: 11px; } :root { --x: 12px; } :root { --x: 13px; }"));
+  await act(page, { type: "refresh" });
+  assert.deepEqual(wheres(await token(page, "--x")), [":root = 10px", ":root = 11px", ":root = 12px", ":root = 13px [on] [set 7px]"]);
+  await act(page, { type: "reset" });
+  assert.deepEqual([await computed(f, "--x"), await rootStyle(f)], ["13px", "--h: 1px"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a colour's numbers with an alpha of their own are left as text", async () => {
+  const { page, errors } = await open(`:root { --glass: 240 10% 4% / 0.5; --solid: 240 10% 4%; } .g { color: hsl(var(--glass)); background: hsl(var(--solid)); }`);
+  const g = await token(page, "--glass"), s = await token(page, "--solid");
+  assert.deepEqual([g.kind, g.bare, g.css], ["other", undefined, undefined]);
+  assert.deepEqual([s.kind, s.bare], ["colour", { fn: "hsl" }]);
   assert.deepEqual(errors, []);
   await page.close();
 });

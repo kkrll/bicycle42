@@ -120,7 +120,96 @@ function palettes(tokens: readonly Token[]): { palette: Set<Token>; named: Set<T
   for (const t of colours) if (hueName(t.name)) named.add(t)
   const palette = new Set(named)
   for (const t of colours) if (tierName(t.name)) palette.add(t)
+  // A build that emits only the steps a page uses (Tailwind 4) leaves --color-brand-500 and
+  // --color-brand-600 alone: two steps, no ramp. A numbered step that writes a colour is the
+  // palette's when its name begins as known palette names on the page do (--color-).
+  const lead = (name: string) => /^--[a-zA-Z0-9]+[-_]/.exec(name)?.[0]
+  const leads = new Set<string>()
+  for (const t of named) {
+    const l = lead(t.name)
+    if (l) leads.add(l)
+  }
+  if (leads.size) {
+    const siblings = new Map<string, number>()
+    const baseOf = (t: Token) => STEP.exec(t.name)?.[1]
+    for (const t of colours) {
+      const b = baseOf(t)
+      if (b) siblings.set(b, (siblings.get(b) ?? 0) + 1)
+    }
+    for (const t of colours) {
+      if (palette.has(t)) continue
+      const b = baseOf(t), l = lead(t.name)
+      // (Three siblings or more were weighed as a ramp already, and found not to be one.)
+      if (!b || !l || !leads.has(l) || b.length <= l.length || (siblings.get(b) ?? 0) >= 3) continue
+      if (t.where.length ? t.where.some((w) => w.lch) : !!t.lch) palette.add(t)
+    }
+  }
   return { palette, named }
+}
+
+// ── a rule's place ──────────────────────────────────────────────────────────────────────────────
+// A rule is named as the page side says it: the at-rules it is in, then its selector
+// ("@layer base .dark", "@media (prefers-color-scheme: dark) :root", ":root, .light"). A layer
+// says nothing of when a rule holds, so it is left out; two rules are one place when the rest of
+// their at-rules are the same and their selector lists share a selector (Radix's
+// ".dark, .dark-theme" and an app's ".dark").
+type Place = { at: string; sels: string[]; text: string }
+const places = new Map<string, Place>()
+function splitTop(s: string, sep: string): string[] {
+  const out: string[] = []
+  let depth = 0, from = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === "(" || c === "[") depth++
+    else if (c === ")" || c === "]") depth--
+    else if (c === sep && depth === 0) {
+      out.push(s.slice(from, i))
+      from = i + 1
+    }
+  }
+  out.push(s.slice(from))
+  return out
+}
+function placeOf(scope: string): Place {
+  const known = places.get(scope)
+  if (known) return known
+  const toks = splitTop(scope.trim(), " ").filter(Boolean)
+  const at: string[] = []
+  let i = 0
+  while (i < toks.length && toks[i]!.startsWith("@")) {
+    const rule = toks[i++]!
+    if (rule === "@layer") {
+      // (Its name, when something follows that: "@layer html" is a layer with no name.)
+      if (i < toks.length - 1 && /^[\w.-]+$/.test(toks[i]!)) i++
+      continue
+    }
+    const part = [rule]
+    while (
+      i < toks.length &&
+      (toks[i]!.startsWith("(") ||
+        /^(and|or|not|only|screen|print|all|to),?$/.test(toks[i]!) ||
+        (rule === "@container" && part.length === 1 && /^[\w-]+$/.test(toks[i]!) && !!toks[i + 1]?.startsWith("(")))
+    )
+      part.push(toks[i++]!)
+    at.push(part.join(" "))
+  }
+  const sel = toks.slice(i).join(" ")
+  const place = { at: at.join(" "), sels: splitTop(sel, ",").map((x) => x.trim()).filter(Boolean), text: [...at, sel].filter(Boolean).join(" ") }
+  if (places.size > 4000) places.clear()
+  places.set(scope, place)
+  return place
+}
+/** The two rules are one place. */
+function sameRule(a: string, b: string): boolean {
+  if (a === b) return true
+  const x = placeOf(a), y = placeOf(b)
+  return x.at === y.at && x.sels.some((s) => y.sels.includes(s))
+}
+/** The root's own rules, which every theme starts from: in no at-rule but a layer, and the root
+ *  among its selectors (Bootstrap's `:root, [data-bs-theme=light]`, Open Props's `:where(html)`). */
+const plain = (scope: string) => {
+  const p = placeOf(scope)
+  return !p.at && p.sels.some((s) => /^(:root|html|:host|:where\((:root|html)\))$/.test(s))
 }
 
 // ── suggestions ─────────────────────────────────────────────────────────────────────────────────
@@ -164,9 +253,9 @@ const WORDS = { colour: "colour", space: "spacing", radius: "radius", text: "tex
 const code = (s: string) => `\`${s}\``
 const rules = (n: number) => `${n} ${n === 1 ? "rule" : "rules"}`
 const list = (names: string[], max = 12) => names.slice(0, max).map(code).join(", ") + (names.length > max ? ` and ${names.length - max} more` : "")
+/** A few of many, each said in its own words already. */
+const some = (said: string[], max = 4, sep = ", ") => said.slice(0, max).join(sep) + (said.length > max ? `${sep}and ${said.length - max} more` : "")
 const sum = (ts: Token[]) => ts.reduce((n, t) => n + t.uses, 0)
-/** The root's own rules, which every theme starts from. */
-const plain = (scope: string) => scope.split(",").every((s) => /^(:root|html|:host)$/.test(s.trim()))
 /** A colour as sRGB shows it, to tell two apart by; and where it is in OKLab, to tell how far. */
 const keyOf = (c: Lch) => {
   const x = rgbOfLch(c)
@@ -174,50 +263,140 @@ const keyOf = (c: Lch) => {
 }
 /** …and as a hex, to draw it (what a rule writes may be only its numbers). */
 const hexOf = (c: Lch) => write("hex", { l: c[0], c: c[1], h: c[2] }, c[3])
-const labOf = (c: Lch) => ({ l: c[0], a: c[1] * Math.cos((c[2] * Math.PI) / 180), b: c[1] * Math.sin((c[2] * Math.PI) / 180) })
+type Lab = { l: number; a: number; b: number }
+const labOf = (c: Lch): Lab => ({ l: c[0], a: c[1] * Math.cos((c[2] * Math.PI) / 180), b: c[1] * Math.sin((c[2] * Math.PI) / 180) })
+const far = (x: Lab, y: Lab) => Math.hypot(x.l - y.l, x.a - y.a, x.b - y.b)
 /** Said to one place, and never rounded up over a threshold it is under. */
 const ratio = (x: number) => String(Math.floor(x * 10) / 10)
+/** How a colour variable is written: the whole colour (""), or only its numbers, for one function
+ *  and with commas or not ("rgb,": `13, 110, 253`, which `rgba(var(--x), 0.5)` is made of). Two
+ *  that are one colour and not written the same way cannot stand in for each other. */
+const shapeOf = (t: Token) => (t.bare ? `${t.bare.fn}${t.bare.commas ? "," : ""}` : "")
+/** What a rule writes to have the variable's colour. */
+const refOf = (t: Token) => (t.bare ? `${t.bare.fn}(var(${t.name}))` : `var(${t.name})`)
+/** The words of a name, a step's number left off: --md-ref-palette-primary40 has "primary". */
+const wordsOf = (name: string) => name.toLowerCase().split(/[-_]+/).map((s) => s.replace(/\d+$/, "")).filter(Boolean)
+/** A size a rule writes, in px. */
+const pxOf = (v: string) => {
+  const m = /^(\d*\.?\d+)(px|rem)$/.exec(v.trim())
+  return m ? Number(m[1]) * (m[2] === "px" ? 1 : 16) : NaN
+}
+const last = <T>(xs: readonly T[], is: (x: T) => boolean): T | undefined => {
+  for (let i = xs.length - 1; i >= 0; i--) if (is(xs[i]!)) return xs[i]
+  return undefined
+}
+
+type Item = { weight: number; s: Suggestion }
+/** More lines of one kind than this under a heading are one line: what a lead says once ("the
+ *  uses write the palette out") is not said thirty times, a line a step. */
+const FOLD = 6
+/** How far a use's colour may be from a palette step's and be taken for a slip (in OKLab; a hex
+ *  one digit off is 0.0015). Under the gap between steps of real ramps: white to Tailwind's
+ *  neutral-50 is 0.015, Radix's gray-1 to gray-2 0.009. */
+const NEAR = 0.006
+/** The lines under "Not used", at most. */
+const UNUSED = 8
 
 /** The suggestions, in the order to show them: by heading (GROUPS), and under a heading the
  *  heaviest first (the most rules, the most used variables, the furthest under the threshold). */
 export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], pairs: readonly TokenPair[]): Suggestion[] {
-  const out: Array<{ weight: number; s: Suggestion }> = []
+  const out: Item[] = []
   const add = (weight: number, s: Suggestion) => out.push({ weight, s })
+  /** The lines of one kind: as they are, or one line for them all when they are many (`one`
+   *  is given them heaviest first). */
+  const fold = <T extends Item>(items: T[], one: (items: T[]) => Suggestion): Item[] => {
+    if (items.length <= FOLD) return items
+    const by = [...items].sort((a, b) => b.weight - a.weight)
+    return [{ weight: by.reduce((n, x) => n + Math.max(x.weight, 0), 0), s: one(by) }]
+  }
+  const uniq = (names: string[]) => [...new Set(names)]
   const byName = new Map(tokens.map((t) => [t.name, t]))
   const off = new Set(tokens.filter(edited).map((t) => t.name))
 
+  // Values the rules write out. Where a variable says the value, it is named as a rule would
+  // write it: one that holds only a colour's numbers inside its function (`hsl(var(--x))`), and
+  // after those that hold the colour whole. Tailwind 4's one `--spacing` says every multiple of
+  // itself, and of a quarter of it: `calc(var(--spacing) * 4)`.
+  const spacing = byName.get("--spacing")
+  const unit = spacing && spacing.kind === "size" && !spacing.local && !edited(spacing) && spacing.size && spacing.size > 0 ? spacing.size : 0
+  const useLines: Array<Item & { value: string; ref: string }> = []
+  const addLines: Array<Item & { value: string; n: number }> = []
   for (const read of loose) {
     // (A variable being edited says another value by the moment: not what to point a rule at.)
     const named = read.tokens.filter((n) => !off.has(n))
     if (read.tokens.length && !named.length) continue
     // (The engine says a rule's `#111827` as rgb(17, 24, 39): said here as the hex it most likely was.)
     const c = read.kind === "colour" && read.lch && /^rgba?\(/.test(read.value) ? read.lch : null
-    const l = { ...read, tokens: named, value: c ? hexOf(c) : read.value }
+    const whole = named.filter((n) => !byName.get(n)?.bare)
+    const l = { ...read, tokens: [...whole, ...named.filter((n) => byName.get(n)?.bare)], value: c ? hexOf(c) : read.value }
     const eg = l.where.length ? `e.g. ${l.where.map(code).join(", ")}` : ""
     const swatches = l.kind === "colour" ? [l.value] : []
-    if (l.tokens.length)
-      add(l.rules, {
-        id: `use ${l.kind} ${l.value}`,
-        group: G.use,
-        short: `${l.value} → ${l.tokens[0]}`,
-        swatches,
-        title: `${l.value} is written out in ${rules(l.rules)}; ${l.tokens[0]} says it`,
-        detail: l.where.join(" · "),
-        say: `${rules(l.rules)} write the ${WORDS[l.kind]} ${code(l.value)} literally (${eg}): use ${code(`var(${l.tokens[0]})`)} there${l.tokens.length > 1 ? ` (or ${l.tokens.slice(1).map(code).join(", ")}, whichever fits what it is for)` : ""}.`,
-        names: l.tokens,
+    const first = l.tokens[0] ? byName.get(l.tokens[0]) : undefined
+    let ref = l.tokens[0] ? (first ? refOf(first) : `var(${l.tokens[0]})`) : ""
+    // (How it is said in a title: the variable's name, unless more than `var()` is to be written.)
+    let says = first?.bare ? ref : (l.tokens[0] ?? "")
+    if (!ref && l.kind === "space" && unit) {
+      const n = pxOf(l.value) / unit
+      if (n > 0 && Number.isInteger(n * 4)) {
+        ref = says = `calc(var(--spacing) * ${n})`
+        l.tokens = ["--spacing"]
+      }
+    }
+    if (ref)
+      useLines.push({
+        weight: l.rules,
+        value: l.value,
+        ref,
+        s: {
+          id: `use ${l.kind} ${l.value}`,
+          group: G.use,
+          short: `${l.value} → ${says}`,
+          swatches,
+          title: `${l.value} is written out in ${rules(l.rules)}; ${says} says it`,
+          detail: l.where.join(" · "),
+          say: `${rules(l.rules)} write the ${WORDS[l.kind]} ${code(l.value)} literally (${eg}): use ${code(ref)} there${l.tokens.length > 1 ? ` (or ${l.tokens.slice(1).map(code).join(", ")}, whichever fits what it is for)` : ""}.`,
+          names: l.tokens,
+        },
       })
     else
-      add(l.rules, {
-        id: `add ${l.kind} ${l.value}`,
-        group: G.add,
-        short: `${l.value}: ${l.kind === "colour" ? "a new variable" : "onto the scale"}`,
-        swatches,
-        title: `${l.value} is written out in ${rules(l.rules)}, and no variable says it`,
-        detail: l.where.join(" · "),
-        say: `${rules(l.rules)} write the ${WORDS[l.kind]} ${code(l.value)} literally (${eg}) and no variable has that value: ${l.kind === "colour" ? "add a variable for it, named as the others are, and use it there" : "put it on the scale (a new step, or the nearest one if the difference is not meant) and use the variable there"}.`,
-        names: [],
+      addLines.push({
+        weight: l.rules,
+        value: l.value,
+        n: l.rules,
+        s: {
+          id: `add ${l.kind} ${l.value}`,
+          group: G.add,
+          short: `${l.value}: ${l.kind === "colour" ? "a new variable" : "onto the scale"}`,
+          swatches,
+          title: `${l.value} is written out in ${rules(l.rules)}, and no variable says it`,
+          detail: l.where.join(" · "),
+          say: `${rules(l.rules)} write the ${WORDS[l.kind]} ${code(l.value)} literally (${eg}) and no variable has that value: ${l.kind === "colour" ? "add a variable for it, named as the others are, and use it there" : "put it on the scale (a new step, or the nearest one if the difference is not meant) and use the variable there"}.`,
+          names: [],
+        },
       })
   }
+  out.push(
+    ...fold(useLines, (xs) => ({
+      id: "use *",
+      group: G.use,
+      short: `${xs.length} values → variables`,
+      swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+      title: `${xs.length} values are written out where a variable says them`,
+      detail: xs.map((x) => `${x.value} → ${x.ref}`).join(" · "),
+      say: `${xs.length} values are written out literally where a variable says them (${some(xs.map((x) => `${code(x.value)} in ${rules(x.weight)}: ${code(x.ref)}`), 12, "; ")}): use the variables there.`,
+      names: uniq(xs.flatMap((x) => x.s.names)).slice(0, 40),
+    })),
+    ...fold(addLines, (xs) => ({
+      id: "add *",
+      group: G.add,
+      short: `${xs.length} values, no variable`,
+      swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+      title: `${xs.length} values are written out in several rules, and no variable says them`,
+      detail: xs.map((x) => `${x.value} (${x.n})`).join(" · "),
+      say: `${xs.length} values are written out literally in several rules and no variable has them (${some(xs.map((x) => `${code(x.value)} in ${rules(x.n)}`), 12)}): add a variable for each colour that is one of the design's, named as the others are, put each size on its scale (a new step, or the nearest one if the difference is not meant), and use the variables there.`,
+      names: [],
+    })),
+  )
 
   // Colours, by what their names are: a palette's own or a name for a use. A use that writes a
   // palette colour out could refer to it; two palette names for one colour are one too many; uses
@@ -239,103 +418,222 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
 
   // The palette's colours. One whose rules all say one colour is that colour in every theme; a
   // themed one (Radix's dark scales) is each colour only under the rule that says it.
-  type Step = { t: Token; scope?: string; lch: Lch }
+  type Step = { t: Token; scope?: string; lch: Lch; lab: Lab; shape: string; near: number }
   const steps: Step[] = []
   const stepsBy = new Map<string, Step[]>()
+  const stepsOf = new Map<Token, Step[]>()
   for (const t of colours) {
     if (!palette.has(t)) continue
     const ws = written(t, true)
     const one = !t.where.length || new Set(ws.map((w) => keyOf(w.lch))).size === 1
     for (const w of one ? ws.slice(0, 1) : ws) {
-      const s: Step = { t, lch: w.lch, ...(one ? {} : { scope: w.scope }) }
+      const s: Step = { t, lch: w.lch, lab: labOf(w.lch), shape: shapeOf(t), near: NEAR, ...(one ? {} : { scope: w.scope }) }
       steps.push(s)
       const k = keyOf(w.lch)
-      stepsBy.set(k, [...(stepsBy.get(k) ?? []), s])
+      const same = stepsBy.get(k), mine = stepsOf.get(t)
+      if (same) same.push(s)
+      else stepsBy.set(k, [s])
+      if (mine) mine.push(s)
+      else stepsOf.set(t, [s])
     }
   }
-  const under = (s: Step, scope: string) => s.scope === undefined || s.scope === scope
+  const under = (s: Step, scope: string) => s.scope === undefined || sameRule(s.scope, scope)
+  // The palette's ramps: their ends, and how near a colour must be to a step of one to be taken
+  // for it: never more than half the smallest gap between two of its neighbouring steps (a
+  // colour between two steps is as likely a step that was left out as a slip).
+  const ends = new Set<Token>()
+  const inRamp = new Set<Token>()
+  for (const f of families(colours.filter((t) => palette.has(t))).ramps) {
+    ends.add(f.tokens[0]!).add(f.tokens[f.tokens.length - 1]!)
+    for (const t of f.tokens) inRamp.add(t)
+    let gap = Infinity
+    for (let i = 1; i < f.tokens.length; i++)
+      for (const a of stepsOf.get(f.tokens[i - 1]!) ?? [])
+        for (const b of stepsOf.get(f.tokens[i]!) ?? []) {
+          if (a.scope !== undefined && b.scope !== undefined && !sameRule(a.scope, b.scope)) continue
+          const d = far(a.lab, b.lab)
+          // (Two steps that are one colour are no gap to measure by.)
+          if (d > 5e-4 && d < gap) gap = d
+        }
+    for (const t of f.tokens) for (const s of stepsOf.get(t) ?? []) s.near = Math.min(s.near, gap / 2)
+  }
 
   // Two palette names for one colour: the same under every rule that declares them (two that
-  // agree in one theme and part in another are two colours), and only names a ramp or a colour's
-  // name makes palette names: for names of uses, sharing a colour is what they are for.
-  const sameBy = new Map<string, Token[]>()
+  // agree in one theme and part in another are two colours), written the same way, and only
+  // names a ramp or a colour's name makes palette names: for names of uses, sharing a colour is
+  // what they are for. Not said of what a palette is built to have: the same step of several
+  // ramps (tonal palettes meet at 0, 99 and 100, whatever the hue), and white or black at the
+  // end of a ramp.
+  const sameBy = new Map<string, { edge: boolean; own: Token[] }>()
   for (const t of colours) {
     if (!named.has(t) || t.where.some((w) => !w.lch)) continue
     const ws = written(t, true)
     if (!ws.length) continue
     const keys = ws.map((w) => keyOf(w.lch))
-    const k = new Set(keys).size === 1 ? keys[0]! : ws.map((w, i) => `${w.scope}=${keys[i]}`).sort().join("|")
-    sameBy.set(k, [...(sameBy.get(k) ?? []), t])
+    const one = new Set(keys).size === 1
+    const k = `${shapeOf(t)} ${one ? keys[0]! : ws.map((w, i) => `${w.scope}=${keys[i]}`).sort().join("|")}`
+    const at = sameBy.get(k) ?? { edge: one && (keys[0] === "255,255,255,255" || keys[0] === "0,0,0,255"), own: [] }
+    at.own.push(t)
+    sameBy.set(k, at)
   }
-  for (const own of sameBy.values()) {
+  const sameLines: Item[] = []
+  for (const { edge, own: all } of sameBy.values()) {
+    const own = edge ? all.filter((t) => !ends.has(t)) : all
     if (own.length < 2) continue
+    const ms = own.map((t) => STEP.exec(t.name))
+    if (own.every((t) => inRamp.has(t)) && new Set(ms.map((m) => m![2])).size === 1 && new Set(ms.map((m) => m![1])).size === own.length) continue
     const value = own[0]!.value
-    add(sum(own), {
-      id: `same ${own.map((t) => t.name).join(" ")}`,
-      group: G.same,
-      short: `${own[0]!.name} = ${own[1]!.name}${own.length > 2 ? "…" : ""}`,
-      swatches: [cssOf(own[0]!)],
-      title: `${own.map((t) => t.name).join(", ")} are the same colour`,
-      detail: value,
-      say: `${list(own.map((t) => t.name))} are the same colour (${code(value)}): keep one, or make the others refer to it with var().`,
-      names: own.map((t) => t.name),
+    sameLines.push({
+      weight: sum(own),
+      s: {
+        id: `same ${own.map((t) => t.name).join(" ")}`,
+        group: G.same,
+        short: `${own[0]!.name} = ${own[1]!.name}${own.length > 2 ? "…" : ""}`,
+        swatches: [cssOf(own[0]!)],
+        title: `${own.map((t) => t.name).join(", ")} are the same colour`,
+        detail: value,
+        say: `${list(own.map((t) => t.name))} are the same colour (${code(value)}): keep one, or make the others refer to it with var().`,
+        names: own.map((t) => t.name),
+      },
     })
   }
+  out.push(
+    ...fold(sameLines, (xs) => ({
+      id: "same *",
+      group: G.same,
+      short: `${xs.length} colours named twice`,
+      swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+      title: `${xs.length} colours have two names or more in the palette`,
+      detail: xs.map((x) => x.s.names.join(" = ")).join(" · "),
+      say: `${xs.length} colours have two names or more in the palette (${some(xs.map((x) => x.s.names.map(code).join(" = ")), 12)}): keep one name for each, or make the others refer to it with var().`,
+      names: uniq(xs.flatMap((x) => x.s.names)).slice(0, 40),
+    })),
+  )
 
   // The uses, rule by rule. The rule is named when the variable has more than one ("in `.dark`,
-  // `--panel` writes out …"): the others may refer to a variable already.
-  type Uses = { scope: string; at: string; value: string; lch: Lch; uses: Token[] }
-  const refer = new Map<string, Uses & { step: Step }>()
+  // `--panel` writes out …"): the others may refer to a variable already. A use can refer to a
+  // step written as it is itself: the whole colour to the whole colour, numbers to the same
+  // numbers (`--bs-primary-rgb` cannot be `var(--bs-blue)`: `rgba(var(--bs-primary-rgb), …)`
+  // would break). A whole colour in the function a step holds the numbers of can wrap it:
+  // `hsl(var(--blue-500))`. Where several steps are the colour (white, in every tonal palette),
+  // the one whose name shares most words with the use's (--on-primary: --primary100), then the
+  // most used; those there is nothing to choose between are all named.
+  type Uses = { scope: string; at: string; value: string; lch: Lch; shape: string; uses: Token[]; steps: Step[]; wrap: string }
+  const refer = new Map<string, Uses>()
   const alone = new Map<string, Uses>()
   for (const t of colours) {
     if (palette.has(t)) continue
+    const shape = shapeOf(t)
+    let mine: Set<string> | undefined
     for (const w of written(t)) {
-      const scope = t.where.length > 1 ? w.scope : ""
+      const scope = t.where.length > 1 ? placeOf(w.scope).text : ""
       const k = keyOf(w.lch)
-      const step = stepsBy.get(k)?.find((s) => under(s, w.scope))
-      const id = `${step ? step.t.name : k}|${scope}`
-      const at = (step ? refer.get(id) : alone.get(id)) ?? { scope, at: w.scope, value: w.value, lch: w.lch, uses: [] }
+      const all = stepsBy.get(k)?.filter((s) => under(s, w.scope)) ?? []
+      let id: string
+      let to: Step[] = [], wrap = ""
+      if (all.length) {
+        let fit = all.filter((s) => s.shape === shape)
+        if (!fit.length && !shape) {
+          const fn = /^([a-z]+?)a?\(/i.exec(w.value.trim())?.[1]?.toLowerCase()
+          fit = all.filter((s) => s.t.bare && s.t.bare.fn === fn)
+          if (fit.length) wrap = fn!
+        }
+        // (The palette has the colour, written another way: nothing to refer to, and nothing it lacks.)
+        if (!fit.length) continue
+        if (fit.length > 1) {
+          mine ??= new Set(wordsOf(t.name))
+          const scored = fit.map((s) => ({ s, n: wordsOf(s.t.name).filter((x) => mine!.has(x)).length }))
+          const top = Math.max(...scored.map((x) => x.n))
+          const most = Math.max(...scored.filter((x) => x.n === top).map((x) => x.s.t.uses))
+          fit = scored.filter((x) => x.n === top && x.s.t.uses === most).map((x) => x.s)
+          fit = fit.filter((s, i) => fit.findIndex((o) => o.t === s.t) === i)
+        }
+        to = fit
+        id = `${to.map((s) => s.t.name).join(" ")}|${wrap}|${scope}`
+      } else id = `${k}|${shape}|${scope}`
+      const into = to.length ? refer : alone
+      let at = into.get(id)
+      if (!at) into.set(id, (at = { scope, at: w.scope, value: w.value, lch: w.lch, shape, uses: [], steps: to, wrap }))
       if (!at.uses.includes(t)) at.uses.push(t)
-      if (step) refer.set(id, { ...at, step })
-      else alone.set(id, at)
     }
   }
   const inRule = (scope: string) => (scope ? `in ${code(scope)}, ` : "")
   const inTitle = (scope: string) => (scope ? ` in ${scope}` : "")
+  const referLines: Array<Item & { eg: string; to: string }> = []
   for (const g of refer.values()) {
-    const own = g.step.t, names = g.uses.map((t) => t.name), n = names.length
-    add(sum(g.uses) + n, {
-      id: `refer ${own.name}${g.scope ? ` ${g.scope}` : ""}`,
-      group: G.refer,
-      short: `${n === 1 ? names[0] : n} → ${own.name}`,
-      swatches: [cssOf(own)],
-      title: `${n === 1 ? `${names[0]} writes` : `${n} variables write`} out ${g.value}${inTitle(g.scope)}, which is ${own.name}`,
-      detail: n === 1 ? "" : names.join(" · "),
-      say: `${inRule(g.scope)}${list(names, 40)} ${n === 1 ? "writes" : "write"} out ${code(g.value)}, which is ${code(own.name)}: make ${n === 1 ? "it" : "them"} refer to it, ${code(`var(${own.name})`)}, unless the build writes the values in on purpose.`,
-      names,
+    const own = g.steps.map((s) => s.t), one = own.length === 1 ? own[0]! : undefined
+    const names = g.uses.map((t) => t.name), n = names.length
+    const ref = (t: Token) => (g.wrap ? `${g.wrap}(var(${t.name}))` : `var(${t.name})`)
+    const which = one ? one.name : `one of ${some(own.map((t) => t.name), 4)}`
+    referLines.push({
+      weight: sum(g.uses) + n,
+      eg: `${code(names[0]!)}${g.scope ? ` in ${code(g.scope)}` : ""} is ${one ? code(one.name) : `one of ${some(own.map((t) => code(t.name)), 2)}`}`,
+      to: which,
+      s: {
+        id: `refer ${own.map((t) => t.name).join(" ")}${g.scope ? ` ${g.scope}` : ""}`,
+        group: G.refer,
+        short: `${n === 1 ? names[0] : n} → ${own[0]!.name}${one ? "" : "…"}`,
+        swatches: [cssOf(own[0]!)],
+        title: `${n === 1 ? `${names[0]} writes` : `${n} variables write`} out ${g.value}${inTitle(g.scope)}, which is ${which}`,
+        detail: n === 1 ? "" : names.join(" · "),
+        say: one
+          ? `${inRule(g.scope)}${list(names, 40)} ${n === 1 ? "writes" : "write"} out ${code(g.value)}, which is ${code(one.name)}${g.wrap ? " (which holds its numbers)" : ""}: make ${n === 1 ? "it" : "them"} refer to it, ${code(ref(one))}, unless the build writes the values in on purpose.`
+          : `${inRule(g.scope)}${list(names, 40)} ${n === 1 ? "writes" : "write"} out ${code(g.value)}, which is one of ${list(own.map((t) => t.name), 6)}: make ${n === 1 ? "it" : "them"} refer to the one that fits what ${n === 1 ? "it is" : "they are"} for, ${g.wrap ? `as ${code(ref(own[0]!))}` : "with var()"}, unless the build writes the values in on purpose.`,
+        names,
+      },
     })
   }
+  out.push(
+    ...fold(referLines, (xs) => {
+      const names = uniq(xs.flatMap((x) => x.s.names))
+      // (The examples: of different variables, and those with one step to name first.)
+      const egs = xs.filter((x, i) => xs.findIndex((o) => o.s.names[0] === x.s.names[0]) === i)
+      egs.sort((a, b) => Number(a.to.startsWith("one of ")) - Number(b.to.startsWith("one of ")))
+      return {
+        id: "refer *",
+        group: G.refer,
+        short: `${names.length} → the palette`,
+        swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+        title: `${names.length} variables write out a colour the palette has`,
+        detail: xs.map((x) => `${x.s.names.join(", ")} → ${x.to}`).join(" · "),
+        say: `${names.length} variables write out a colour the palette has (e.g. ${egs.slice(0, 4).map((x) => x.eg).join(", ")}): make them refer to the palette's variables, unless the build writes the values in on purpose.`,
+        names: names.slice(0, 40),
+      }
+    }),
+  )
   // A use's colour the palette does not have: a hair off one it has (likely a slip), or shared
   // by three uses or more (likely a colour the palette wants; said only of a page that has a
   // palette, since without one sharing a colour is all its variables do).
-  const nears: Array<{ weight: number; s: Suggestion }> = []
+  // (A colour several rules' uses share is one colour the palette lacks, not one a rule.)
+  const nearLines: Array<Item & { eg: string }> = []
+  const lackLines: Array<Item & { eg: string }> = []
+  const lacks = new Map<string, { value: string; lch: Lch; scopes: string[]; uses: Token[] }>()
+  // (The steps in the order of their lightness: only those within a hair of a colour's are weighed.)
+  const byL = [...steps].sort((a, b) => a.lab.l - b.lab.l)
   for (const g of alone.values()) {
     const lab = labOf(g.lch)
     let best: Step | undefined
-    let d = 0.02
-    for (const s of steps) {
-      if (!under(s, g.at) || Math.abs(s.lch[3] - g.lch[3]) > 0.01) continue
-      const o = labOf(s.lch)
-      const x = Math.hypot(o.l - lab.l, o.a - lab.a, o.b - lab.b)
-      if (x < d) {
+    let d = Infinity
+    let lo = 0, hi = byL.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (byL[mid]!.lab.l < lab.l - NEAR) lo = mid + 1
+      else hi = mid
+    }
+    for (let i = lo; i < byL.length && byL[i]!.lab.l <= lab.l + NEAR; i++) {
+      const s = byL[i]!
+      if (s.shape !== g.shape || Math.abs(s.lch[3] - g.lch[3]) > 0.01) continue
+      const x = far(s.lab, lab)
+      if (x < s.near && x < d && under(s, g.at)) {
         d = x
         best = s
       }
     }
     const names = g.uses.map((t) => t.name), n = names.length
     if (best)
-      nears.push({
+      nearLines.push({
         weight: sum(g.uses) + n,
+        eg: `${code(names[0]!)} (${code(g.value)}) and ${code(best.t.name)} (${code(best.t.value)})`,
         s: {
           id: `near ${names[0]} ${best.t.name}${g.scope ? ` ${g.scope}` : ""}`,
           group: G.near,
@@ -347,51 +645,139 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
           names: [...names, best.t.name],
         },
       })
-    else if (n >= 3 && steps.length >= 3)
-      add(sum(g.uses) + n, {
-        id: `lack ${names[0]}${g.scope ? ` ${g.scope}` : ""}`,
+    else if (steps.length >= 3) {
+      const k = `${keyOf(g.lch)}|${g.shape}`
+      const at = lacks.get(k) ?? { value: g.value, lch: g.lch, scopes: [], uses: [] }
+      if (!at.scopes.includes(g.scope)) at.scopes.push(g.scope)
+      for (const t of g.uses) if (!at.uses.includes(t)) at.uses.push(t)
+      lacks.set(k, at)
+    }
+  }
+  for (const g of lacks.values()) {
+    const names = g.uses.map((t) => t.name), n = names.length
+    if (n < 3) continue
+    // (The rule is named when there is one to name; of several, none: the variables say where.)
+    const scope = g.scopes.length === 1 ? g.scopes[0]! : ""
+    lackLines.push({
+      weight: sum(g.uses) + n,
+      eg: `${code(g.value)}${scope ? ` in ${code(scope)}` : ""}: ${some(names.map(code), 3)}`,
+      s: {
+        id: `lack ${names[0]}${scope ? ` ${scope}` : ""}`,
         group: G.lack,
         short: `${n} share ${g.value}`,
         swatches: [hexOf(g.lch)],
-        title: `${n} variables are ${g.value}${inTitle(g.scope)}, and the palette has no such colour`,
+        title: `${n} variables are ${g.value}${inTitle(scope)}, and the palette has no such colour`,
         detail: names.join(" · "),
-        say: `${inRule(g.scope)}${list(names)} are all ${code(g.value)}, which no palette variable has: add it to the palette and make them refer to it, if it is one colour of the design.`,
+        say: `${inRule(scope)}${list(names)} are all ${code(g.value)}, which no palette variable has: add it to the palette and make them refer to it, if it is one colour of the design.`,
         names,
-      })
+      },
+    })
   }
-  out.push(...nears.sort((a, b) => b.weight - a.weight).slice(0, 40))
+  out.push(
+    ...fold(nearLines, (xs) => ({
+      id: "near *",
+      group: G.near,
+      short: `${xs.length} almost the palette's`,
+      swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+      title: `${xs.length} colours are a hair off a palette colour`,
+      detail: xs.map((x) => x.s.short).join(" · "),
+      say: `${xs.length} colours the variables write out are a hair off a palette colour (${some(xs.map((x) => x.eg), 8, "; ")}): use the palette's colours where the difference is not meant.`,
+      names: uniq(xs.flatMap((x) => x.s.names)).slice(0, 40),
+    })),
+    ...fold(lackLines, (xs) => ({
+      id: "lack *",
+      group: G.lack,
+      short: `${xs.length} shared colours, not the palette's`,
+      swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
+      title: `${xs.length} colours are shared by three variables or more, and the palette has none of them`,
+      detail: xs.map((x) => x.s.short).join(" · "),
+      say: `${xs.length} colours are each shared by three variables or more and no palette variable has them (${some(xs.map((x) => x.eg), 8, "; ")}): add to the palette those that are colours of the design, and make the variables refer to them.`,
+      names: uniq(xs.flatMap((x) => x.s.names)).slice(0, 40),
+    })),
+  )
 
   // Contrast, of the pairs the page's rules really make (text in one variable on a ground in
   // another), and of the pairs the names make where no rule was seen to: --x-foreground on --x,
   // --on-x on --x, --foreground on --background. Under 4.5 to 1 is said; whether it matters is
-  // the reader's to tell (large text and a control's edge need 3, a disabled state nothing). As
-  // the root has them: another theme's values are not weighed.
-  const low: Array<{ weight: number; s: Suggestion }> = []
+  // the reader's to tell (large text and a control's edge need 3, a disabled state nothing).
+  // Weighed as the page has them now, and under every rule that gives either a colour (a theme
+  // may fail where the root passes): a variable the rule says nothing of has there what the
+  // root's rule says, and one that refers to another has what that one has there. The worst is
+  // said, with its rule. A pair of names that only refer to another pair's is that pair again
+  // (--color-muted-foreground on --color-muted): said once, by the names the rules use.
+  const aliasOf = (w: { value: string }) => {
+    const a = aliasName(w.value)
+    return a ? byName.get(a) : undefined
+  }
+  const colourIn = (t: Token, scope: string, depth = 0): Lch | undefined => {
+    if (depth > 3 || t.kind !== "colour" || edited(t)) return undefined
+    const own = last(t.where, (w) => w.scope === scope) ?? last(t.where, (w) => sameRule(w.scope, scope))
+    const w = own ?? last(t.where, (x) => plain(x.scope))
+    // (No rule of the root's: what it comes to, unless it is a component's own and is nothing there.)
+    if (!w) return t.local ? undefined : t.lch
+    if (w.lch) return w.lch
+    const to = aliasOf(w)
+    if (to) return colourIn(to, scope, depth + 1)
+    return own ? undefined : t.lch
+  }
+  const scopesOf = (t: Token, into: Set<string>, depth = 0) => {
+    for (const w of t.where) {
+      into.add(w.scope)
+      const to = depth < 3 ? aliasOf(w) : undefined
+      if (to) scopesOf(to, into, depth + 1)
+    }
+    return into
+  }
+  /** The name a name only stands for: every rule of it refers to that one. */
+  const canon = (name: string, depth = 0): string => {
+    const t = byName.get(name)
+    if (!t || !t.where.length || depth > 3) return name
+    const to = aliasName(t.where[0]!.value)
+    return to && byName.has(to) && t.where.every((w) => aliasName(w.value) === to) ? canon(to, depth + 1) : name
+  }
+  const lows = new Map<string, Item & { rules: number; own: boolean }>()
   const seen = new Set<string>()
   const pair = (fgName: string, bgName: string, p?: TokenPair) => {
     const fg = byName.get(fgName), bg = byName.get(bgName)
     if (!fg || !bg || fg === bg || seen.has(`${fgName} ${bgName}`)) return
     seen.add(`${fgName} ${bgName}`)
     if (fg.kind !== "colour" || bg.kind !== "colour" || !fg.lch || !bg.lch || edited(fg) || edited(bg)) return
-    // (Nearly see-through: a wash over something else, and what is under it is not known.)
-    if (fg.lch[3] < 0.5 || bg.lch[3] < 0.5) return
-    const r = contrastOf(fg.lch, bg.lch)
-    if (r >= 4.5) return
+    let worst: { r: number; scope: string; a: Lch; b: Lch } | undefined
+    let now: number | undefined
+    const weigh = (a: Lch | undefined, b: Lch | undefined, scope: string) => {
+      // (Nearly see-through: a wash over something else, and what is under it is not known.)
+      if (!a || !b || a[3] < 0.5 || b[3] < 0.5) return undefined
+      const r = contrastOf(a, b)
+      if (!worst || r < worst.r - 1e-6) worst = { r, scope, a, b }
+      return r
+    }
+    now = weigh(fg.lch, bg.lch, "")
+    for (const scope of scopesOf(bg, scopesOf(fg, new Set<string>()))) weigh(colourIn(fg, scope), colourIn(bg, scope), placeOf(scope).text)
+    const w = worst as { r: number; scope: string; a: Lch; b: Lch } | undefined
+    if (!w || w.r >= 4.5) return
+    const r = w.r
     const where = p ? `in ${rules(p.rules)}${p.where.length ? ` (e.g. ${p.where.slice(0, 3).join(", ")})` : ""}` : "by their names"
-    low.push({
+    // (As the page has them it fails too, less badly: said beside the worst.)
+    const too = w.scope && now !== undefined && now < 4.5 ? `, and of ${ratio(now)} to 1 as the page has them now` : ""
+    const key = `${canon(fgName)} ${canon(bgName)}`
+    const item = {
       // (Under 3 is too little for anything; then the least first, and of equals the most rules.)
       weight: (r < 3 ? 100 : 0) + (4.5 - r) + Math.min(p?.rules ?? 0, 999) / 1e4,
+      rules: p?.rules ?? 0,
+      own: key === `${fgName} ${bgName}`,
       s: {
         id: `contrast ${fgName} ${bgName}`,
         group: G.contrast,
         short: `${fgName} on ${bgName}: ${ratio(r)}`,
-        swatches: [cssOf(fg), cssOf(bg)],
-        title: `${fgName} on ${bgName}: ${ratio(r)} to 1, ${where}`,
+        swatches: w.scope ? [hexOf(w.a), hexOf(w.b)] : [cssOf(fg), cssOf(bg)],
+        title: `${fgName} on ${bgName}: ${ratio(r)} to 1${inTitle(w.scope)}, ${where}`,
         detail: p ? p.where.join(" · ") : "",
-        say: `${code(fgName)} on ${code(bgName)} has a contrast of ${ratio(r)} to 1 (${p ? `${rules(p.rules)} use them together${p.where.length ? `, e.g. ${p.where.slice(0, 3).map(code).join(", ")}` : ""}` : "paired by their names"}): bring it to 4.5 for body text, or to 3 if it is only large text or a control's edge; if it is neither (a disabled state, decoration), leave it.`,
+        say: `${code(fgName)} on ${code(bgName)} has a contrast of ${ratio(r)} to 1${w.scope ? ` in ${code(w.scope)}` : ""}${too} (${p ? `${rules(p.rules)} use them together${p.where.length ? `, e.g. ${p.where.slice(0, 3).map(code).join(", ")}` : ""}` : "paired by their names"}): bring it to 4.5 for body text, or to 3 if it is only large text or a control's edge; if it is neither (a disabled state, decoration), leave it.`,
         names: [fgName, bgName],
       },
-    })
+    }
+    const was = lows.get(key)
+    if (!was || item.rules > was.rules || (item.rules === was.rules && item.own && !was.own)) lows.set(key, item)
   }
   for (const p of pairs) pair(p.fg, p.bg, p)
   for (const t of tokens) {
@@ -401,18 +787,29 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     if (on) pair(t.name, on[1]! + on[2]!)
   }
   pair("--foreground", "--background")
-  out.push(...low.sort((a, b) => b.weight - a.weight).slice(0, 20))
+  out.push(...[...lows.values()].sort((a, b) => b.weight - a.weight).slice(0, 20))
 
   // A theme that leaves a variable out. A theme is a rule other than the root's own that
   // declares again half or more of the uses' colours (and five at least); a use the root writes
   // a colour for and the theme says nothing of keeps the root's colour there. One line a theme.
-  const tier = tokens.filter((t) => t.kind === "colour" && !t.local && !palette.has(t) && t.where.some((w) => plain(w.scope)))
+  // (The uses a theme could declare: not those whose every rule is the root's and refers to
+  // another variable, which follow that one into any theme.)
+  const tier = tokens.filter(
+    (t) => t.kind === "colour" && !t.local && !palette.has(t) && t.where.some((w) => plain(w.scope)) && t.where.some((w) => !plain(w.scope) || w.lch),
+  )
   const themes = new Map<string, Set<Token>>()
-  for (const t of tier) for (const w of t.where) if (!plain(w.scope)) themes.set(w.scope, (themes.get(w.scope) ?? new Set<Token>()).add(t))
+  for (const t of tier)
+    for (const w of t.where)
+      if (!plain(w.scope)) {
+        const at = placeOf(w.scope).text
+        themes.set(at, (themes.get(at) ?? new Set<Token>()).add(t))
+      }
   for (const [scope, has] of themes) {
     if (has.size < 5 || has.size * 2 < tier.length) continue
     const missing = tier.filter((t) => !has.has(t) && !edited(t) && t.where.some((w) => plain(w.scope) && w.lch))
-    if (!missing.length) continue
+    // (A theme that leaves out many is made so: Bootstrap's dark keeps every brand colour. An
+    // oversight is one or two, a quarter of what the theme declares at most.)
+    if (!missing.length || missing.length * 4 > has.size) continue
     const names = missing.map((t) => t.name), n = names.length
     add(n, {
       id: `theme ${scope}`,
@@ -475,31 +872,64 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
 
   // Variables no rule uses. A family that goes unused whole, or mostly, is one line (a library
   // imported whole brings hundreds of names: a line for "--tomato-*" says more than forty names
-  // and "and 300 more"); the rest are one line together. (An edited one counts as before: its
+  // and "and 300 more"); many such families are one line again (Open Props brings a dozen
+  // scales, each used for a step or two); the rest are one line together. Eight lines at most:
+  // the families over that are counted with the rest. (An edited one counts as before: its
   // value is not what this is about.)
   const idle = (t: Token) => !t.uses
   const declared = tokens.filter((t) => !t.local && t.where.length > 0)
-  const told = new Set<Token>()
+  type Idle = Item & { star: string; un: Token[]; n: number }
+  const wholes: Idle[] = [], partly: Idle[] = []
   for (const f of families(declared).ramps) {
     const un = f.tokens.filter(idle), n = f.tokens.length, star = starOf(f)
     if (un.length < 3 || un.length * 2 <= n) continue
-    for (const t of un) told.add(t)
     const colour = f.tokens.filter((t) => t.kind === "colour")
     const whole = un.length === n
-    add(un.length, {
-      id: `unused ${f.base}`,
-      group: G.unused,
-      short: whole ? `${star} unused` : `${star}: ${un.length} of ${n} unused`,
-      swatches: colour.length === n ? [colour[0]!, colour[Math.floor(n / 2)]!, colour[n - 1]!].map(cssOf) : [],
-      title: whole ? `${star}: none of its ${n} steps is used` : `${star}: ${un.length} of ${n} unused`,
-      detail: un.map((t) => t.name).join(" · "),
-      say: whole
-        ? `No rule on the page uses any of the ${n} ${code(star)} variables: if they come with a library imported whole, import only the scales in use; otherwise remove them, unless something else (a script, another page) uses them.`
-        : `No rule on the page uses ${un.length} of the ${n} ${code(star)} variables (${list(un.map((t) => t.name), 20)}): remove those that nothing else (a script, another page) uses either.`,
-      names: un.slice(0, 40).map((t) => t.name),
+    ;(whole ? wholes : partly).push({
+      weight: un.length,
+      star,
+      un,
+      n,
+      s: {
+        id: `unused ${f.base}`,
+        group: G.unused,
+        short: whole ? `${star} unused` : `${star}: ${un.length} of ${n} unused`,
+        swatches: colour.length === n ? [colour[0]!, colour[Math.floor(n / 2)]!, colour[n - 1]!].map(cssOf) : [],
+        title: whole ? `${star}: none of its ${n} steps is used` : `${star}: ${un.length} of ${n} unused`,
+        detail: un.map((t) => t.name).join(" · "),
+        say: whole
+          ? `No rule on the page uses any of the ${n} ${code(star)} variables: if they come with a library imported whole, import only the scales in use; otherwise remove them, unless something else (a script, another page) uses them.`
+          : `No rule on the page uses ${un.length} of the ${n} ${code(star)} variables (${list(un.map((t) => t.name), 20)}): if the scale comes with a library, it comes whole and they may stay; otherwise remove those that nothing else (a script, another page) uses either.`,
+        names: un.slice(0, 40).map((t) => t.name),
+      },
     })
   }
-  const unused = declared.filter((t) => idle(t) && !told.has(t))
+  const unOf = new Map<Suggestion, Token[]>()
+  const several = (xs: Idle[], whole: boolean): Suggestion => {
+    const un = xs.flatMap((x) => x.un)
+    const s: Suggestion = {
+      id: `unused * ${whole ? "whole" : "partly"}`,
+      group: G.unused,
+      short: `${xs.length} scales ${whole ? "unused" : "mostly unused"}`,
+      swatches: [],
+      title: whole ? `${xs.length} scales are not used at all (${un.length} variables)` : `${xs.length} scales are mostly unused (${un.length} variables)`,
+      detail: xs.map((x) => (whole ? x.star : `${x.star}: ${x.un.length} of ${x.n}`)).join(" · "),
+      say: whole
+        ? `No rule on the page uses any variable of ${xs.length} scales (${some(xs.map((x) => code(x.star)), 12)}; ${un.length} variables): if they come with a library imported whole, import only the scales in use; otherwise remove them, unless something else (a script, another page) uses them.`
+        : `No rule on the page uses most of the steps of ${xs.length} scales (${some(xs.map((x) => `${code(x.star)}: ${x.un.length} of ${x.n}`), 12)}): if the scales come with a library, they come whole and the steps may stay; otherwise remove those that nothing else (a script, another page) uses either.`,
+      names: un.slice(0, 40).map((t) => t.name),
+    }
+    unOf.set(s, un)
+    return s
+  }
+  for (const x of [...wholes, ...partly]) unOf.set(x.s, x.un)
+  const told = [...fold(wholes, (xs) => several(xs, true)), ...fold(partly, (xs) => several(xs, false))].sort((a, b) => b.weight - a.weight)
+  const inFamily = new Set([...wholes, ...partly].flatMap((x) => x.un))
+  const unused = declared.filter((t) => idle(t) && !inFamily.has(t))
+  const kept = told.length + (unused.length ? 1 : 0) > UNUSED ? told.slice(0, UNUSED - 1) : told
+  out.push(...kept)
+  // (The families over the eight lines, after the names that are in none.)
+  for (const x of told.slice(kept.length)) unused.push(...(unOf.get(x.s) ?? []))
   if (unused.length)
     // (Under the families: weighed as nothing, whatever their number.)
     add(-1, {

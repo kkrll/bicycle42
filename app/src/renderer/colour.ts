@@ -98,7 +98,8 @@ export const rgbOfLch = (lch: Lch | readonly number[]): Rgb => intoSrgb({ l: lch
  *  what was chosen (it may be outside sRGB); the others say it as sRGB shows it.
  *  OKLCH has four places for lightness and chroma and two for the hue, OKLAB four throughout:
  *  with one place fewer, a colour only rewritten in the notation came back another colour for one
- *  in five of the 8-bit ones (a part off by up to 9); with these, a few in a thousand, by 1. */
+ *  in five of the 8-bit ones (a part off by up to 9); with these, about ten in a thousand
+ *  (0.95%), by 1 at most. */
 export function write(notation: Notation, o: Oklch, alpha = 1): string {
   const c = intoSrgb(o, alpha)
   const al = alpha < 0.9995 ? ` / ${n(alpha, 2)}` : ""

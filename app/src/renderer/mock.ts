@@ -1333,6 +1333,9 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       shortcut: (s: Shortcut) => shortcutFns.forEach((fn) => fn(s)),
       // A pin clicked on the page, as main reports it.
       focusNote: (id: string) => setFocusedNote({ id, at: Date.now() }),
+      // The design system's variables changed by the page itself (a value another script set,
+      // a theme flipped): the view is told as after any change.
+      tokens: (act: unknown) => tokensAct({ panel: "tokens", act } as PanelAct, (msg) => panelFns.forEach((fn) => fn(msg))),
     },
   })
 
