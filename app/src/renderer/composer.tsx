@@ -655,9 +655,13 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
                 <Show when={item.swatch}>
                   <i class="pending-swatch" style={{ "--c": item.swatch }} />
                 </Show>
-                <span class="pending-label">{item.label}</span>
+                <Show when={item.open} fallback={<span class="pending-label">{item.label}</span>}>
+                  <button type="button" class="pending-label pending-open" onClick={() => item.open!()}>
+                    {item.label}
+                  </button>
+                </Show>
                 <Show when={item.remove}>
-                  <button type="button" class="icon-btn small pending-x" aria-label={`Take out: ${item.label}`} onClick={() => item.remove!()}>
+                  <button type="button" class="icon-btn small pending-x" aria-label={item.removeLabel ?? `Take out: ${item.label}`} title={item.removeLabel} onClick={() => item.remove!()}>
                     <Icon name="close" />
                   </button>
                 </Show>

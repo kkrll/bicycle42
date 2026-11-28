@@ -40,6 +40,7 @@ import { setFocusedNote } from "./store"
 import type { MotionView } from "../../../overlay/protocol-motion"
 import type { FactsView } from "../../../overlay/protocol-facts"
 import type { Token, TokensView } from "../../../overlay/protocol-tokens"
+import { lchOfCss } from "./colour-dom"
 
 const SESSION = "s-main"
 const ORIGIN = "http://localhost:3000"
@@ -1670,25 +1671,47 @@ function motionAct(a: PanelAct, out: (m: PanelMessage) => void): void {
 }
 
 // ── the page's design system (ds-space.tsx): a made-up one, with every kind of variable ─────────
-const ramp = (base: string, hue: number, chroma: number, steps: number[]): Token[] =>
+// `&many=2000` adds that many variables more (ramps, cards and sizes), to try a large page's list;
+// `&lag=120` answers a value set that many ms late, as a slow page does (the picker must not be
+// pulled back by its own older values).
+/** A variable as the mock keeps it: as the page would say it, less what is worked out when asked
+ *  (`on`, the colours' numbers, what is set). `holds`: the page's own rule wins over a value set. */
+type MockToken = Token & { holds?: true }
+const dsParams = new URLSearchParams(location.search)
+const ramp = (base: string, hue: number, chroma: number, steps: number[]): MockToken[] =>
   steps.map((n, i) => {
     const value = `oklch(${(0.97 - (i / (steps.length - 1)) * 0.8).toFixed(3)} ${(chroma * Math.sin(((i + 1) / (steps.length + 1)) * Math.PI)).toFixed(3)} ${hue})`
-    return { name: `--${base}-${n}`, kind: "colour", value, where: [{ scope: ":root", value }], uses: (i * 7) % 5 }
+    return { name: `--${base}-${n}`, kind: "colour", value, where: [{ scope: ":root", value }], uses: (i * 7 + 3) % 5 }
   })
 const TONES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
-const one = (name: string, kind: Token["kind"], value: string, more: Partial<Token> = {}): Token => ({ name, kind, value, where: [{ scope: ":root", value }], uses: 3, ...more })
-const TOKENS: Token[] = [
+const one = (name: string, kind: Token["kind"], value: string, more: Partial<MockToken> = {}): MockToken => ({ name, kind, value, where: [{ scope: ":root", value }], uses: 3, ...more })
+const manyMore = (n: number): MockToken[] => {
+  const out: MockToken[] = []
+  for (let k = 0; out.length < n * 0.7; k++) out.push(...ramp(`p${k}`, (k * 37) % 360, 0.04 + (k % 5) * 0.04, TONES))
+  for (let k = 0; out.length < n * 0.85; k++) out.push(one(`--use-${k}x`, "colour", `hsl(${(k * 11) % 360} ${40 + (k % 5) * 10}% ${30 + (k % 6) * 10}%)`, { uses: k % 7 }))
+  for (let k = 0; out.length < n; k++) out.push(one(`--gap-${k}x`, "size", `${k % 97}px`, { size: k % 97, uses: k % 4 }))
+  return out
+}
+const TOKENS: MockToken[] = [
   ...ramp("sand", 70, 0.05, [0, 100, 200, 300, 400]),
   ...ramp("gray", 260, 0.02, TONES),
   ...ramp("brand", 145, 0.19, TONES),
   ...ramp("red", 25, 0.22, TONES),
-  one("--ink", "colour", "oklch(0.25 0.02 260)", { where: [{ scope: ":root", value: "var(--gray-900)" }, { scope: ".dark", value: "var(--gray-50)" }], uses: 41 }),
-  one("--surface", "colour", "#ffffff", { where: [{ scope: ":root", value: "#ffffff" }, { scope: ".dark", value: "var(--gray-950)" }], uses: 28 }),
-  one("--accent", "colour", "oklch(0.62 0.19 145)", { where: [{ scope: ":root", value: "var(--brand-500)" }], uses: 17 }),
+  one("--ink", "colour", "", { where: [{ scope: ":root", value: "var(--gray-900)" }, { scope: ".dark", value: "var(--gray-50)" }], uses: 41 }),
+  one("--surface", "colour", "", { where: [{ scope: ":root", value: "#ffffff" }, { scope: ".dark", value: "var(--gray-950)" }], uses: 28 }),
+  // (One value a theme: a change is made to one of the two.)
+  one("--theme", "colour", "", { where: [{ scope: ":root", value: "#111111" }, { scope: ".dark", value: "#eeeeee" }], uses: 6 }),
+  one("--accent", "colour", "", { where: [{ scope: ":root", value: "var(--brand-500)" }], uses: 17 }),
   one("--overlay", "colour", "rgb(0 0 0 / 0.4)", { uses: 2 }),
-  one("--background", "colour", "0 0% 100%", { css: "hsl(0 0% 100%)", where: [{ scope: ":root", value: "0 0% 100%" }, { scope: "@media (prefers-color-scheme: dark) :root", value: "240 10% 3.9%" }], uses: 9 }),
+  // (Only a colour's numbers, as shadcn's themes write them: its uses wrap them in hsl().)
+  one("--background", "colour", "", { bare: { fn: "hsl" }, where: [{ scope: ":root", value: "0 0% 100%" }, { scope: "@media (prefers-color-scheme: dark) :root", value: "240 10% 3.9%" }], uses: 9 }),
+  one("--shade-rgb", "colour", "15, 23, 42", { bare: { fn: "rgb", commas: true }, uses: 5 }),
   one("--ring", "colour", "#b1a79f", { uses: 0 }),
   one("--paper", "colour", "#fefefe", { uses: 4 }),
+  one("--glow", "colour", "color(display-p3 1 0.4 0.1)", { registered: { syntax: "<color>", inherits: false, initial: "transparent" }, uses: 2 }),
+  one("--legacy-link", "colour", "#0645ad", { holds: true, uses: 12 }),
+  // (From a stylesheet of another address: no rule to name.)
+  one("--cdn-tint", "colour", "#3b82f6", { where: [], uses: 2 }),
   ...[1, 2, 3, 4, 6, 8, 12, 16].map((n) => one(`--space-${n}`, "size", `${n * 0.25}rem`, { size: n * 4, uses: n })),
   one("--radius-sm", "size", "4px", { size: 4 }),
   one("--radius-md", "size", "8px", { size: 8 }),
@@ -1702,22 +1725,75 @@ const TOKENS: Token[] = [
   one("--duration-slow", "time", "400ms"),
   one("--ease-out", "ease", "cubic-bezier(0.16, 1, 0.3, 1)"),
   one("--leading-tight", "number", "1.2", { size: 1.2 }),
-  one("--btn-bg", "colour", "oklch(0.62 0.19 145)", { where: [{ scope: ".btn", value: "var(--accent)" }], uses: 1, local: true }),
+  one("--btn-bg", "colour", "", { where: [{ scope: ".btn", value: "var(--accent)" }], uses: 1, local: true }),
+  ...manyMore(Number(dsParams.get("many")) || 0),
 ]
+const mockByName = new Map(TOKENS.map((t) => [t.name, t]))
+/** What is set: `name\nplace` (a rule's place in `where`, or "root") → the value. */
 const tokensSet = new Map<string, string>()
-function tokensView(): TokensView {
-  return {
-    tokens: TOKENS.map((t) => {
-      const set = tokensSet.get(t.name)
-      if (set === undefined) return t
-      const { css: _css, ...rest } = t
-      return { ...rest, value: set, set, was: t.value, ...(t.css ? { css: `hsl(${set})` } : {}) }
+/** The rule in effect on the root element: the last of `:root`'s. */
+const onOf = (t: MockToken) => (t.local ? -1 : t.where.reduce((at, w, i) => (w.scope === ":root" ? i : at), -1))
+/** What a variable comes to, the `var()`s in it put in. */
+function comesTo(t: MockToken, depth = 0): string {
+  const on = onOf(t), at = on >= 0 ? on : t.local && t.where.length ? 0 : -1
+  const raw = tokensSet.get(`${t.name}\nroot`) ?? (at >= 0 ? (tokensSet.get(`${t.name}\n${at}`) ?? t.where[at]!.value) : t.value)
+  if (depth > 8) return raw
+  return raw.replace(/var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)/g, (all, name: string) => {
+    const other = mockByName.get(name)
+    return other ? comesTo(other, depth + 1) : all
+  })
+}
+/** A variable as the view is told it; kept until what it comes to or what is set in it changes. */
+const mockSaid = new Map<string, { key: string; token: Token }>()
+function sayToken(t: MockToken): Token {
+  const sets = t.where.map((_, i) => tokensSet.get(`${t.name}\n${i}`))
+  const rootSet = tokensSet.get(`${t.name}\nroot`)
+  const edited = rootSet !== undefined || sets.some((x) => x !== undefined)
+  const { holds, ...rest } = t
+  const before = holds ? t.value : undefined
+  const value = before ?? comesTo(t)
+  const key = JSON.stringify([value, sets, rootSet])
+  const kept = mockSaid.get(t.name)
+  if (kept?.key === key) return kept.token
+  const colour = t.kind === "colour"
+  const asCss = (v: string) => (t.bare ? `${t.bare.fn}(${v})` : v)
+  const lch = colour ? lchOfCss(asCss(value)) : null
+  const on = onOf(t)
+  const token: Token = {
+    ...rest,
+    value,
+    ...(t.bare ? { css: asCss(value) } : {}),
+    ...(lch ? { lch } : {}),
+    where: t.where.map((w, i) => {
+      const own = colour && !w.value.includes("var(") ? lchOfCss(asCss(w.value)) : null
+      return { scope: w.scope, value: w.value, ...(i === on ? { on: true as const } : {}), ...(own ? { lch: own } : {}), ...(sets[i] !== undefined ? { set: sets[i], was: w.value } : {}) }
     }),
+    ...(rootSet !== undefined ? { set: rootSet, was: t.value } : {}),
+    ...(holds && edited ? { held: true as const } : {}),
+  }
+  mockSaid.set(t.name, { key, token })
+  return token
+}
+function tokensView(): TokensView {
+  const loose = (kind: "colour" | "space" | "radius" | "text", value: string, rules: number, where: string[], tokens: string[]) => {
+    const lch = kind === "colour" ? lchOfCss(value) : null
+    return { kind, value, rules, where, tokens, ...(lch ? { lch } : {}) }
+  }
+  return {
+    tokens: TOKENS.map(sayToken),
     loose: [
-      { kind: "colour", value: "#b1a79f", rules: 14, where: [".card", ".nav a", ".footer"], tokens: ["--ring"] },
-      { kind: "colour", value: "#767584", rules: 6, where: [".hint", ".price small"], tokens: [] },
-      { kind: "space", value: "18px", rules: 5, where: [".hero", ".plan"], tokens: [] },
-      { kind: "radius", value: "8px", rules: 4, where: [".btn", ".input"], tokens: ["--radius-md"] },
+      loose("colour", "#b1a79f", 14, [".card", ".nav a", ".footer"], ["--ring"]),
+      loose("colour", "#767584", 6, [".hint", ".price small"], []),
+      loose("space", "18px", 5, [".hero", ".plan"], []),
+      loose("radius", "8px", 4, [".btn", ".input"], ["--radius-md"]),
+    ],
+    // (The second is too little to read: 4.5 to 1 is asked of text.)
+    pairs: [
+      { fg: "--ink", bg: "--surface", rules: 12, where: ["body", ".card"] },
+      { fg: "--gray-400", bg: "--surface", rules: 3, where: [".hint", ".price small"] },
+      { fg: "--surface", bg: "--accent", rules: 4, where: [".btn"] },
+      { fg: "--ink", bg: "--paper", rules: 2, where: [".note"] },
+      { fg: "--accent", bg: "--paper", rules: 1, where: [".note a"] },
     ],
     unread: 1,
     partial: false,
@@ -1728,7 +1804,16 @@ function tokensAct(a: PanelAct, out: (m: PanelMessage) => void): void {
   const act = a.act
   if (act.type === "ping") return out({ panel: "tokens", pong: act.id })
   if (act.type === "stop") return out({ panel: "tokens", view: null })
-  if (act.type === "set") act.value ? tokensSet.set(act.name, act.value) : tokensSet.delete(act.name)
+  if (act.type === "set") {
+    const t = mockByName.get(act.name)
+    // (No rule named: the one in effect on the root element, or the root element's own.)
+    const on = t ? onOf(t) : -1
+    const key = `${act.name}\n${act.scope ?? (on >= 0 ? on : "root")}`
+    act.value ? tokensSet.set(key, act.value) : tokensSet.delete(key)
+  }
   if (act.type === "reset") tokensSet.clear()
-  setTimeout(() => out({ panel: "tokens", view: tokensView() }))
+  // (Each answer is the view as it was when asked: a late one says an older value. A copy: the
+  // window keeps what it is given, and changes it in place.)
+  const view = structuredClone(tokensView())
+  setTimeout(() => out({ panel: "tokens", view }), Number(dsParams.get("lag")) || 0)
 }

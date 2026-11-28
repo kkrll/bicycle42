@@ -6,47 +6,54 @@
 //
 // The variables are the overlay's (overlay/src/tokens/host.js; TokensView in
 // overlay/protocol-tokens.ts), read while this view is up ("view" until "stop"). A value set here
-// is the page's at once and nowhere else: "Send to agent" says the changes to the agent in words,
-// as a message, and the agent writes them into the code. Like a dock it keeps nothing of the
-// page's: what is drawn is what the overlay last said, as text.
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
-import type { Token, TokenKind, TokensAct } from "../../../overlay/protocol-tokens"
+// is the page's at once and nowhere else, and it is one rule's: the declaration in effect, or the
+// one chosen under "Declared in" (another theme's keeps its own). "Send to agent" says the
+// changes to the agent in words, as a message, and the agent writes them into the code. Like a
+// dock it keeps nothing of the page's: what is drawn is what the overlay last said, as text.
+import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, mapArray, on, onCleanup, onMount, untrack } from "solid-js"
+import { unwrap } from "solid-js/store"
+import type { Lch, Token, TokenKind, TokensAct } from "../../../overlay/protocol-tokens"
 import type { PromptFile } from "../shared/types"
-import { cssOf, families, stepOf, suggest, type Suggestion } from "./ds-suggest"
-import { NOTATIONS, contrast, fromOklch, inSrgb, intoSrgb, maxChroma, notationOf, toOklch, write, type Notation, type Oklch, type Rgb } from "./colour"
+import { GROUPS, aliasName, contrastOf, cssOf, families, stepOf, suggest, type Family, type Suggestion } from "./ds-suggest"
+import { NOTATIONS, contrast, fromOklch, inSrgb, maxChroma, notationOf, rgbOfLch, write, writeBare, type Notation, type Oklch } from "./colour"
+import { lchOfCss } from "./colour-dom"
 import { Icon } from "./icons"
 import { b42, composerUp, dockAct, dockViews, message, offerPending, state, type PendingItem } from "./store"
 import "./ds-space.css"
 
 const send = (act: TokensAct) => dockAct({ panel: "tokens", act })
 
-// ── a colour, read as the window's own engine reads it ──────────────────────────────────────────
-let ctx: CanvasRenderingContext2D | null | undefined
-const parsed = new Map<string, Rgb | null>()
-/** Any CSS colour as sRGB (what a canvas paints for it), or null for what is none. */
-function rgbOf(css: string): Rgb | null {
-  let c = parsed.get(css)
-  if (c !== undefined) return c
-  c = null
-  if (ctx === undefined) ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
-  if (ctx && CSS.supports("color", css)) {
-    ctx.clearRect(0, 0, 1, 1)
-    ctx.fillStyle = css
-    ctx.fillRect(0, 0, 1, 1)
-    const d = ctx.getImageData(0, 0, 1, 1).data
-    c = { r: d[0]! / 255, g: d[1]! / 255, b: d[2]! / 255, a: d[3]! / 255 }
-  }
-  if (parsed.size > 4000) parsed.clear()
-  parsed.set(css, c)
-  return c
-}
+// ── a colour, as the page's engine read it ──────────────────────────────────────────────────────
+/** A variable's colour: the page's own reading, or (a mock, an older overlay) the window's. */
+const lchOf = (t: Token): Lch | null => t.lch ?? lchOfCss(cssOf(t))
+const BLACK = { r: 0, g: 0, b: 0, a: 1 }, WHITE = { r: 1, g: 1, b: 1, a: 1 }
 /** Black or white ink, whichever reads on the colour (over the window's paper, when it is see-through). */
-function inkOn(css: string): string {
-  const c = rgbOf(css)
-  if (!c || c.a < 0.5) return "var(--foreground)"
-  return contrast(c, { r: 0, g: 0, b: 0, a: 1 }) >= contrast(c, { r: 1, g: 1, b: 1, a: 1 }) ? "#000" : "#fff"
+function inkOn(lch: Lch | null | undefined): string {
+  if (!lch || lch[3] < 0.5) return "var(--foreground)"
+  const c = rgbOfLch(lch)
+  return contrast(c, BLACK) >= contrast(c, WHITE) ? "#000" : "#fff"
 }
+/** A value as a CSS colour: a variable that holds only a colour's numbers, in its function. */
+const wrap = (t: Token, value: string) => (t.bare && !value.includes("var(") ? `${t.bare.fn}(${value})` : value)
 
+// ── one rule of a variable's: what an edit is made to ───────────────────────────────────────────
+/** A rule's place in `where`, or the root element's own slot (no rule is named for it). */
+type At = number | "root"
+const edited = (t: Token) => t.set !== undefined || t.where.some((w) => w.set !== undefined)
+/** Where an edit goes when none is chosen: the declaration in effect on the root element; a
+ *  component's own variable, its first rule (a value on the root element would not reach it). */
+function firstAt(t: Token): At {
+  const on = t.where.findIndex((w) => w.on)
+  return on >= 0 ? on : t.local && t.where.length ? 0 : "root"
+}
+/** What is written at a place now, what was (once a value is set there), and the rule's name. */
+function slotOf(t: Token, at: At): { at: At; scope?: string; value: string; was?: string } {
+  const w = at === "root" ? undefined : t.where[at]
+  if (!w) return { at: "root", value: t.set ?? t.value, ...(t.set !== undefined ? { was: t.was ?? "" } : {}) }
+  return { at, scope: w.scope, value: w.set ?? w.value, ...(w.set !== undefined ? { was: w.was ?? w.value } : {}) }
+}
+/** As the list says a variable: what is written where an edit would go. */
+const written = (t: Token) => slotOf(t, firstAt(t)).value
 
 const KINDS: Array<{ kind: TokenKind; title: string }> = [
   { kind: "colour", title: "Colours" },
@@ -59,53 +66,115 @@ const KINDS: Array<{ kind: TokenKind; title: string }> = [
   { kind: "other", title: "Other" },
 ]
 
+/** A number to between `min` and `max` places: as short as it can be said, never jumping in width
+ *  for a round one. */
+function places(x: number, min: number, max: number): string {
+  let s = x.toFixed(max)
+  while (s.length > 0 && s.endsWith("0") && s.length - s.indexOf(".") - 1 > min) s = s.slice(0, -1)
+  return s.endsWith(".") ? s.slice(0, -1) : s
+}
 
 // ── the picker ──────────────────────────────────────────────────────────────────────────────────
 /** A colour's picker: its notation, the colour large (and what it was), three sliders in OKLCH
- *  and the alpha, and the value as text. `bare`: the variable holds a colour's numbers only
- *  (`0 0% 100%`), and is written that way. */
-function Picker(props: { token: Token; onSet: (value: string) => void }) {
-  const bare = () => (props.token.css ? (props.token.css.startsWith("hsl") ? "hsl" : "rgb") : undefined)
+ *  and the alpha, and what it is used with. `bare`: the variable holds a colour's numbers only
+ *  (`0 0% 100%`), is written that way, and has no alpha of its own (its uses add theirs). */
+function Picker(props: {
+  /** The variable and the rule: another one is read afresh. */
+  id: string
+  /** As it is written there now, and the colour that is. */
+  value: string
+  lch: Lch
+  /** What was written there before a value was set, and that as a colour to draw. */
+  was?: string
+  wasPaint?: string
+  bare?: Token["bare"]
+  /** The variables rules use it with: it is the text on them ("fg") or the ground under them. */
+  pairs: ReadonlyArray<{ other: Token; role: "fg" | "bg" }>
+  onSet: (value: string) => void
+  onChoose: (name: string) => void
+}) {
   const [o, setO] = createSignal<Oklch>({ l: 0.5, c: 0, h: 0 })
   const [alpha, setAlpha] = createSignal(1)
   const [notation, setNotation] = createSignal<Notation>("hex")
-  /** What this picker last wrote: the value coming back as that is no reason to read it again
-   *  (a grey would lose its hue, and every round trip would move the sliders a hair). */
-  let wrote = ""
-  const read = (t: Token) => {
-    const c = rgbOf(cssOf(t))
-    if (!c) return
-    const next = toOklch(c)
+  // What this picker wrote comes back from the page a frame or more later, and not in step: the
+  // value of two frames ago may arrive after the next was written. Read as a new value, it would
+  // pull the sliders back under the hand (and a grey would lose its hue, every round trip move
+  // them a hair). So: what was written and not yet seen back is no reason to read again, and
+  // nothing is read while a slider is held.
+  let last = "", lastId = ""
+  const emitted = new Set<string>()
+  let held = false, late = false
+  /** The sliders were moved since the colour was read. */
+  let touched = false
+  const read = () => {
+    const [l, c, h, a] = props.lch
     // (A grey keeps the hue the sliders had.)
-    setO(next.c === 0 ? { ...next, h: untrack(o).h } : next)
-    setAlpha(c.a)
-    setNotation(bare() ?? notationOf(t.set ?? t.where[0]?.value ?? t.value))
+    setO({ l, c, h: c === 0 ? untrack(o).h : h })
+    setAlpha(props.bare ? 1 : a)
+    setNotation(notationOf(props.value))
+    touched = false
   }
   createEffect(
     on(
-      () => [props.token.name, props.token.set ?? props.token.value] as const,
-      ([, value]) => {
-        if (value === wrote) return
-        wrote = ""
-        read(props.token)
+      () => [props.id, props.value] as const,
+      ([id, value]) => {
+        if (id !== lastId) {
+          lastId = id
+          last = ""
+          emitted.clear()
+          late = false
+          return read()
+        }
+        if (value === last) return void emitted.clear()
+        if (emitted.delete(value)) return
+        if (held) return void (late = true)
+        last = ""
+        emitted.clear()
+        read()
       },
     ),
   )
-  const said = () => {
-    const text = write(notation(), o(), alpha())
-    const b = bare()
-    return b ? text.slice(b.length + 1, -1) : text
+  const release = () => {
+    if (!held) return
+    held = false
+    if (late && props.value !== last) read()
+    late = false
   }
+  onMount(() => {
+    window.addEventListener("pointerup", release)
+    window.addEventListener("pointercancel", release)
+  })
+  onCleanup(() => {
+    window.removeEventListener("pointerup", release)
+    window.removeEventListener("pointercancel", release)
+  })
+
+  const said = () => (props.bare ? writeBare(props.bare.fn, !!props.bare.commas, o()) : write(notation(), o(), alpha()))
   const emit = () => {
-    wrote = said()
-    props.onSet(wrote)
+    const text = said()
+    if (text === props.value && !emitted.size) return
+    last = text
+    emitted.add(text)
+    props.onSet(text)
   }
   const change = (part: Partial<Oklch>) => {
+    touched = true
     setO({ ...o(), ...part })
     emit()
   }
+  /** Another notation for the same colour. Nothing is changed by choosing the one it is in, and
+   *  an untouched colour brought back to the notation it was written in is put back as it was. */
+  const renote = (nt: Notation) => {
+    if (nt === notation()) return
+    setNotation(nt)
+    if (!touched && nt === notationOf(props.was ?? props.value)) {
+      if (props.was !== undefined) props.onSet("")
+      return
+    }
+    emit()
+  }
   const now = () => write("oklch", o(), alpha())
-  const shown = () => intoSrgb(o(), alpha())
+  const mine = (): Lch => [o().l, o().c, o().h, alpha()]
   const out = () => !inSrgb(fromOklch(o()))
   const stops = (f: (x: number) => string, steps = 8) => Array.from({ length: steps + 1 }, (_, i) => f(i / steps)).join(", ")
   const track = {
@@ -114,23 +183,14 @@ function Picker(props: { token: Token; onSet: (value: string) => void }) {
     h: () => `linear-gradient(to right, ${stops((x) => write("hex", { ...o(), c: Math.max(o().c, 0.08), h: x * 360 }), 24)})`,
     a: () => `linear-gradient(to right, transparent, ${write("hex", o())})`,
   }
-  const was = () => (props.token.set !== undefined && props.token.was ? (props.token.css ? `${bare()}(${props.token.was})` : props.token.was) : undefined)
+  const solid = () => rgbOfLch([o().l, o().c, o().h, 1])
   return (
-    <div class="ds-picker">
-      <Show when={!bare()}>
+    <div class="ds-picker" onPointerDown={(e) => (held = e.target instanceof HTMLInputElement && e.target.type === "range")}>
+      <Show when={!props.bare}>
         <div class="ds-notations" role="radiogroup" aria-label="Written as">
           <For each={NOTATIONS}>
             {(nt) => (
-              <button
-                type="button"
-                class="ds-chip"
-                role="radio"
-                aria-checked={notation() === nt}
-                onClick={() => {
-                  setNotation(nt)
-                  emit()
-                }}
-              >
+              <button type="button" class="ds-chip" role="radio" aria-checked={notation() === nt} onClick={() => renote(nt)}>
                 {nt}
               </button>
             )}
@@ -138,87 +198,158 @@ function Picker(props: { token: Token; onSet: (value: string) => void }) {
         </div>
       </Show>
       <div class="ds-big">
-        <Show when={was()}>
-          {(w) => (
-            <button type="button" class="ds-big-half ds-big-was" style={{ background: w(), color: inkOn(w()) }} title="Put it back" onClick={() => props.onSet("")}>
-              <span class="ds-big-label">was</span>
-              <span class="ds-big-value">{props.token.was}</span>
-            </button>
-          )}
+        <Show when={props.was !== undefined}>
+          <button type="button" class="ds-big-half ds-big-was" style={{ background: props.wasPaint, color: inkOn(props.wasPaint ? lchOfCss(props.wasPaint) : null) }} title="Put it back" onClick={() => props.onSet("")}>
+            <span class="ds-big-label">was</span>
+            <span class="ds-big-value">{props.was}</span>
+          </button>
         </Show>
-        <div class="ds-big-half" style={{ background: now(), color: inkOn(write("hex", o(), alpha())) }}>
-          <span class="ds-big-label">{bare() ?? notation()}</span>
+        <div class="ds-big-half" style={{ background: now(), color: inkOn(mine()) }}>
+          <span class="ds-big-label">{props.bare?.fn ?? notation()}</span>
           <span class="ds-big-value">{said()}</span>
         </div>
       </div>
-      <Slider label="Lightness" short="L" value={o().l} max={1} step={0.001} said={(o().l * 100).toFixed(1)} track={track.l()} onInput={(l) => change({ l })} />
-      <Slider
-        label="Chroma"
-        short="C"
-        value={o().c}
-        max={0.37}
-        step={0.001}
-        said={o().c.toFixed(3)}
-        track={track.c()}
-        mark={maxChroma(o().l, o().h) / 0.37}
-        onInput={(c) => change({ c })}
-      />
-      <Slider label="Hue" short="H" value={o().h} max={360} step={0.5} said={o().h.toFixed(0)} track={track.h()} onInput={(h) => change({ h })} />
-      <Slider
-        label="Alpha"
-        short="A"
-        value={alpha()}
-        max={1}
-        step={0.01}
-        said={alpha().toFixed(2)}
-        track={track.a()}
-        chequer
-        onInput={(a) => {
-          setAlpha(a)
-          emit()
-        }}
-      />
+      <Slider label="Lightness" short="L" value={o().l} max={1} step={0.001} scale={100} by={1} min={1} most={2} track={track.l()} onInput={(l) => change({ l })} />
+      <Slider label="Chroma" short="C" value={o().c} max={0.37} step={0.001} by={0.005} min={3} most={4} track={track.c()} mark={maxChroma(o().l, o().h) / 0.37} onInput={(c) => change({ c })} />
+      <Slider label="Hue" short="H" value={o().h} max={360} step={0.5} by={1} min={0} most={1} wraps track={track.h()} onInput={(h) => change({ h })} />
+      <Show when={!props.bare}>
+        <Slider
+          label="Alpha"
+          short="A"
+          value={alpha()}
+          max={1}
+          step={0.01}
+          by={0.01}
+          min={2}
+          most={3}
+          track={track.a()}
+          chequer
+          onInput={(a) => {
+            touched = true
+            setAlpha(a)
+            emit()
+          }}
+        />
+      </Show>
       <Show when={out()}>
         <p class="ds-note">
-          Outside sRGB. {notation() === "oklch" || notation() === "oklab" ? "A wide-gamut screen shows it; others the nearest they can." : `Written as the nearest ${notation()} can say.`}
+          Outside sRGB. {!props.bare && (notation() === "oklch" || notation() === "oklab") ? "A wide-gamut screen shows it; others the nearest they can." : `Written as the nearest ${props.bare?.fn ?? notation()} can say.`}
         </p>
       </Show>
-      <p class="ds-contrast">
-        <span style={{ background: write("hex", o(), 1), color: "#fff" }}>Aa</span>
-        {contrast({ ...shown(), a: 1 }, { r: 1, g: 1, b: 1, a: 1 }).toFixed(1)} with white
-        <span style={{ background: write("hex", o(), 1), color: "#000" }}>Aa</span>
-        {contrast({ ...shown(), a: 1 }, { r: 0, g: 0, b: 0, a: 1 }).toFixed(1)} with black
-      </p>
+      <Show
+        when={props.pairs.length}
+        fallback={
+          <p class="ds-contrast">
+            <span style={{ background: write("hex", o(), 1), color: "#fff" }}>Aa</span>
+            {contrast(solid(), WHITE).toFixed(1)} with white
+            <span style={{ background: write("hex", o(), 1), color: "#000" }}>Aa</span>
+            {contrast(solid(), BLACK).toFixed(1)} with black
+          </p>
+        }
+      >
+        <ul class="ds-pairs" aria-label="Contrast where rules use it">
+          <For each={props.pairs}>
+            {(p) => {
+              const theirs = () => lchOf(p.other)
+              const ratio = () => (theirs() ? (p.role === "fg" ? contrastOf(mine(), theirs()!) : contrastOf(theirs()!, mine())) : 0)
+              return (
+                <li class="ds-pair" classList={{ low: ratio() < 4.5 }}>
+                  <span class="ds-pair-aa" style={p.role === "fg" ? { background: cssOf(p.other), color: now() } : { background: now(), color: cssOf(p.other) }}>
+                    Aa
+                  </span>
+                  <span class="ds-pair-words">
+                    {p.role === "fg" ? "on " : ""}
+                    <button type="button" class="ds-sug-name" onClick={() => props.onChoose(p.other.name)}>
+                      {p.other.name}
+                    </button>
+                    {p.role === "bg" ? " on it" : ""}
+                  </span>
+                  {/* (Never rounded up over the threshold it is under.) */}
+                  <span class="ds-pair-ratio">{(Math.floor(ratio() * 10) / 10).toFixed(1)}</span>
+                  <span class="ds-pair-mark" title={ratio() < 4.5 ? "Under 4.5 to 1: too little for body text" : "4.5 to 1 or more"}>
+                    <Icon name={ratio() < 4.5 ? "close" : "check"} />
+                  </span>
+                </li>
+              )
+            }}
+          </For>
+        </ul>
+      </Show>
     </div>
   )
 }
 
+/** One channel: its track, and its number as a field. Arrows step it on both (`by`, in the
+ *  number's own unit: ten times with Shift, a tenth with Alt), and the hue goes round. */
 function Slider(props: {
   label: string
   short: string
   value: number
   max: number
   step: number
-  said: string
+  /** The number shown is the value times this (lightness: 0…100). */
+  scale?: number
+  by: number
+  /** Decimal places shown: at least, at most. */
+  min: number
+  most: number
+  wraps?: boolean
   track: string
   /** Where sRGB ends on the track, 0…1. */
   mark?: number
   chequer?: boolean
   onInput: (value: number) => void
 }) {
+  const scale = () => props.scale ?? 1
+  const said = () => places(props.value * scale(), props.min, props.most)
+  /** A number in the shown unit, kept on the track (the hue: brought round). */
+  const put = (shown: number) => {
+    const top = props.max * scale()
+    const v = props.wraps ? ((shown % top) + top) % top : Math.min(top, Math.max(0, shown))
+    props.onInput(Number(v.toFixed(6)) / scale())
+  }
+  const nudge = (e: KeyboardEvent & { currentTarget: HTMLInputElement }, field: boolean) => {
+    const dir = e.key === "ArrowUp" || (!field && e.key === "ArrowRight") ? 1 : e.key === "ArrowDown" || (!field && e.key === "ArrowLeft") ? -1 : 0
+    if (!dir || e.ctrlKey || e.metaKey) return
+    // (The slider's own step would be taken as well.)
+    e.preventDefault()
+    const typed = field ? Number(e.currentTarget.value) : NaN
+    const from = field && e.currentTarget.value.trim() && Number.isFinite(typed) ? typed : props.value * scale()
+    put(from + dir * props.by * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1))
+    if (field) e.currentTarget.value = said()
+  }
+  const commit = (el: HTMLInputElement) => {
+    const typed = Number(el.value.replace(",", "."))
+    if (el.value.trim() && Number.isFinite(typed) && el.value.trim() !== said()) put(typed)
+    el.value = said()
+  }
   return (
-    <label class="ds-slider">
-      <span class="ds-slider-name" title={props.label}>
+    <div class="ds-slider">
+      <span class="ds-slider-name" title={props.label} aria-hidden="true">
         {props.short}
       </span>
       <span class="ds-slider-track" classList={{ chequer: props.chequer }} style={{ "--track": props.track }}>
-        <input type="range" aria-label={props.label} min="0" max={props.max} step={props.step} value={props.value} onInput={(e) => props.onInput(Number(e.currentTarget.value))} />
+        <input type="range" aria-label={props.label} min="0" max={props.max} step={props.step} value={props.value} onInput={(e) => props.onInput(Number(e.currentTarget.value))} onKeyDown={(e) => nudge(e, false)} />
         <Show when={props.mark !== undefined && props.mark < 0.995}>
           <i class="ds-slider-mark" style={{ left: `${props.mark! * 100}%` }} title="sRGB ends here" />
         </Show>
       </span>
-      <output class="ds-slider-said">{props.said}</output>
-    </label>
+      <input
+        class="ds-slider-said"
+        inputmode="decimal"
+        spellcheck={false}
+        autocomplete="off"
+        aria-label={`${props.label}, as a number`}
+        value={said()}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => commit(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return nudge(e, true)
+          commit(e.currentTarget)
+          e.currentTarget.select()
+        }}
+      />
+    </div>
   )
 }
 
@@ -233,37 +364,102 @@ export function DsSpace() {
   // A new page's overlay reads nothing until asked again.
   createEffect(on(() => view() === null, (fresh) => fresh && send({ type: "view" }), { defer: true }))
 
+  // What is typed into Find is looked for a moment after the last key: a list of thousands is
+  // not gone through once a letter.
+  const [typed, setTyped] = createSignal("")
   const [q, setQ] = createSignal("")
+  let finding = 0
+  const find = (text: string) => {
+    setTyped(text)
+    clearTimeout(finding)
+    finding = window.setTimeout(() => setQ(text), 80)
+  }
+  onCleanup(() => clearTimeout(finding))
+  const words = createMemo(() => q().trim().toLowerCase().split(/\s+/).filter(Boolean))
+
   const [chosen, setChosen] = createSignal<string>()
+  /** The rule chosen under "Declared in", of the variable it was chosen for. */
+  const [aimed, setAimed] = createSignal<{ name: string; at: At }>()
   const [error, setError] = createSignal("")
-  /** What was said to the agent: name → the value it was told. */
+  /** What was said to the agent: an edit's key → the value it was told. */
   const [told, setTold] = createSignal<ReadonlyMap<string, string>>(new Map())
 
   const all = () => view()?.tokens ?? []
   const byName = createMemo(() => new Map(all().map((t) => [t.name, t])))
   const shown = createMemo(() => {
-    const words = q().trim().toLowerCase().split(/\s+/).filter(Boolean)
-    if (!words.length) return all()
-    return all().filter((t) => words.every((w) => t.name.toLowerCase().includes(w) || t.value.toLowerCase().includes(w)))
+    const w = words()
+    if (!w.length) return all()
+    return all().filter((t) => w.every((x) => t.name.toLowerCase().includes(x) || t.value.toLowerCase().includes(x)))
   })
-  const sections = createMemo(() =>
-    KINDS.map((k) => {
+  // The sections are the same ones for as long as the view is up, and a ramp the same one while
+  // its variables are: what is typed into Find takes rows out, and builds none again.
+  const ramps = new Map<string, Family>()
+  const sections = KINDS.map((k) => ({
+    ...k,
+    data: createMemo(() => {
       const list = shown().filter((t) => t.kind === k.kind)
       // (Not colours: those of one name together, --space-* then --radius-*, a scale in its order.)
       const stem = (t: Token) => t.name.replace(/[-_][^-_]*$/, "")
       if (k.kind !== "colour") list.sort((a, b) => stem(a).localeCompare(stem(b)) || (a.size ?? Infinity) - (b.size ?? Infinity) || a.name.localeCompare(b.name, "en", { numeric: true }))
-      return { ...k, list, ...families(list) }
-    }).filter((s) => s.list.length),
-  )
+      const f = families(list)
+      if (ramps.size > 2000) ramps.clear()
+      return {
+        list,
+        rest: f.rest,
+        ramps: f.ramps.map((r) => {
+          const key = `${k.kind} ${r.tokens.map((t) => t.name).join(" ")}`
+          const old = ramps.get(key)
+          if (old && old.tokens.every((t, i) => t === r.tokens[i])) return old
+          ramps.set(key, r)
+          return r
+        }),
+      }
+    }),
+  }))
   /** Variables | Suggestions: what the list shows. */
   const [tab, setTab] = createSignal<"variables" | "suggestions">("variables")
-  const suggestions = createMemo(() => suggest(all(), view()?.loose ?? [], rgbOf))
-  /** Under their headings, in the order they were worked out; a heading shows its first few. */
+  // What was read, as one text: a line a variable, each kept by a computation of its own, so
+  // that a value set (sixty a second under a slider) reads again the few variables it changes
+  // and not the thousands it does not.
+  const lines = createMemo(
+    mapArray(all, (t) => createMemo(() => (edited(t) ? `${t.name}*${t.set ?? ""}*${t.where.map((w) => w.set ?? "").join("*")}` : `${t.name} ${t.value} ${t.uses} ${t.where.length}`))),
+  )
+  const around = createMemo(() => {
+    const v = view()
+    return v ? `${v.unread}\n${JSON.stringify(v.loose)}\n${JSON.stringify(v.pairs ?? [])}` : ""
+  })
+  const read = createMemo(() => (view() ? `${lines().map((line) => line()).join("\n")}\n${around()}` : ""))
+  // The suggestions are worked out from all of it (and leave out a variable with a value set
+  // here: ds-suggest.ts): once what was read has stood still for a moment, not once a frame.
+  const [basis, setBasis] = createSignal("")
+  let settling = 0
+  createEffect(() => {
+    const now = read()
+    clearTimeout(settling)
+    // (The first reading, and a page gone: at once.)
+    if (!now || !untrack(basis)) setBasis(now)
+    else settling = window.setTimeout(() => setBasis(now), 300)
+  })
+  onCleanup(() => clearTimeout(settling))
+  const suggestions = createMemo(
+    on(basis, () => {
+      // (The view as it is kept, not through the store that tells who reads what: a few thousand
+      // variables are compared with each other.)
+      const v = unwrap(view())
+      return v ? suggest(v.tokens, v.loose, v.pairs ?? []) : []
+    }),
+  )
+  /** Under their headings, in the headings' order; a heading shows its first few. */
   const FEW = 5
   const sugGroups = createMemo(() => {
+    const w = words()
     const by = new Map<string, Suggestion[]>()
-    for (const x of suggestions()) by.set(x.group, [...(by.get(x.group) ?? []), x])
-    return [...by].map(([title, list]) => ({ title, all: list }))
+    for (const x of suggestions()) {
+      const text = `${x.title} ${x.names.join(" ")}`.toLowerCase()
+      if (tab() === "suggestions" && !w.every((y) => text.includes(y))) continue
+      by.set(x.group, [...(by.get(x.group) ?? []), x])
+    }
+    return [...GROUPS.filter((g) => by.has(g)), ...[...by.keys()].filter((g) => !GROUPS.includes(g))].map((title) => ({ title, all: by.get(title)! }))
   })
   const [wide, setWide] = createSignal<ReadonlySet<string>>(new Set())
   /** The suggestions picked for the agent, by id; and those it was told. */
@@ -275,42 +471,107 @@ export function DsSpace() {
     if (!next.delete(id)) next.add(id)
     setPicked(next)
   }
+
   const token = () => byName().get(chosen() ?? "")
-  const changed = () => all().filter((t) => t.set !== undefined)
-  const unsent = () => changed().filter((t) => told().get(t.name) !== t.set)
+  const isChosen = createSelector(chosen)
+  /** Where an edit of the chosen variable goes. */
+  const at = (): At => {
+    const t = token(), a = aimed()
+    if (!t) return "root"
+    if (a && a.name === t.name && (a.at === "root" ? !t.where.some((w) => w.on) : a.at < t.where.length)) return a.at
+    return firstAt(t)
+  }
+  const slot = (): ReturnType<typeof slotOf> => {
+    const t = token()
+    return t ? slotOf(t, at()) : { at: "root", value: "" }
+  }
+  /** A written value as a colour: another variable's, when it refers to one. */
+  const lchOfText = (t: Token, text: string): Lch | null => {
+    const other = byName().get(aliasName(text) ?? "")
+    return other ? lchOf(other) : lchOfCss(wrap(t, text))
+  }
+  /** …and as CSS the window can draw (its engine has none of the page's variables). */
+  const paintOf = (t: Token, text: string): string => {
+    const other = byName().get(aliasName(text) ?? "")
+    return other ? cssOf(other) : text.includes("var(") ? "transparent" : wrap(t, text)
+  }
+  /** The colour at a place: the page's reading where it gave one. */
+  const lchAt = (t: Token, a: At): Lch | null => {
+    const w = a === "root" ? undefined : t.where[a]
+    if (!w) return lchOf(t)
+    // (What is in effect is what the variable comes to; not when the page's own rule holds it.)
+    if (w.on && !t.held) return lchOf(t)
+    if (w.set === undefined && w.lch) return w.lch
+    return lchOfText(t, w.set ?? w.value)
+  }
+  /** The variable this place refers to and nothing else (`var(--other)`), when it is listed. */
+  const refers = () => {
+    const t = token()
+    return t ? byName().get(aliasName(slot().value) ?? "") : undefined
+  }
+  const pairsOf = createMemo(() => {
+    const t = token()
+    if (!t || t.kind !== "colour") return []
+    const out: Array<{ other: Token; role: "fg" | "bg" }> = []
+    for (const p of view()?.pairs ?? []) {
+      if (p.fg !== t.name && p.bg !== t.name) continue
+      const other = byName().get(p.fg === t.name ? p.bg : p.fg)
+      if (other && other !== t && lchOf(other)) out.push({ other, role: p.fg === t.name ? "fg" : "bg" })
+      if (out.length === 5) break
+    }
+    return out
+  })
 
   // A value set: the page's at the next frame (a slider says sixty a second, the page one).
-  const waiting = new Map<string, string>()
+  const waiting = new Map<string, TokensAct>()
   let frame = 0
-  const set = (name: string, value: string) => {
-    waiting.set(name, value)
+  const set = (name: string, value: string, where: At) => {
+    waiting.set(`${name}\n${where}`, { type: "set", name, value, ...(where === "root" ? {} : { scope: where }) })
     frame ||= requestAnimationFrame(() => {
       frame = 0
-      for (const [n, v] of waiting) send({ type: "set", name: n, value: v })
+      for (const act of waiting.values()) send(act)
       waiting.clear()
     })
   }
   onCleanup(() => cancelAnimationFrame(frame))
 
-  const scopes = (t: Token) => [...new Set(t.where.map((w) => w.scope))]
+  /** Every value set here and not put back: one a rule (or the root element's slot). */
+  type Change = { key: string; t: Token; at: At; scope?: string; from: string; to: string }
+  const changes = createMemo(() => {
+    const out: Change[] = []
+    // (Gone through as it is kept, when anything read has changed: see `lines`.)
+    read()
+    for (const t of unwrap(view())?.tokens ?? []) {
+      t.where.forEach((w, i) => w.set !== undefined && out.push({ key: `${t.name}\n${i}`, t, at: i, scope: w.scope, from: w.was ?? w.value, to: w.set }))
+      if (t.set !== undefined) out.push({ key: `${t.name}\nroot`, t, at: "root", from: t.was ?? "", to: t.set })
+    }
+    return out
+  })
+  const unsent = createMemo(() => changes().filter((c) => told().get(c.key) !== c.to))
+
+  /** One change, as the agent is told it: the rule it is for, and the others to leave alone. */
+  const lineOf = (c: Change) => {
+    const code = (s: string) => `\`${s}\``
+    const where = c.scope !== undefined ? ` in ${code(c.scope)}` : c.t.where.length ? " on the root element (none of its rules is in effect there)" : " (no rule I could read declares it)"
+    const others = c.t.where.filter((w, i) => i !== c.at && w.set === undefined)
+    const leave = others.length ? ` (leave ${others.slice(0, 4).map((w) => `${code(w.scope)} ${code(w.value)}`).join(", ")}${others.length > 4 ? ` and ${others.length - 4} more` : ""} as ${others.length === 1 ? "it is" : "they are"})` : ""
+    const ref = aliasName(c.from)
+    const literal = ref && !aliasName(c.to) ? `; was ${code(c.from)}; I set a literal: if ${code(ref)} itself should change, or this should point to another step, say which you did` : ""
+    return `- ${code(c.t.name)}${where}: ${code(c.from)} → ${code(c.to)}${leave}${literal}`
+  }
   function tell(words = "", pictures: PromptFile[] = []) {
     const list = unsent(), more = toSay()
     if (!list.length && !more.length) return
-    const lines = list.map((t) => {
-      const from = t.where.length === 1 ? t.where[0]!.value : (t.was ?? "")
-      const at = scopes(t)
-      return `- \`${t.name}\`: \`${from}\` → \`${t.set}\`${at.length ? ` (declared in ${at.map((s) => `\`${s}\``).join(", ")})` : ""}`
-    })
     const parts: string[] = words.trim() ? [words.trim()] : []
     if (list.length)
       parts.push(
-        `Change ${list.length === 1 ? "this CSS variable" : "these CSS variables"} in the code. I set ${list.length === 1 ? "it" : "them"} on the live page at ${state.page.url}; make the source say the same, where ${list.length === 1 ? "it is" : "they are"} declared.\n\n${lines.join("\n")}`,
+        `Change ${list.length === 1 ? "this CSS variable" : "these CSS variables"} in the code. I set ${list.length === 1 ? "it" : "them"} on the live page at ${state.page.url}; make the source say the same, each in the rule named and no other.\n\n${list.map(lineOf).join("\n")}`,
       )
     if (more.length) parts.push(`${list.length ? "Also, about" : "About"} the design tokens of ${state.page.url}, as its stylesheets have them:\n\n${more.map((x) => `- ${x.say}`).join("\n")}`)
     setError("")
     return b42.invoke("send", parts.join("\n\n"), pictures).then(
       () => {
-        setTold(new Map([...told(), ...list.map((t) => [t.name, t.set!] as const)]))
+        setTold(new Map([...told(), ...list.map((c) => [c.key, c.to] as const)]))
         setSaid(new Set([...said(), ...more.map((x) => x.id)]))
       },
       (err) => {
@@ -319,40 +580,138 @@ export function DsSpace() {
       },
     )
   }
+  const choose = (name: string | undefined, where?: At) => {
+    setChosen(name)
+    setAimed(name !== undefined && where !== undefined ? { name, at: where } : undefined)
+    if (name !== undefined) setCursor(name)
+  }
   /** What waits to go: each changed value, then each suggestion added. It goes from the panel's
    *  message box (store.ts, offerPending), with what is typed there. */
-  const items = (): PendingItem[] => [
-    ...unsent().map((t) => ({
-      id: t.name,
-      label: `${t.name}: ${t.set}`,
-      title: `${t.name}: ${t.was} → ${t.set}. × puts it back`,
-      ...(t.kind === "colour" ? { swatch: cssOf(t) } : {}),
-      remove: () => set(t.name, ""),
+  const items = createMemo((): PendingItem[] => [
+    ...unsent().map((c) => ({
+      id: c.key,
+      label: `${c.t.name}: ${c.to}${c.scope !== undefined && c.t.where.length > 1 ? ` · ${c.scope}` : ""}`,
+      title: `${c.t.name}${c.scope !== undefined ? ` in ${c.scope}` : ""}: ${c.from} → ${c.to}`,
+      ...(c.t.kind === "colour" ? { swatch: paintOf(c.t, c.to) } : {}),
+      remove: () => set(c.t.name, "", c.at),
+      removeLabel: `Put back ${c.t.name}`,
+      open: () => choose(c.t.name, c.at),
     })),
     ...toSay().map((x) => ({ id: x.id, label: x.short, title: x.title, ...(x.swatches[0] ? { swatch: x.swatches[0] } : {}), remove: () => pick(x.id) })),
-  ]
+  ])
   offerPending({ items, send: (words, _background, pictures) => tell(words, pictures) })
   const canTell = () => state.connection.status === "online" && !!state.session
+
+  // ── the keys: the list is one stop of Tab, the arrows move in it ───────────────────────────────
+  let list!: HTMLDivElement
+  let detail!: HTMLElement
+  /** The variable the arrows are on: the list's one tab stop. Moving it chooses nothing. */
+  const [cursor, setCursor] = createSignal<string>()
+  const stop = createMemo(() => {
+    const names = new Set(shown().map((t) => t.name))
+    for (const name of [cursor(), chosen()]) if (name !== undefined && names.has(name)) return name
+    // (The first as it is drawn: a ramp's step before a card.)
+    for (const s of sections) {
+      const d = s.data()
+      const first = d.ramps[0]?.tokens[0] ?? (s.kind === "colour" ? d.rest[0] : d.list[0])
+      if (first) return first.name
+    }
+    return undefined
+  })
+  const isStop = createSelector(stop)
+  const inList = (name: string | undefined) => (name === undefined ? null : list.querySelector<HTMLElement>(`[data-token="${CSS.escape(name)}"]`))
+  /** The one above or below: of the nearest line of them that way, the nearest across. */
+  const across = (all: HTMLElement[], i: number, dir: 1 | -1) => {
+    const r = all[i]!.getBoundingClientRect(), x = r.left + r.width / 2
+    let best: HTMLElement | undefined, far = Infinity, line: number | undefined
+    for (let j = i + dir; j >= 0 && j < all.length && Math.abs(j - i) <= 96; j += dir) {
+      const b = all[j]!.getBoundingClientRect()
+      if (dir > 0 ? b.top < r.bottom - 1 : b.bottom > r.top + 1) continue
+      if (line === undefined) line = b.top
+      else if (Math.abs(b.top - line) > 1) break
+      const d = Math.abs(b.left + b.width / 2 - x)
+      if (d < far) (far = d), (best = all[j])
+    }
+    return best
+  }
+  const intoDetail = () => queueMicrotask(() => detail.querySelector<HTMLElement>(".ds-detail-main :is(button, input):not(:disabled)")?.focus())
+  const backToList = () => (inList(chosen()) ?? inList(stop()) ?? list.querySelector<HTMLElement>("button"))?.focus()
+  const listKey = (e: KeyboardEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-token]")
+    if (!el || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      choose(el.dataset.token)
+      return intoDetail()
+    }
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return
+    e.preventDefault()
+    const every = [...list.querySelectorAll<HTMLElement>("[data-token]")], i = every.indexOf(el)
+    const to = e.key === "ArrowRight" ? every[i + 1] : e.key === "ArrowLeft" ? every[i - 1] : e.key === "Home" ? every[0] : e.key === "End" ? every.at(-1) : across(every, i, e.key === "ArrowDown" ? 1 : -1)
+    if (!to) return
+    setCursor(to.dataset.token)
+    to.focus()
+  }
+  const close = () => {
+    backToList()
+    choose(undefined)
+  }
+
+  // ── the Value field ───────────────────────────────────────────────────────────────────────────
+  const [refused, setRefused] = createSignal("")
+  createEffect(on(() => [chosen(), at()], () => setRefused(""), { defer: true }))
+  /** What is typed is set, unless the variable is a colour and this is none: a value the page
+   *  cannot read would only take the colour away. */
+  const typeValue = (el: HTMLInputElement) => {
+    const t = token()
+    if (!t) return
+    const s = slot(), v = el.value.trim()
+    if (v === s.value) return setRefused("")
+    if (v && t.kind === "colour" && !CSS.supports("color", wrap(t, v))) return setRefused(t.bare ? `Not a colour's numbers, as ${t.bare.fn}() takes them. Nothing is set.` : "Not a colour CSS can read. Nothing is set.")
+    setRefused("")
+    if (v || s.was !== undefined) set(t.name, v, s.at)
+  }
 
   const Swatch = (p: { t: Token; label: string; class?: string }) => (
     <button
       type="button"
       class={`ds-swatch ${p.class ?? ""}`}
-      classList={{ on: chosen() === p.t.name, set: p.t.set !== undefined }}
-      style={{ "--c": cssOf(p.t), color: inkOn(cssOf(p.t)) }}
+      classList={{ on: isChosen(p.t.name), set: edited(p.t) }}
+      style={{ "--c": cssOf(p.t), color: inkOn(lchOf(p.t)) }}
       title={`${p.t.name}: ${p.t.value}`}
-      aria-pressed={chosen() === p.t.name}
-      onClick={() => setChosen(p.t.name)}
+      data-token={p.t.name}
+      tabindex={isStop(p.t.name) ? 0 : -1}
+      aria-label={p.t.name}
+      aria-pressed={isChosen(p.t.name)}
+      onClick={() => choose(p.t.name)}
     >
       <span class="ds-swatch-label">{p.label}</span>
     </button>
   )
   const Row = (p: { t: Token; children?: any }) => (
-    <button type="button" class="ds-row" classList={{ on: chosen() === p.t.name, set: p.t.set !== undefined }} aria-pressed={chosen() === p.t.name} onClick={() => setChosen(p.t.name)}>
+    <button type="button" class="ds-row" classList={{ on: isChosen(p.t.name), set: edited(p.t) }} data-token={p.t.name} tabindex={isStop(p.t.name) ? 0 : -1} aria-pressed={isChosen(p.t.name)} onClick={() => choose(p.t.name)}>
       <span class="ds-row-name">{p.t.name}</span>
       {p.children}
-      <span class="ds-row-value">{p.t.set ?? p.t.where[0]?.value ?? p.t.value}</span>
+      <span class="ds-row-value">{written(p.t)}</span>
     </button>
+  )
+  /** What a suggestion is about, drawn: one colour; two side by side and touching, so that a hair
+   *  between them shows; a pair that is read together, the text's colour on the ground's. */
+  const SugSwatches = (p: { x: Suggestion }) => (
+    <Show
+      when={p.x.id.startsWith("contrast ") && p.x.swatches.length === 2}
+      fallback={
+        <span class="ds-sug-swatches" classList={{ two: p.x.swatches.length === 2 }}>
+          <For each={p.x.swatches.slice(0, 2)}>{(c) => <i style={{ "--c": c }} />}</For>
+        </span>
+      }
+    >
+      <span class="ds-sug-swatches">
+        <i class="aa" style={{ "--c": p.x.swatches[1], color: p.x.swatches[0] }}>
+          Aa
+        </i>
+      </span>
+    </Show>
   )
 
   return (
@@ -381,7 +740,13 @@ export function DsSpace() {
         </div>
         <label class="ds-find">
           <Icon name="search" />
-          <input type="search" placeholder="Find a variable" aria-label="Find a variable" value={q()} onInput={(e) => setQ(e.currentTarget.value)} />
+          <input
+            type="search"
+            placeholder={tab() === "suggestions" ? "Find a suggestion" : "Find a variable"}
+            aria-label={tab() === "suggestions" ? "Find a suggestion" : "Find a variable"}
+            value={typed()}
+            onInput={(e) => find(e.currentTarget.value)}
+          />
         </label>
         <button type="button" class="icon-btn" aria-label="Read the page again" title="Read the page again" onClick={() => send({ type: "refresh" })}>
           <Icon name="reload" />
@@ -398,9 +763,12 @@ export function DsSpace() {
         <p class="form-error ds-error">{error()}</p>
       </Show>
       <div class="ds-body">
-        <div class="ds-list">
+        <div class="ds-list" ref={list} onKeyDown={listKey}>
           <Show when={tab() === "suggestions" && view()}>
             <Show when={suggestions().length} fallback={<p class="ds-empty">Nothing to suggest: no value is written out where a variable would say it.</p>}>
+              <Show when={!sugGroups().length}>
+                <p class="ds-empty">No suggestion says that.</p>
+              </Show>
               <For each={sugGroups()}>
                 {(g) => (
                   <section class="ds-section">
@@ -411,16 +779,14 @@ export function DsSpace() {
                       <For each={wide().has(g.title) ? g.all : g.all.slice(0, FEW)}>
                         {(x) => (
                           <li class="ds-sug" classList={{ picked: picked().has(x.id) }}>
-                            <span class="ds-sug-swatches">
-                              <For each={x.swatches}>{(c) => <i style={{ "--c": c }} />}</For>
-                            </span>
+                            <SugSwatches x={x} />
                             <div class="ds-sug-words">
                               <p class="ds-sug-title">{x.title}</p>
                               <Show when={x.names.length} fallback={<p class="ds-sug-detail">{x.detail}</p>}>
                                 <p class="ds-sug-detail">
                                   <For each={x.names.slice(0, 12)}>
                                     {(n) => (
-                                      <button type="button" class="ds-sug-name" onClick={() => setChosen(n)}>
+                                      <button type="button" class="ds-sug-name" onClick={() => choose(n)}>
                                         {n}
                                       </button>
                                     )}
@@ -476,17 +842,18 @@ export function DsSpace() {
           <Show when={all().length && !shown().length}>
             <p class="ds-empty">Nothing is called that.</p>
           </Show>
-          <For each={sections()}>
+          <For each={sections}>
             {(s) => (
+              <Show when={s.data().list.length}>
               <section class="ds-section">
                 <h3 class="ds-section-title">
-                  {s.title} <span class="ds-count">{s.list.length}</span>
+                  {s.title} <span class="ds-count">{s.data().list.length}</span>
                 </h3>
                 <Show
                   when={s.kind === "colour"}
                   fallback={
                     <div class="ds-rows">
-                      <For each={s.list}>
+                      <For each={s.data().list}>
                         {(t) => (
                           <Row t={t}>
                             <Show when={s.kind === "size"}>
@@ -511,7 +878,7 @@ export function DsSpace() {
                     </div>
                   }
                 >
-                  <For each={s.ramps}>
+                  <For each={s.data().ramps}>
                     {(f) => (
                       <div class="ds-ramp">
                         <span class="ds-ramp-name">{f.base}</span>
@@ -522,18 +889,19 @@ export function DsSpace() {
                     )}
                   </For>
                   <div class="ds-cards">
-                    <For each={s.rest}>
+                    <For each={s.data().rest}>
                       {(t) => (
                         <div class="ds-card">
                           <Swatch t={t} label="" />
                           <span class="ds-card-name">{t.name}</span>
-                          <span class="ds-card-value">{t.set ?? t.where[0]?.value ?? t.value}</span>
+                          <span class="ds-card-value">{written(t)}</span>
                         </div>
                       )}
                     </For>
                   </div>
                 </Show>
               </section>
+              </Show>
             )}
           </For>
           </Show>
@@ -543,64 +911,175 @@ export function DsSpace() {
             </p>
           </Show>
         </div>
-        <Show when={token()}>
-          {(t) => (
-            <aside class="ds-detail" aria-label={t().name}>
-              <header class="ds-detail-head">
-                <h3 class="ds-detail-name">{t().name}</h3>
-                <button type="button" class="icon-btn" aria-label="Close" onClick={() => setChosen(undefined)}>
-                  <Icon name="close" />
-                </button>
-              </header>
-              <p class="ds-detail-facts">
-                {t().uses ? `Used by ${t().uses} ${t().uses === 1 ? "rule" : "rules"}` : "No rule uses it"}
-                {t().local ? " · a component's own" : ""}
-              </p>
-              <Show when={t().kind === "colour" && rgbOf(cssOf(t()))}>
-                <Picker token={t()} onSet={(v) => set(t().name, v)} />
-              </Show>
-              <label class="ds-field">
-                <span class="ds-field-name">Value</span>
-                <input
-                  class="input ds-value"
-                  spellcheck={false}
-                  value={t().set ?? (t().where.length === 1 ? t().where[0]!.value : t().value)}
-                  onChange={(e) => set(t().name, e.currentTarget.value.trim())}
-                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                />
-              </label>
-              <Show when={t().set !== undefined}>
-                <p class="ds-was">
-                  was <code>{t().was}</code>
-                  <button type="button" class="btn" onClick={() => set(t().name, "")}>
-                    Put back
+        {/* The column is there before anything is chosen: choosing never moves what is under the
+            pointer. (A narrow view has no room for it: there it lies over the list's foot.) */}
+        <aside
+          class="ds-detail"
+          classList={{ empty: !token() }}
+          ref={detail}
+          aria-label={token()?.name ?? "The chosen variable"}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || !token()) return
+            e.preventDefault()
+            backToList()
+          }}
+        >
+          <Show
+            when={token()}
+            fallback={
+              <div class="ds-detail-none">
+                <p class="chat-empty-lead">Choose a variable</p>
+                <p>Its value, the rules that declare it, and what it is used with.</p>
+              </div>
+            }
+          >
+            {(t) => (
+              <>
+                <header class="ds-detail-head">
+                  <h3 class="ds-detail-name">{t().name}</h3>
+                  <button type="button" class="icon-btn" aria-label="Close" title="Close" onClick={close}>
+                    <Icon name="close" />
                   </button>
+                </header>
+                <p class="ds-detail-facts">
+                  {t().uses ? `Used by ${t().uses} ${t().uses === 1 ? "rule" : "rules"}` : "No rule uses it"}
+                  {t().local ? " · a component's own" : ""}
                 </p>
-              </Show>
-              <Show when={t().where.length} fallback={<p class="ds-note">No rule this window can read declares it.</p>}>
-                <h4 class="ds-field-name">Declared in</h4>
-                <ul class="ds-where">
-                  <For each={t().where}>
-                    {(w) => {
-                      const alias = () => /^var\(\s*(--[\w-]+)\s*\)$/.exec(w.value)?.[1]
-                      return (
-                        <li>
-                          <span class="ds-where-scope">{w.scope}</span>
-                          <Show when={alias() && byName().has(alias()!)} fallback={<span class="ds-where-value">{w.value}</span>}>
-                            <button type="button" class="ds-where-value ds-alias" onClick={() => setChosen(alias())}>
-                              <i style={{ background: byName().get(alias()!)!.kind === "colour" ? cssOf(byName().get(alias()!)!) : "transparent" }} />
-                              {alias()}
+                <div class="ds-detail-main">
+                  <Show when={t().held}>
+                    <p class="ds-held">
+                      <Icon name="alert" />
+                      The page's own rule still wins: this value is not showing.
+                    </p>
+                  </Show>
+                  <Show when={refers()}>
+                    {(other) => (
+                      <div class="ds-refers">
+                        <p>
+                          This declaration refers to <code>{other().name}</code>.
+                        </p>
+                        <button type="button" class="btn" onClick={() => choose(other().name)}>
+                          Change {other().name} ({other().uses} refer to it)
+                        </button>
+                        <p class="ds-note">Or change it here: the reference becomes a value of its own.</p>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={t().kind === "colour" && lchAt(t(), at())}>
+                    {(lch) => (
+                      <Picker
+                        id={`${t().name}\n${at()}`}
+                        value={slot().value}
+                        lch={lch()}
+                        was={slot().was}
+                        wasPaint={slot().was !== undefined ? paintOf(t(), slot().was!) : undefined}
+                        bare={t().bare}
+                        pairs={pairsOf()}
+                        onSet={(v) => set(t().name, v, at())}
+                        onChoose={(name) => choose(name)}
+                      />
+                    )}
+                  </Show>
+                  <label class="ds-field">
+                    <span class="ds-field-name">Value{slot().scope !== undefined && t().where.length > 1 ? ` in ${slot().scope}` : ""}</span>
+                    <input
+                      class="input ds-value"
+                      spellcheck={false}
+                      autocomplete="off"
+                      aria-invalid={!!refused()}
+                      value={slot().value}
+                      onInput={() => setRefused("")}
+                      onChange={(e) => typeValue(e.currentTarget)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return
+                        // (Kept in the field, its text chosen: the next value is typed over it.)
+                        e.preventDefault()
+                        typeValue(e.currentTarget)
+                        e.currentTarget.select()
+                      }}
+                    />
+                  </label>
+                  <Show when={refused()}>
+                    <p class="form-error ds-refused" role="alert">
+                      {refused()}
+                    </p>
+                  </Show>
+                  <Show when={t().registered}>
+                    {(r) => (
+                      <p class="ds-note">
+                        Registered: <code>{r().syntax}</code>, {r().inherits ? "inherits" : "does not inherit"}
+                        {r().initial !== undefined ? (
+                          <>
+                            , initial <code>{r().initial}</code>
+                          </>
+                        ) : null}
+                      </p>
+                    )}
+                  </Show>
+                  <h4 class="ds-field-name" id="ds-where-title">
+                    Declared in
+                  </h4>
+                  <Show when={!t().where.length}>
+                    <p class="ds-note">No rule this window can read declares it.</p>
+                  </Show>
+                  <ul class="ds-where" role="radiogroup" aria-labelledby="ds-where-title">
+                    <Index each={t().where}>
+                      {(w, i) => {
+                        const other = () => byName().get(aliasName(w().set ?? w().value) ?? "")
+                        return (
+                          <li class="ds-where-row" classList={{ on: at() === i }}>
+                            <button type="button" class="ds-where-pick" role="radio" aria-checked={at() === i} title="Change this rule's value" onClick={() => setAimed({ name: t().name, at: i })}>
+                              <span class="ds-where-scope">
+                                {w().scope}
+                                <Show when={w().on}>
+                                  <span class="ds-where-live">in effect</span>
+                                </Show>
+                              </span>
+                              <span class="ds-where-value">{w().set ?? w().value}</span>
+                              <Show when={w().set !== undefined}>
+                                <span class="ds-where-was">was {w().was ?? w().value}</span>
+                              </Show>
                             </button>
+                            <Show when={other()}>
+                              {(o) => (
+                                <button type="button" class="ds-alias" aria-label={`Go to ${o().name}`} title={`Go to ${o().name}`} onClick={() => choose(o().name)}>
+                                  <i style={{ background: o().kind === "colour" ? cssOf(o()) : "transparent" }} />
+                                  <Icon name="right" />
+                                </button>
+                              )}
+                            </Show>
+                            <Show when={w().set !== undefined}>
+                              <button type="button" class="text-btn" title={`Put back ${w().was ?? w().value}`} onClick={() => set(t().name, "", i)}>
+                                Put back
+                              </button>
+                            </Show>
+                          </li>
+                        )
+                      }}
+                    </Index>
+                    {/* No rule of its own is in effect on the root element: a value can still be set there. */}
+                    <Show when={!t().where.some((w) => w.on) && (!t().local || t().set !== undefined || !t().where.length)}>
+                      <li class="ds-where-row" classList={{ on: at() === "root" }}>
+                        <button type="button" class="ds-where-pick" role="radio" aria-checked={at() === "root"} title="Set a value on the root element" onClick={() => setAimed({ name: t().name, at: "root" })}>
+                          <span class="ds-where-scope">the root element</span>
+                          <span class="ds-where-value">{t().set ?? (t().value || "not set")}</span>
+                          <Show when={t().set !== undefined && t().was}>
+                            <span class="ds-where-was">was {t().was}</span>
                           </Show>
-                        </li>
-                      )
-                    }}
-                  </For>
-                </ul>
-              </Show>
-            </aside>
-          )}
-        </Show>
+                        </button>
+                        <Show when={t().set !== undefined}>
+                          <button type="button" class="text-btn" title="Put it back" onClick={() => set(t().name, "", "root")}>
+                            Put back
+                          </button>
+                        </Show>
+                      </li>
+                    </Show>
+                  </ul>
+                </div>
+              </>
+            )}
+          </Show>
+        </aside>
       </div>
     </section>
     </div>

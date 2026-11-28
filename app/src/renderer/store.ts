@@ -341,6 +341,10 @@ export type PendingItem = {
   swatch?: string
   /** Its ×: taken out of what is sent (a changed value: put back). */
   remove?: () => void
+  /** What the × is called when it does more than take the chip out ("Put back --name"). */
+  removeLabel?: string
+  /** Its label is a button: shows what the chip is about, where it was made. */
+  open?: () => void
 }
 export type PendingSource = {
   items: () => PendingItem[]

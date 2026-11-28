@@ -1649,10 +1649,50 @@ async function main() {
   const wide = page.view.getBounds()
   // The page's design system in its place (Desktop | Phone | Design system): its variables are read
   // though the page is not shown meanwhile (a page that is not shown is given no frames to send with).
-  await js(`(() => { const s = document.createElement("style"); s.id = "b42-ds-probe"; s.textContent = ":root{--b42-probe:#123456}"; document.head.append(s) })()`)
+  await js(`(() => { const s = document.createElement("style"); s.id = "b42-ds-probe"; s.textContent = ":root{--b42-probe:#123456} .b42-dark{--b42-probe:#eeeeee}"; document.head.append(s) })()`)
   await ui(`document.querySelector('[data-device="ds"]').click()`)
   const dsRead = await until(() => ui(`!!document.querySelector('.ds-swatch[title^="--b42-probe"]')`), 4000)
   check("the design system's view lists the page's variables, with the page away", dsRead === true, String(await ui(`document.querySelector(".ds-list")?.textContent.slice(0, 120)`)))
+  // What is chosen has its column before anything is: choosing moves nothing under the pointer.
+  const probe = `document.querySelector('.ds-swatch[title^="--b42-probe"]')`
+  const dsBefore = (await ui(`(() => { const d = document.querySelector(".ds-detail"), r = ${probe}?.getBoundingClientRect(); return { empty: !!d?.classList.contains("empty"), width: Math.round(d?.getBoundingClientRect().width ?? 0), x: r?.x, y: r?.y } })()`)) as { empty: boolean; width: number; x?: number; y?: number }
+  check("…with the column for the chosen one there before any is, saying so", dsBefore.empty && dsBefore.width === 320, JSON.stringify(dsBefore))
+  // The list is one stop of Tab: the arrows move in it and choose nothing, Enter chooses and goes into the column.
+  const dsKey = (key: string) => ui(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`)
+  const stops = (await ui(`document.querySelectorAll('.ds-list [data-token][tabindex="0"]').length + "/" + document.querySelectorAll(".ds-list [data-token]").length`)) as string
+  await ui(`document.querySelector('.ds-list [data-token][tabindex="0"]').focus()`)
+  const from = (await ui(`document.activeElement.dataset.token`)) as string
+  await dsKey("ArrowRight")
+  const moved = (await ui(`document.activeElement.dataset.token + "|" + document.activeElement.tabIndex + "|" + document.querySelector(".ds-detail").classList.contains("empty")`)) as string
+  check("…its list one stop of Tab, where an arrow moves to the next and chooses nothing", /^1\/\d+$/.test(stops) && !stops.endsWith("/1") && moved.endsWith("|0|true") && !moved.startsWith(`${from}|`), `${stops} ${from} → ${moved}`)
+  await ui(`${probe}.focus()`)
+  await dsKey("Enter")
+  const dsChosen = (await until(() => ui(`(() => { const d = document.querySelector(".ds-detail"), r = ${probe}.getBoundingClientRect(); return d.querySelector(".ds-detail-name")?.textContent === "--b42-probe" && d.contains(document.activeElement) && r.x === ${dsBefore.x} && r.y === ${dsBefore.y} })()`), 3000)) as boolean
+  check("…and Enter chooses it, moves nothing, and puts the keys in the column", dsChosen === true, String(await ui(`document.activeElement.className + " " + JSON.stringify(${probe}.getBoundingClientRect())`)))
+  // A value is one rule's: the one chosen under "Declared in" is named to the page by its place.
+  const sets: Array<{ name: string; value: string; scope?: number }> = []
+  const sendToPage = wc.send.bind(wc)
+  wc.send = (channel: string, ...args: unknown[]) => {
+    try {
+      const msg = JSON.parse(String(args[0])) as { type?: string; panel?: string; act?: { type: string; name: string; value: string; scope?: number } }
+      if (msg.type === "panel" && msg.panel === "tokens" && msg.act?.type === "set") sets.push({ name: msg.act.name, value: msg.act.value, scope: msg.act.scope })
+    } catch {}
+    sendToPage(channel, ...args)
+  }
+  const dsType = (text: string) => ui(`(() => { const el = document.querySelector(".ds-value"); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event("change", { bubbles: true })) })()`)
+  const rules = (await until(() => ui(`document.querySelectorAll(".ds-where-pick").length === 2`), 3000)) as boolean
+  await ui(`document.querySelectorAll(".ds-where-pick")[1]?.click()`)
+  await dsType("#abcdef")
+  const scoped = await until(() => sets.find((x) => x.value === "#abcdef"), 3000)
+  check("…a value set for the rule chosen under Declared in names that rule to the page", rules === true && scoped?.name === "--b42-probe" && scoped.scope === 1, `${rules} ${JSON.stringify(sets)}`)
+  // A colour's value that is no colour is refused where it is typed, and the page is not given it.
+  await dsType("#12")
+  const dsRefused = (await until(() => ui(`!!document.querySelector(".ds-refused")`), 2000)) as boolean
+  await sleep(100)
+  check("…and a value that is no colour is refused there, and not set", dsRefused === true && !sets.some((x) => x.value === "#12"), JSON.stringify(sets))
+  await ui(`document.querySelector(".ds-where .text-btn")?.click()`)
+  await until(() => sets.some((x) => x.value === "" && x.scope === 1), 2000)
+  wc.send = sendToPage
   await ui(`document.querySelector('[data-device="desktop"]').click()`)
   await until(() => state().page.device === "desktop")
   await js(`document.getElementById("b42-ds-probe")?.remove()`)

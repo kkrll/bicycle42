@@ -25,6 +25,8 @@ export function tokensOf(el) {
 }
 
 let probe = null;
+/** Values kept: a big page has thousands, and past that the oldest goes, not all of them. */
+const MAX_KEPT = 4000;
 const sizes = new Map();
 const colours = new Map();
 const probeIn = (host) => {
@@ -48,7 +50,7 @@ export function sizeOf(value, host) {
     probe.style.marginLeft = value; // (a margin: negative lengths and calc() are taken)
     n = probe.style.marginLeft && !/%/.test(value) ? parseFloat(getComputedStyle(probe).marginLeft) : NaN;
   }
-  if (sizes.size > 500) sizes.clear();
+  if (sizes.size >= MAX_KEPT) sizes.delete(sizes.keys().next().value);
   sizes.set(value, n);
   return n;
 }
@@ -65,7 +67,7 @@ export function colourOf(value, host) {
     probe.style.color = value;
     if (probe.style.color) c = getComputedStyle(probe).color;
   }
-  if (colours.size > 500) colours.clear();
+  if (colours.size >= MAX_KEPT) colours.delete(colours.keys().next().value);
   colours.set(value, c);
   return c;
 }

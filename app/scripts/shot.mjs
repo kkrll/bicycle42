@@ -34,6 +34,8 @@ const append = (text) =>
   `(() => { const el = document.querySelector(".composer textarea"); el.value += ${JSON.stringify(text)}; el.setSelectionRange(el.value.length, el.value.length); el.dispatchEvent(new Event("input", { bubbles: true })) })()`
 const key = (k, extra = {}) =>
   `document.querySelector(".composer textarea").dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true, ...${JSON.stringify(extra)} }))`
+/** Types a value into the design system's Value field and leaves it, as Tab would. */
+const setValue = (text) => `(() => { const el = document.querySelector(".ds-value"); el.value = ${JSON.stringify(text)}; el.dispatchEvent(new Event("change", { bubbles: true })) })()`
 const pause = (ms) => `new Promise((r) => setTimeout(r, ${ms}))`
 /** Pastes a drawn picture into the message box, the way a clipboard image arrives. */
 const pastePicture = `(async () => {
@@ -47,6 +49,24 @@ const pastePicture = `(async () => {
 
 /** The panel at 360px, about the narrowest it is used at. */
 const narrowPanel = `document.querySelector(".panel").style.setProperty("--panel-width", "360px")`
+
+/** The design system's view under a large page: the longest gap between frames (and the mean) while a word is
+ *  typed into Find, while a variable is chosen, while a slider is dragged for forty frames, and in the forty after
+ *  (the suggestions are worked out again then). */
+const DS_MANY = `(async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(r))
+  const worst = async (act, frames) => { let max = 0, sum = 0, t = performance.now(); const going = act(); for (let i = 0; i < frames; i++) { await frame(); const now = performance.now(); max = Math.max(max, now - t); sum += now - t; t = now } await going; return Math.round(max) + " (mean " + Math.round(sum / frames) + ")" }
+  const find = document.querySelector(".ds-find input")
+  const type = async (text) => { for (let i = 1; i <= text.length; i++) { find.value = text.slice(0, i); find.dispatchEvent(new Event("input", { bubbles: true })); await frame(); await frame() } }
+  const out = { variables: document.querySelectorAll("[data-token]").length }
+  out.find = await worst(() => type("p12-5"), 30)
+  out.clear = await worst(() => type(" ").then(() => { find.value = ""; find.dispatchEvent(new Event("input", { bubbles: true })) }), 30)
+  out.choose = await worst(async () => document.querySelector('.ds-swatch[title^="--brand-500"]').click(), 10)
+  const hue = document.querySelector('.ds-slider input[aria-label="Hue"]')
+  out.drag = await worst(async () => { for (let i = 0; i < 40; i++) { hue.value = String(100 + i * 2); hue.dispatchEvent(new Event("input", { bubbles: true })); await frame() } }, 50)
+  out.after = await worst(async () => {}, 40)
+  window.__ds = out
+})()`
 
 /** name, mock scenario, then optional: extra query, script to run after load, ms to wait, size. */
 /** Presses the page's button that asks the agent to get the site running. */
@@ -65,6 +85,19 @@ const SHOTS = [
   { name: "ds-colour", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--brand-500"]')], wait: 500 },
   { name: "ds-suggest", mock: "review", query: "&device=ds", run: [click(".ds-tabs .device:nth-child(2)"), pause(100), click(".ds-sug .icon-btn"), `document.querySelectorAll(".ds-sug .icon-btn")[2]?.click()`], wait: 500 },
   { name: "ds-size", mock: "review", query: "&device=ds", run: [click('.ds-row:nth-child(4)')], wait: 500 },
+  // One rule of two chosen as the one to change, and its value set (the other theme's is left).
+  { name: "ds-rule", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--theme"]'), pause(100), click(".ds-where-row:nth-child(2) .ds-where-pick"), pause(100), setValue("#f4e9d8"), pause(200)], wait: 500 },
+  // A variable that refers to another, one whose own rule holds it, and a value that is no colour.
+  { name: "ds-alias", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--accent"]')], wait: 500 },
+  { name: "ds-bare", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--background"]'), pause(100), setValue("#12")], wait: 500 },
+  { name: "ds-held", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--legacy-link"]'), pause(100), setValue("#b00020"), pause(200)], wait: 500 },
+  // A narrow window: what is chosen lies over the list's foot.
+  { name: "ds-narrow", mock: "review", query: "&device=ds", size: [900, 800], run: [click('.ds-swatch[title^="--brand-500"]')], wait: 500 },
+  // Twenty values changed: the chips over the message box.
+  { name: "ds-chips", mock: "review", query: "&device=ds", run: [`(async () => { for (const s of document.querySelectorAll('.ds-swatch.step')) { if (!/--(gray|sand)-/.test(s.title)) continue; s.click(); await ${pause(30)}; const v = document.querySelector(".ds-value"); v.value = "#" + (s.title.length * 77777).toString(16).slice(0, 6).padEnd(6, "0"); v.dispatchEvent(new Event("change", { bubbles: true })); await ${pause(30)} } })()`], wait: 600, report: `document.querySelectorAll(".ds-swatch.set").length + " set, " + document.querySelectorAll(".pending-chip").length + " chips"` },
+  // A large page's: two thousand variables more. What a word typed into Find, a choice and a
+  // slider's drag cost: the longest wait between two frames during each, in ms.
+  { name: "ds-many", mock: "review", query: "&device=ds&many=2000", run: [DS_MANY], wait: 800, report: "window.__ds" },
   { name: "connect", mock: "connect" },
   // The adapter's version under the command: Claude Code at its tested pin, Codex switched to the newest.
   { name: "connect-adapter", mock: "connect", run: [click('[data-agent="claude"] .agent-how'), click('[data-agent="codex"] .agent-how'), pause(100), click('[data-agent="codex"] .agent-version .toggle')], wait: 300 },

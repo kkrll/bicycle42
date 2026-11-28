@@ -3,6 +3,7 @@
 //
 // The picker works in OKLCH (lightness, chroma, hue): equal steps look equal, and a ramp is one
 // hue at falling lightness. Björn Ottosson's OKLab matrices.
+import type { Lch } from "../../../overlay/protocol-tokens"
 
 /** sRGB, each 0…1 (not clamped: out of 0…1 is out of sRGB's gamut), and alpha 0…1. */
 export type Rgb = { r: number; g: number; b: number; a: number }
@@ -89,9 +90,15 @@ const pct = (x: number, places = 0) => `${n(x * 100, places)}%`
 const byte = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 255)
 const hex2 = (x: number) => byte(x).toString(16).padStart(2, "0")
 
+/** A colour as the page's engine read it (Token.lch), as sRGB shows it, with its alpha. */
+export const rgbOfLch = (lch: Lch | readonly number[]): Rgb => intoSrgb({ l: lch[0] ?? 0, c: lch[1] ?? 0, h: lch[2] ?? 0 }, lch[3] ?? 1)
+
 /** The colour in a notation, as CSS: `#b1a79f`, `rgb(177 167 159)`, `oklch(0.73 0.02 60)`. The
  *  alpha only when it is not 1. `o` is the colour as the picker has it, so OKLCH and OKLAB say
- *  what was chosen (it may be outside sRGB); the others say it as sRGB shows it. */
+ *  what was chosen (it may be outside sRGB); the others say it as sRGB shows it.
+ *  OKLCH has four places for lightness and chroma and two for the hue, OKLAB four throughout:
+ *  with one place fewer, a colour only rewritten in the notation came back another colour for one
+ *  in five of the 8-bit ones (a part off by up to 9); with these, a few in a thousand, by 1. */
 export function write(notation: Notation, o: Oklch, alpha = 1): string {
   const c = intoSrgb(o, alpha)
   const al = alpha < 0.9995 ? ` / ${n(alpha, 2)}` : ""
@@ -109,12 +116,26 @@ export function write(notation: Notation, o: Oklch, alpha = 1): string {
       return `hwb(${n(h, 1)} ${pct(Math.min(c.r, c.g, c.b), 1)} ${pct(1 - Math.max(c.r, c.g, c.b), 1)}${al})`
     }
     case "oklch":
-      return `oklch(${n(o.l, 3)} ${n(o.c, 3)} ${n(o.h, 1)}${al})`
+      return `oklch(${n(o.l, 4)} ${n(o.c, 4)} ${n(o.h, 2)}${al})`
     case "oklab": {
       const a = o.c * Math.cos((o.h * Math.PI) / 180), b = o.c * Math.sin((o.h * Math.PI) / 180)
-      return `oklab(${n(o.l, 3)} ${n(a, 3)} ${n(b, 3)}${al})`
+      return `oklab(${n(o.l, 4)} ${n(a, 4)} ${n(b, 4)}${al})`
     }
   }
+}
+
+/** Only the numbers, as a variable holds them that its uses wrap in the function
+ *  (`--background: 0 0% 100%` for `hsl(var(--background))`): `0 0% 100%`, `15, 23, 42`,
+ *  `0.5 0.2 240`. Never an alpha: the use adds its own. */
+export function writeBare(fn: "hsl" | "rgb" | "oklch", commas: boolean, o: Oklch): string {
+  const c = intoSrgb(o)
+  let parts: string[]
+  if (fn === "rgb") parts = [byte(c.r), byte(c.g), byte(c.b)].map(String)
+  else if (fn === "hsl") {
+    const { h, s, l } = toHsl(c)
+    parts = [n(h, 1), pct(s, 1), pct(l, 1)]
+  } else parts = [n(o.l, 4), n(o.c, 4), n(o.h, 2)]
+  return parts.join(commas ? ", " : " ")
 }
 
 /** The notation a value is written in; a named colour, `color-mix()` and the like count as hex

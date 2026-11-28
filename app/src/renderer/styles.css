@@ -3540,9 +3540,10 @@ details[open] > summary > .caret {
   display: flex;
   flex-wrap: wrap-reverse;
   gap: 2px;
+  /* Three rows of them, and the rest scrolled to: the bar says there are more. */
   max-height: 86px;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   /* On the box's top edge, as tabs on a folder: the gap under the tabs is the box's own border. */
   margin: 0 0 -7px;
   padding: 0 6px;
@@ -3583,6 +3584,18 @@ details[open] > summary > .caret {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A label that is a button (it shows what the chip is about): the label's look, a line under it
+   under the pointer. */
+.pending-open {
+  height: 26px;
+  text-align: left;
+}
+
+.pending-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .pending-swatch {
