@@ -18,7 +18,22 @@ export type TokenKind = "colour" | "size" | "time" | "ease" | "shadow" | "font" 
 
 /** One rule that declares the variable: where ("`:root`", "`.dark`", "`@media (prefers-color-scheme:
  *  dark) :root`"), and the value as it is written there (`var(--gray-900)`, not what it comes to). */
-export type TokenWhere = { scope: string; value: string }
+export type TokenWhere = {
+  scope: string
+  value: string
+  /** The declaration in effect on the root element (the last rule in the stylesheets' order whose
+   *  selector the root element matches and whose at-rules hold): at most one of a variable's. */
+  on?: true
+  /** The value written is itself a colour (no `var()` in it): that colour. */
+  lch?: Lch
+  /** The reviewer's value for this rule, not yet in the code; and what was written there. */
+  set?: string
+  was?: string
+}
+
+/** A colour as the page's own engine reads it, in OKLCH: lightness 0…1, chroma, hue in degrees,
+ *  alpha 0…1. Not cut to sRGB (a display-p3 red has its own chroma); a grey has chroma 0. */
+export type Lch = [l: number, c: number, h: number, alpha: number]
 
 export type Token = {
   name: string
@@ -29,6 +44,16 @@ export type Token = {
   /** A colour: the value as a CSS colour, when the value itself is only its numbers
    *  (`--background: 0 0% 100%` is `hsl(0 0% 100%)`). */
   css?: string
+  /** A colour, as the engine reads `value` (`css`, when it has one) in the page: `light-dark()`
+   *  as the page's scheme has it. */
+  lch?: Lch
+  /** A colour whose value is only its numbers: the function its uses wrap it in
+   *  (`hsl(var(--x) / 0.5)`: "hsl"; told from the name and the numbers when no use says), and
+   *  whether the numbers are written with commas (`15, 23, 42`, for `rgba(var(--x), 0.5)`). A
+   *  value set is to be written the same way, with no alpha of its own. */
+  bare?: { fn: "hsl" | "rgb" | "oklch"; commas?: true }
+  /** Registered (`@property`, or from script): its syntax, whether it inherits, its initial value. */
+  registered?: { syntax: string; inherits: boolean; initial?: string }
   /** A size: in px (a plain number: the number), to put a scale in order. */
   size?: number
   /** The rules that declare it, in the stylesheets' order; none when no readable rule does. */
@@ -37,11 +62,20 @@ export type Token = {
   uses: number
   /** Not in effect on the root element: a component's own. */
   local?: true
-  /** The reviewer's value, not yet in the code; `value` is then what that comes to. */
+  /** The reviewer's value where no rule is named for it (a variable no readable rule declares,
+   *  or none of whose rules is in effect on the root element): set on the root element's rule.
+   *  A value set for a rule is that rule's (`where[i].set`). `value` is what it now comes to. */
   set?: string
   /** …and what it came to before. */
   was?: string
+  /** A value is set and the page's own declaration still wins (an `!important` in a layer, a
+   *  registered property that will not take the value): what is shown is not what was set. */
+  held?: true
 }
+
+/** Two colour variables one rule uses together, text on ground: `color: var(--fg)` and
+ *  `background-color: var(--bg)` (or `background`) in the same rule. What contrast is asked of. */
+export type TokenPair = { fg: string; bg: string; rules: number; where: string[] }
 
 /** A value the page's rules write out themselves, with no variable: a colour, or a size where
  *  the page has a scale of that kind (spacing, radius, text). What a suggestion is made of. */
@@ -52,9 +86,11 @@ export type LooseValue = {
   /** How many rules write it, and a few of their selectors. */
   rules: number
   where: string[]
-  /** The variables that say the same (a size: of this kind only), best name first. None: the
+  /** The variables that say the same (a size: of this kind only), the most used first. None: the
    *  page has no variable for it. */
   tokens: string[]
+  /** A colour: as the page's engine reads it. */
+  lch?: Lch
 }
 
 export type TokensView = {
@@ -62,6 +98,8 @@ export type TokensView = {
   /** Values written out in two rules or more (a size: three) or that a variable already says,
    *  the most written first, sixty at most. */
   loose: LooseValue[]
+  /** The pairs of colour variables rules use together, the most used first, two hundred at most. */
+  pairs: TokenPair[]
   /** Stylesheets that could not be read as rules (another origin's). */
   unread: number
   /** There are more variables than are listed. */
@@ -69,11 +107,13 @@ export type TokensView = {
 }
 
 /** What the host's view asks. "view": it is shown, read the variables (and again on "refresh")
- *  until "stop". "set": this value for the variable, on the page at once (in every rule that
- *  declares it; an empty value puts it back). "reset": every value put back. */
+ *  until "stop". "set": this value for the variable, on the page at once, in one rule: `scope` is
+ *  the rule's place in the variable's `where`; without it, the declaration in effect on the root
+ *  element (`on`), or the root element's own rule when there is none. The other rules (another
+ *  theme's) keep theirs. An empty value puts that one back. "reset": every value put back. */
 export type TokensAct =
   | { type: "view" }
   | { type: "stop" }
   | { type: "refresh" }
-  | { type: "set"; name: string; value: string }
+  | { type: "set"; name: string; value: string; scope?: number }
   | { type: "reset" }
