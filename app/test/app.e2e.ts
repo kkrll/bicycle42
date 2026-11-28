@@ -1742,6 +1742,73 @@ async function main() {
   await ui(`document.querySelector(".ds-head > .icon-btn").click()`)
   const lFollowed = (await until(async () => (await ui(lightness)) !== lBefore, 3000)) as boolean
   check("…and when the variable it refers to changes on the page, its sliders say the new colour (the text is the same)", lFollowed === true && (await ui(`document.querySelector(".ds-value").value`)) === "var(--b42-probe)", `${lBefore} → ${await ui(lightness)}`)
+  // "Read the page again" says it is reading until the page answers, and the list stays.
+  const dsBusy = (await ui(`(() => { const b = document.querySelector(".ds-head > .icon-btn"); b.click(); return b.getAttribute("aria-busy") + "|" + !!b.querySelector(".spin") + "|" + (document.querySelectorAll(".ds-list [data-token]").length > 0) })()`)) as string
+  const dsBusyOver = (await until(() => ui(`document.querySelector(".ds-head > .icon-btn").getAttribute("aria-busy") === "false"`), 4000)) as boolean
+  check("Read the page again says it is reading until the page answers, the list as it was meanwhile", dsBusy === "true|true|true" && dsBusyOver === true, `${dsBusy} ${dsBusyOver}`)
+  // What is typed into Value is not written over by a value that comes meanwhile (here: a slider's);
+  // Escape gives the typing up and shows what came.
+  const dsTypedOver = (await ui(`(async () => {
+    const v = document.querySelector(".ds-value"), was = v.value
+    v.focus(); v.value = "#ff"; v.dispatchEvent(new Event("input", { bubbles: true }))
+    const l = document.querySelector('.ds-slider input[aria-label="Lightness"]'); l.value = String(Number(l.value) - 0.2); l.dispatchEvent(new Event("input", { bubbles: true }))
+    for (let i = 0; i < 40 && !document.querySelector(".ds-big-was"); i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 150))
+    const kept = v.value
+    v.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    return kept + "|" + (v.value !== "#ff" && v.value !== was && v.value === document.querySelector(".ds-where-row.on .ds-where-value")?.textContent) + "|" + (document.activeElement === v)
+  })()`)) as string
+  check("what is typed into Value stays while another value comes (a slider's), and Escape shows the one that came", dsTypedOver === "#ff|true|true", dsTypedOver)
+  // A step with the arrows in a slider's number leaves the number chosen: the next figures replace it.
+  const dsStepped = (await ui(`(() => { const f = document.querySelector('.ds-slider-said[aria-label="Lightness, as a number"]'), was = f.value; f.focus(); f.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); return (f.value !== was) + "|" + f.selectionStart + "-" + (f.selectionEnd === f.value.length) + "|" + f.tabIndex })()`)) as string
+  check("an arrow in a slider's number steps it and leaves it chosen (and the number is no stop of Tab: the slider is)", dsStepped === "true|0-true|-1", dsStepped)
+  // Whatever chooses another variable, or goes with what it did, leaves the keys somewhere: never on nothing.
+  await js(`document.getElementById("b42-ds-probe").textContent = ":root{--b42-probe:#f0e0d0;--b42-alias:var(--b42-probe)} .b42-dark{--b42-probe:#eeeeee;--b42-alias:var(--b42-probe)}"`)
+  await ui(`document.querySelector(".ds-head > .icon-btn").click()`)
+  await until(() => ui(`!!document.querySelector(".ds-where-row .ds-alias")`), 3000)
+  const dsLost: string[] = [], dsWalked: string[] = []
+  /** Presses a control as the keys would (it has them first), and says where they are a moment after. */
+  const dsPress = async (what: string, selector: string, want?: string, wait = 350) => {
+    const found = await ui(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); el.click(); return true })()`)
+    if (!found) return
+    await sleep(wait)
+    const at = (await ui(`(() => { const a = document.activeElement; return !a || a === document.body ? "body" : (a.getAttribute("aria-label") ?? a.className) })()`)) as string
+    dsWalked.push(`${what} → ${at}`)
+    if (at === "body" || (want !== undefined && at !== want)) dsLost.push(`${what} → ${at}`)
+  }
+  const dsNudge = () => ui(`(() => { const l = document.querySelector('.ds-slider input[aria-label="Lightness"]'); l.value = String(Number(l.value) > 0.5 ? Number(l.value) - 0.1 : Number(l.value) + 0.1); l.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+  const dsName = () => ui(`document.querySelector(".ds-detail-name")?.textContent ?? ""`) as Promise<string>
+  await dsPress("Put back in a rule's row", ".ds-where-row .text-btn")
+  await dsPress("a rule's way to what it refers to", ".ds-where-row .ds-alias", "Lightness")
+  const dsJumped = await dsName()
+  await ui(`document.querySelector('.ds-swatch[title^="--b42-alias"]').click()`)
+  await until(async () => (await dsName()) === "--b42-alias", 2000)
+  await dsPress("Change --b42-probe", ".ds-refers .btn", "Lightness")
+  const dsChanged = await dsName()
+  await dsPress("a name it is used with", ".ds-pair .ds-sug-name", "Lightness")
+  await ui(`document.querySelector('.ds-swatch[title^="--b42-probe"]').click()`)
+  await dsPress("another rule under Declared in", '.ds-where-pick[aria-checked="false"]')
+  await dsNudge()
+  await until(() => ui(`!!document.querySelector(".ds-big-was")`), 2000)
+  await dsPress("the half that says what it was", ".ds-big-was", "Lightness")
+  await dsNudge()
+  await until(() => ui(`!!document.querySelector(".pending-open")`), 2000)
+  // (Long enough for the suggestions to be worked out again: the chips are not made again by that.)
+  await dsPress("a chip's name", ".pending-open", "pending-label pending-open", 1600)
+  await dsPress("Put back in the rule's row", ".ds-where-row .text-btn")
+  await dsPress("Close", ".ds-detail-head .icon-btn")
+  await ui(`document.querySelectorAll(".ds-tabs .device")[1].click()`)
+  await dsPress("a name in a suggestion", ".ds-sug .ds-sug-name")
+  await dsPress("Close, the suggestions up", ".ds-detail-head .icon-btn")
+  await ui(`document.querySelectorAll(".ds-tabs .device")[0].click()`)
+  check("no control in the design system's view leaves the keys on nothing: what chooses another variable from the column puts them on its first control", dsLost.length === 0 && dsJumped === "--b42-probe" && dsChanged === "--b42-probe" && dsWalked.length >= 7, `${dsJumped} ${dsChanged}; lost: ${dsLost.join("; ") || "none"}; walked: ${dsWalked.join("; ")}`)
+  // A card is one target: its name and value choose as its swatch does, which stays the one control.
+  const dsCard = (await ui(`(() => { const sw = document.querySelector('.ds-card .ds-swatch[title^="--b42-alias"]'), c = sw?.closest(".ds-card"); if (!c) return "no card"; c.querySelector(".ds-card-value").click(); return document.querySelector(".ds-detail-name")?.textContent + "|" + (document.activeElement === sw) + "|" + c.querySelectorAll("button, [tabindex]").length + "|" + c.querySelector(".ds-card-name").title })()`)) as string
+  check("a card's name and value choose it as its swatch does (one control, which takes the keys), and say themselves whole on hover", dsCard === "--b42-alias|true|1|--b42-alias", dsCard)
+  for (let i = 0; i < 6 && (await ui(`!!document.querySelector(".pending-chip .pending-x")`)); i++) {
+    await ui(`document.querySelector(".pending-chip .pending-x").click()`)
+    await sleep(250)
+  }
   wc.send = sendToPage
   await ui(`document.querySelector('[data-device="desktop"]').click()`)
   await until(() => state().page.device === "desktop")

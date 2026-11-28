@@ -652,12 +652,20 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     pendingCount.hidden = true
     pendingCount.hidden = pendingList.scrollHeight <= pendingList.clientHeight + 1
   }
+  /** More rows than show: the last ones do (the newest, and the row that stands on the box). */
+  let pendingHad = 0
+  const pendingEnd = () => {
+    const n = pendingItems().length
+    if (n > pendingHad && pendingList?.isConnected) pendingList.scrollTop = pendingList.scrollHeight
+    pendingHad = n
+  }
   const pendingRoom = new ResizeObserver(countPending)
   createEffect(() => {
     pendingItems()
     pendingRoom.disconnect()
     if (pendingList?.isConnected && pendingList.parentElement) pendingRoom.observe(pendingList.parentElement)
     countPending()
+    pendingEnd()
   })
   onCleanup(() => pendingRoom.disconnect())
 

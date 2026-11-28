@@ -105,6 +105,10 @@ const SHOTS = [
   { name: "ds-alias", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--accent"]')], wait: 500, report: DS_SLIDER_STAYS },
   { name: "ds-bare", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--background"]'), pause(100), setValue("#12")], wait: 500 },
   { name: "ds-held", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--legacy-link"]'), pause(100), setValue("#b00020"), pause(200)], wait: 500, report: DS_SLIDER_STAYS },
+  // "Read the page again" while a slow page reads (the list as it was), and the keys on the half
+  // of the large swatch that says what the colour was: its ring, inside its edge.
+  { name: "ds-reading", mock: "review", query: "&device=ds&lag=1500", run: [pause(1700), click(".ds-head > .icon-btn")], wait: 300, report: `document.querySelector(".ds-head > .icon-btn").getAttribute("aria-busy") + ", " + document.querySelectorAll(".ds-list [data-token]").length + " listed"` },
+  { name: "ds-was", mock: "review", query: "&device=ds", run: [click('.ds-swatch[title^="--brand-500"]'), pause(100), setValue("#0a7d2c"), pause(200), `document.querySelector(".ds-big-was").focus()`], wait: 300, focused: true, report: `getComputedStyle(document.querySelector(".ds-big-was")).boxShadow` },
   // A narrow window: what is chosen lies over the list's foot.
   { name: "ds-narrow", mock: "review", query: "&device=ds", size: [900, 800], run: [click('.ds-swatch[title^="--brand-500"]')], wait: 500 },
   // Twenty values changed: the chips over the message box.
@@ -380,6 +384,8 @@ app.whenReady().then(async () => {
           // Counted from here on, which is before the mock starts its stress run.
           win.webContents.debugger.attach()
           await win.webContents.debugger.sendCommand("Performance.enable")
+          // (A window that is not shown has not the keys: said to have them, for a ring to be drawn.)
+          if (shot.focused) await win.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
         }
         await sleep(400)
         for (const js of shot.run ?? []) await win.webContents.executeJavaScript(js)

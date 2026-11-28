@@ -372,9 +372,9 @@ test("what is in effect is what the root element shows: a selector of more weigh
   await flip(true);
   await until(page, () => window.__harness.view("tokens").tokens.find((x) => x.name === "--x").where[0].on);
 
-  // Where the values written do not say which (both are var()s), the first guess is the later
-  // rule: the root element does not follow a value set there, and the one it follows is found.
-  assert.deepEqual(wheres(await token(page, "--v")), ["html.dark = var(--a)", ":root = var(--b) [on]"]);
+  // Both are var()s: the one in effect is the one that comes to what the root element has, though
+  // `:root` is written after it.
+  assert.deepEqual(wheres(await token(page, "--v")), ["html.dark = var(--a) [on]", ":root = var(--b)"]);
   await act(page, { type: "set", name: "--v", value: "9px" });
   t = await token(page, "--v");
   assert.deepEqual([wheres(t), t.held, t.value, await rootStyle(f)], [["html.dark = var(--a) [on] [set 9px]", ":root = var(--b)"], undefined, "9px", ""]);
@@ -553,6 +553,211 @@ test("a colour's numbers with an alpha of their own are left as text", async () 
   const g = await token(page, "--glass"), s = await token(page, "--solid");
   assert.deepEqual([g.kind, g.bare, g.css], ["other", undefined, undefined]);
   assert.deepEqual([s.kind, s.bare], ["colour", { fn: "hsl" }]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ── the page's stylesheets replaced under a value set (a hot reload) ─────────────────────────
+const X = () => window.__harness.view("tokens").tokens.find((t) => t.name === "--x");
+/** The view's `--x`, once it says `where[i]` is set to `value` (told without being asked). */
+const setAt = (page, i, value) => until(page, ([i, v]) => window.__harness.view("tokens").tokens.find((t) => t.name === "--x")?.where[i]?.set === v, [i, value]);
+const swapLink = (f, href) => f.evaluate((href) => new Promise((done) => {
+  const n = document.createElement("link");
+  n.rel = "stylesheet";
+  n.href = href;
+  n.onload = () => {
+    document.getElementById("l").remove();
+    n.id = "l";
+    done();
+  };
+  document.head.append(n);
+}), href);
+
+test("a rule taken out and put in again by script: the value set is in the new rule, with nothing asked", async () => {
+  const { page, f, errors } = await open(`:root { --x: orig; --k: 1; } .dark { --x: d; }`);
+  await act(page, { type: "set", name: "--x", value: "EDIT" });
+  // (CSS in JS: no element changes, nothing is told.)
+  await f.evaluate(() => {
+    const s = document.querySelector("style").sheet;
+    s.deleteRule(0);
+    s.insertRule(":root { --x: orig; --k: 1; }", 0);
+  });
+  assert.equal(await computed(f, "--x"), "orig");
+  await f.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--x").trim() === "EDIT", null, { timeout: 2000 });
+  let t = await token(page, "--x");
+  assert.deepEqual([wheres(t), t.held, t.value], [[":root = orig [on] [set EDIT]", ".dark = d"], undefined, "EDIT"]);
+  // …and a value set the moment it is put in, before that is seen: in the new rule, not held.
+  await f.evaluate(() => {
+    const s = document.querySelector("style").sheet;
+    s.deleteRule(0);
+    s.insertRule(":root { --x: orig; --k: 1; }", 0);
+  });
+  await act(page, { type: "set", name: "--x", value: "EDIT2" });
+  t = await token(page, "--x");
+  assert.deepEqual([await computed(f, "--x"), wheres(t), t.held], ["EDIT2", [":root = orig [on] [set EDIT2]", ".dark = d"], undefined]);
+  await act(page, { type: "reset" });
+  assert.equal(await f.evaluate(() => document.querySelector("style").sheet.cssRules[0].cssText), ":root { --x: orig; --k: 1; }");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a <link> replaced by a new one: the value set is in its rule; one the new stylesheet writes itself is no longer set", async () => {
+  const routes = { "a.css": `:root { --x: orig; --z: 1px; } .dark { --x: d; }`, "c.css": `:root { --x: orig; --z: 2px; } .dark { --x: d; }`, "b.css": `:root { --x: EDIT; --z: 2px; } .dark { --x: d; }` };
+  const { page, f, errors } = await open(``, { body: `<script>document.head.insertAdjacentHTML("beforeend", '<link rel="stylesheet" href="a.css" id="l">')</script>`, routes });
+  await until(page, () => window.__harness.view("tokens").tokens.some((t) => t.name === "--x"));
+  await act(page, { type: "set", name: "--x", value: "EDIT" });
+  assert.equal(await computed(f, "--x"), "EDIT");
+  // Another line of the file changed: the edit shows again, and the view has the file's new value.
+  await swapLink(f, "c.css");
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--z")?.value === "2px");
+  let t = await token(page, "--x");
+  assert.deepEqual([await computed(f, "--x"), wheres(t), t.held], ["EDIT", [":root = orig [on] [set EDIT]", ".dark = d"], undefined]);
+  // The agent wrote the value into the file: the page shows its code, and nothing is set.
+  await swapLink(f, "b.css");
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--x")?.where[0].value === "EDIT");
+  t = await token(page, "--x");
+  assert.deepEqual([await computed(f, "--x"), wheres(t)], ["EDIT", [":root = EDIT [on]", ".dark = d"]]);
+  assert.equal(await f.evaluate(() => document.getElementById("l").sheet.cssRules[0].cssText), ":root { --x: EDIT; --z: 2px; }");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a <style> replaced after a route change, in the head or with a part of the body: the value set is in its rule", async () => {
+  const { page, f, errors } = await open(`:root { --x: one; --only1: 1px; }`);
+  await act(page, { type: "set", name: "--x", value: "EDIT" });
+  await f.evaluate(() => {
+    history.pushState({}, "", "?two");
+    document.querySelector("style").remove();
+    const s = document.createElement("style");
+    s.textContent = ":root { --x: one; --only2: 2px; }";
+    document.head.append(s);
+  });
+  await until(page, () => window.__harness.view("tokens").tokens.some((t) => t.name === "--only2"));
+  let v = await view(page);
+  let t = v.tokens.find((x) => x.name === "--x");
+  assert.deepEqual([await computed(f, "--x"), wheres(t), t.held, v.tokens.some((x) => x.name === "--only1")], ["EDIT", [":root = one [on] [set EDIT]"], undefined, false]);
+  // The slider goes on: no "held", nothing on the root element.
+  await act(page, { type: "set", name: "--x", value: "EDIT2" });
+  t = await token(page, "--x");
+  assert.deepEqual([await computed(f, "--x"), t.where[0].set, t.held, await rootStyle(f)], ["EDIT2", "EDIT2", undefined, ""]);
+  // A stylesheet that comes inside a part of the body is seen too.
+  await f.evaluate(() => {
+    const d = document.createElement("section");
+    d.innerHTML = "<div><style>:root { --late: 3px; }</style></div>";
+    document.body.append(d);
+  });
+  await until(page, () => window.__harness.view("tokens").tokens.some((t) => t.name === "--late"));
+  assert.equal(await computed(f, "--x"), "EDIT2");
+  // Not after "stop": nothing is read, and the value set stays where it is.
+  await act(page, { type: "stop" });
+  await f.evaluate(() => document.head.append(Object.assign(document.createElement("style"), { textContent: ":root { --after: 1px; }" })));
+  await page.waitForTimeout(400);
+  assert.deepEqual([await view(page), await computed(f, "--x")], [null, "EDIT2"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a rule deleted under a value set: the value goes with it, not to the rule next to it", async () => {
+  const { page, f, errors } = await open(`.card { --x: 1; } .card { --x: 2; } .card { --x: 3; }`);
+  await act(page, { type: "set", name: "--x", value: "E", scope: 1 });
+  assert.equal((await token(page, "--x")).where[1].set, "E");
+  await f.evaluate(() => (document.querySelector("style").textContent = ".card { --x: 1; } .card { --x: 3; }"));
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--x")?.where.length === 2);
+  const t = await token(page, "--x");
+  assert.deepEqual([wheres(t), t.held, await at(f, "--x", ".card")], [[".card = 1", ".card = 3"], undefined, "3"]);
+  assert.equal(await f.evaluate(() => document.querySelector("style").sheet.cssRules[1].cssText), ".card { --x: 3; }");
+  // (A rule put in before it is another matter: the value stays with the rule that wrote the same.)
+  await act(page, { type: "set", name: "--x", value: "E", scope: 0 });
+  await f.evaluate(() => (document.querySelector("style").textContent = ".card { --x: 0; } .card { --x: 1; } .card { --x: 3; }"));
+  await setAt(page, 1, "E");
+  assert.deepEqual(wheres(await token(page, "--x")), [".card = 0", ".card = 1 [set E]", ".card = 3"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ── which declaration is in effect, where the values do not say ──────────────────────────────
+test("in effect where two rules write the same: by weight and by the layers' order, not by which is written last; and no transition starts for asking", async () => {
+  const cases = [
+    [`html.dark { --x: var(--b); } :root { --x: var(--a); --a: white; --b: black; }`, 0],
+    [`:root { --x: var(--a); --a: white; --b: black; } :where(.dark) { --x: var(--b); }`, 0],
+    [`@layer a, b; @layer b { :root { --x: var(--bb); --bb: 1px; --aa: 2px; } } @layer a { :root { --x: var(--aa); } }`, 0],
+    [`html.dark { --x: red; } :root { --x: red; }`, 0],
+    [`html.dark { --x: var(--b); } :root { --x: var(--a); --a: 0 0% 100%; --b: 0 0% 100%; }`, 0],
+    [`html.dark { --x: var(--b); } :root { --x: var(--a); --a: #000; --b: #000; }`, 0],
+    [`:root { --x: var(--a); --a: white; --b: white; } html.dark { --x: var(--b); }`, 1],
+  ];
+  for (const [css, on] of cases) {
+    const { page, f, errors } = await open(`${css} .card { color: var(--x); transition: color 1s; }`, { html: 'class="dark"' });
+    await f.evaluate(() => {
+      window.__ev = [];
+      for (const k of ["transitionrun", "transitioncancel"]) document.addEventListener(k, (e) => window.__ev.push(`${k}:${e.propertyName}`));
+    });
+    await act(page, { type: "refresh" });
+    let t = await token(page, "--x");
+    assert.deepEqual(t.where.map((w) => !!w.on), [on === 0, on === 1], css);
+    // (Asked without a transition of the page's starting; a value with no other way of writing it apart.)
+    if (!css.includes("#000")) assert.deepEqual(await f.evaluate(() => window.__ev), [], css);
+    const text = await f.evaluate(() => [...document.styleSheets[0].cssRules].map((r) => r.cssText).join(""));
+    // The row said to be in effect, named: the page changes, in that rule, and nothing is held.
+    await act(page, { type: "set", name: "--x", value: "EDIT", scope: on });
+    t = await token(page, "--x");
+    assert.deepEqual([await computed(f, "--x"), t.where.map((w) => w.set), t.where.map((w) => !!w.on), t.held, await rootStyle(f)], ["EDIT", on ? [undefined, "EDIT"] : ["EDIT", undefined], [on === 0, on === 1], undefined, ""], css);
+    await act(page, { type: "reset" });
+    assert.equal(await f.evaluate(() => [...document.styleSheets[0].cssRules].map((r) => r.cssText).join("")), text, css);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+// ── a page that changes under the view, and one that only seems to ──────────────────────────
+test("a breakpoint crossed as the window is resized: the rule inside the media query is in effect, with no look asked", async () => {
+  const { page, f, errors } = await open(`:root { --gap: 8px; } @media (max-width: 800px) { :root { --gap: 4px; } }`);
+  const G = (i) => until(page, (i) => window.__harness.view("tokens").tokens.find((t) => t.name === "--gap").where[i].on, i);
+  assert.deepEqual(wheres(await token(page, "--gap")), [":root = 8px [on]", "@media (max-width: 800px) :root = 4px"]);
+  await page.setViewportSize({ width: 500, height: 900 });
+  await G(1);
+  assert.equal((await token(page, "--gap")).value, "4px");
+  // A value set now, and one set the moment the window is back, before that is told: each in the rule in effect.
+  await act(page, { type: "set", name: "--gap", value: "2px" });
+  assert.deepEqual([await computed(f, "--gap"), wheres(await token(page, "--gap")), await rootStyle(f)], ["2px", [":root = 8px", "@media (max-width: 800px) :root = 4px [on] [set 2px]"], ""]);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await f.waitForFunction(() => !matchMedia("(max-width: 800px)").matches);
+  await act(page, { type: "set", name: "--gap", value: "9px" });
+  assert.deepEqual([await computed(f, "--gap"), wheres(await token(page, "--gap"))], ["9px", [":root = 8px [on] [set 9px]", "@media (max-width: 800px) :root = 4px [set 2px]"]]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a root element whose attributes change for no theme's sake: nothing is sent; its own style changing sends the tokens that changed", async () => {
+  const { page, f, errors } = await open(`:root { --a: 1px; --b: 2px; --c: var(--h, 3px); } .dark { --a: 9px; }`);
+  const sends = (n) => page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").length, n);
+  const tick = (what) => f.evaluate((what) => new Promise((done) => {
+    let i = 0;
+    const id = setInterval(() => {
+      if (what === "data") document.documentElement.setAttribute("data-scroll", String(i));
+      else document.documentElement.style.setProperty("--h", `${i}px`);
+      if (++i === 60) {
+        clearInterval(id);
+        done();
+      }
+    }, 16);
+  }), what);
+  let n = await page.evaluate(() => window.__harness.panel.length);
+  const before = await page.evaluate(() => window.__harness.view("tokens").tokens);
+  await tick("data");
+  await page.waitForTimeout(300);
+  assert.equal(await sends(n), 0);
+  // The root element's own style: the variable that follows it is told, and only that one made anew.
+  n = await page.evaluate(() => window.__harness.panel.length);
+  await tick("style");
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--c").value === "59px");
+  const sent = await sends(n);
+  assert.ok(sent >= 1 && sent <= 12, `sends: ${sent}`);
+  const after = await view(page);
+  assert.deepEqual(after.tokens.filter((t) => t.name !== "--c"), before.filter((t) => t.name !== "--c"));
+  // …and a theme's class is still seen.
+  await f.evaluate(() => document.documentElement.classList.add("dark"));
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--a").where[1].on);
   assert.deepEqual(errors, []);
   await page.close();
 });

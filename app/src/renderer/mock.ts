@@ -1805,7 +1805,8 @@ function tokensView(): TokensView {
 function tokensAct(a: PanelAct, out: (m: PanelMessage) => void): void {
   if (a.panel !== "tokens") return
   const act = a.act
-  if (act.type === "ping") return out({ panel: "tokens", pong: act.id })
+  // (Late as the views are: a slow page answers everything late, and in the order it was asked.)
+  if (act.type === "ping") return void setTimeout(() => out({ panel: "tokens", pong: act.id }), Number(dsParams.get("lag")) || 0)
   if (act.type === "stop") return out({ panel: "tokens", view: null })
   if (act.type === "set") {
     const t = mockByName.get(act.name)

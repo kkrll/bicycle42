@@ -161,7 +161,8 @@
 
 /* (Under the pointer its edge darkens and it stays where it is: one that moved would slip from
    under a pointer at its edge.) */
-.ds-swatch:hover {
+.ds-swatch:hover,
+.ds-card:hover .ds-swatch:not(:focus-visible) {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 40%, transparent);
 }
 
@@ -488,7 +489,25 @@
 }
 
 .ds-field .ds-field-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
   margin-top: 0;
+  white-space: nowrap;
+}
+
+/* The rule the value is in: its selector as it is written (the page's code, in the mono face and
+   its own case), on the label's line, cut where the line ends. */
+.ds-field-scope {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-control);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* The page's own rule holds the variable: what was set does not show. Said under the field. */
@@ -741,6 +760,16 @@
 
 .ds-big-was {
   flex: 0 0 34%;
+  border-radius: 10px 0 0 10px;
+}
+
+/* The keys on it: the swatches' ring, inside its edge (an outline around it would be cut by the
+   corners it is drawn in), the app's focus colour and a gap of paper: read on any colour. */
+.ds-big-was:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    inset 0 0 0 4px var(--background);
 }
 
 .ds-big-label {
@@ -1024,4 +1053,72 @@
 
 .ds-more:hover {
   color: var(--foreground);
+}
+
+/* ── forced colours: a colour is still the page's own (the swatches, the picker's tracks, what a
+   suggestion is about are not the window's to repaint), and what is said here with a fill or a
+   shadow, which that mode takes away, is said with a system colour and a line. ─────────────── */
+
+.ds-swatch,
+.ds-big,
+.ds-slider-track,
+.ds-sug-swatches,
+.ds-pair-aa,
+.ds-contrast span,
+.ds-alias i,
+.ds-shadow {
+  forced-color-adjust: none;
+}
+
+@media (forced-colors: active) {
+  .ds-swatch,
+  .ds-big,
+  .ds-slider-track,
+  .ds-sug-swatches {
+    --foreground: CanvasText;
+    --background: Canvas;
+    --accent: Highlight;
+  }
+
+  .ds-tabs .device[aria-checked="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .ds-where-pick::before {
+    border: 1px solid CanvasText;
+  }
+
+  .ds-where-pick[aria-checked="true"]::before {
+    border: 4px solid Highlight;
+  }
+
+  .ds-row.on,
+  .ds-where-row.on,
+  .ds-chip[aria-checked="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .ds-chip {
+    border: 1px solid transparent;
+  }
+
+  .ds-row.set .ds-row-name::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .ds-bar i,
+  .ds-slider-mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .ds-find:focus-within,
+  .ds-slider-said:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }

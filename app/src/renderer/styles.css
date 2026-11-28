@@ -3550,7 +3550,9 @@ details[open] > summary > .caret {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap-reverse;
+  /* (In the order they are read and the keys go through them: the first at the top left. With
+     more rows than show, the last ones do: composer.tsx scrolls to them.) */
+  flex-wrap: wrap;
   gap: 2px;
   /* Three rows of them, and the rest scrolled to: the count after them says there are more. */
   max-height: 88px;
@@ -3618,6 +3620,7 @@ details[open] > summary > .caret {
 }
 
 .pending-swatch {
+  forced-color-adjust: none;
   flex: none;
   width: 12px;
   height: 12px;

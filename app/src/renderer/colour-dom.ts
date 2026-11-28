@@ -33,7 +33,8 @@ export function lchOfCss(css: string): Lch | null {
     if (!probe) {
       probe = document.createElement("i")
       probe.setAttribute("aria-hidden", "true")
-      probe.style.cssText = "position:fixed;width:0;height:0;visibility:hidden;pointer-events:none"
+      // (Its colour is the one written, whatever colours the system forces on the window's own.)
+      probe.style.cssText = "position:fixed;width:0;height:0;visibility:hidden;pointer-events:none;forced-color-adjust:none"
       document.documentElement.append(probe)
     }
     // (Emptied first: a value the engine does not take leaves what was there, the colour before.)

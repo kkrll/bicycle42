@@ -7,7 +7,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { Lch, LooseValue, Token, TokenPair, TokenWhere } from "../../overlay/protocol-tokens"
 import { toOklch, write } from "../src/renderer/colour"
-import { GROUPS, aliasName, contrastOf, families, suggest, type Suggestion } from "../src/renderer/ds-suggest"
+import { GROUPS, aliasName, contrastOf, families, stepFor, suggest, type Suggestion } from "../src/renderer/ds-suggest"
 
 const lch = (hex: string, alpha = 1): Lch => {
   const o = toOklch({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255, a: 1 })
@@ -179,16 +179,17 @@ test("not used: a family is one line, the loose names another", () => {
   const jade = ramp("--jade-", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 170, { uses: 0 }).map((t, i) => (i < 3 ? { ...t, uses: 2 } : t))
   const sky = ramp("--sky-", [1, 2, 3, 4], 230, { uses: 3 }).map((t, i) => (i === 0 ? { ...t, uses: 0 } : t))
   const unused = in_(suggest([...tomato, ...jade, ...sky, col("--legacy", "#123456", undefined, { uses: 0 })], [], []), "Not used")
-  assert.deepEqual(unused.map((s) => s.title), ["--tomato-*: none of its 12 steps is used", "--jade-*: 9 of 12 unused", "No rule uses 2 variables"])
+  assert.deepEqual(unused.map((s) => s.title), ["--tomato-*: none of its 12 steps is used", "--jade-*: 9 of 12 unused", "No rule uses --legacy", "1 step of the palette's scales is not used yet"])
   assert.match(unused[0]!.say, /import only the scales in use; otherwise remove them, unless something else \(a script, another page\) uses them\.$/)
   assert.doesNotMatch(unused[0]!.say, /--tomato-1`/)
-  assert.deepEqual(unused[2]!.detail, "--sky-1 · --legacy")
+  // A step left over of a ramp in use is not told to go: one quiet line, last.
+  assert.equal(unused[3]!.say, "1 step of the palette's scales is not used yet (e.g. `--sky-1`): it may stay.")
   assert.equal(families(tomato).ramps[0]!.base, "--tomato")
 })
 
 test("the order: by heading as GROUPS has them, and under a heading the heaviest first", () => {
   assert.deepEqual(GROUPS, [
-    "Low contrast", "A hair off a palette colour", "Written out where a variable says it", "A palette colour written out again", "One colour, two names in the palette",
+    "Low contrast", "A hair off a palette colour", "Nearly the same colour", "Written out where a variable says it", "A palette colour written out again", "One colour, two names in the palette",
     "Missing in a theme", "Written out, and no variable says it", "A colour the palette does not have", "Scales", "Not used",
   ])
   const tokens = [
@@ -209,7 +210,7 @@ test("the order: by heading as GROUPS has them, and under a heading the heaviest
   ]
   const all = suggest(tokens, loose, [{ fg: "--muted", bg: "--card", rules: 4, where: [".hint"] }])
   const groups = all.map((s) => s.group)
-  assert.deepEqual([...new Set(groups)], GROUPS.filter((g) => g !== "Missing in a theme"))
+  assert.deepEqual([...new Set(groups)], GROUPS.filter((g) => g !== "Missing in a theme" && g !== "Nearly the same colour"))
   assert.deepEqual(groups, [...groups].sort((a, b) => GROUPS.indexOf(a) - GROUPS.indexOf(b)))
   // The most rules first; the engine's rgb() said as the hex; the first variable as given, the others named.
   const use = in_(all, "Written out where a variable says it")
@@ -469,6 +470,49 @@ const stack_D2 = () => sys([{ scope: ":root", decls: st(g) }, { scope: ".dark", 
 const stack_E = () => sys([{ scope: ":root", decls: `--blue-500: 217 91% 60%; --blue-600: 221 83% 53%; --blue-700: 224 76% 48%; --link: hsl(217 91% 60%); --primary: 217 91% 60%` }], `.a{color:hsl(var(--blue-500));background:hsl(var(--blue-600));fill:hsl(var(--blue-700))} a{color:var(--link)} .b{background:hsl(var(--primary))}`)
 // F. near threshold: neighbouring steps of real ramps, as OKLab distance.
 
+// ── systems the advice had not seen: a hand-rolled product system, IBM Carbon (white; white and
+// g100), a Primer-like functional set with no root rule, a legacy page with no palette. As a
+// design-systems reviewer wrote them out (the rules that use them are a page's few, so "not
+// used" is of that page).
+const NEW = (() => {
+  const L = (kind: any, value: string, rules: number, tokens: string[] = [], where = [".a", ".b"]) => ({ kind, value, rules, where, tokens })
+  // N1 hand-rolled product system
+  const GR = ["#f9fafb","#f3f4f6","#e5e7eb","#d1d5db","#9ca3af","#6b7280","#4b5563","#374151","#1f2937","#111827"], GN=[50,100,200,300,400,500,600,700,800,900]
+  const BL = ["#eff6ff","#dbeafe","#bfdbfe","#93c5fd","#60a5fa","#3b82f6","#2563eb","#1d4ed8","#1e40af","#1e3a8a"]
+  const pal = GR.map((v,i)=>`--gray-${GN[i]}: ${v}`).join("; ")+"; "+BL.map((v,i)=>`--blue-${GN[i]}: ${v}`).join("; ")+"; --white: #fff; --red-500: #ef4444; --red-600: #dc2626; --green-500: #22c55e"
+  const sem = `--color-text-primary: var(--gray-900); --color-text-secondary: var(--gray-500); --color-text-disabled: var(--gray-400); --color-text-inverse: #ffffff; --color-text-link: var(--blue-600); --color-text-danger: #dc2626;
+   --surface-default: var(--white); --surface-raised: #ffffff; --surface-sunken: var(--gray-50); --surface-overlay: rgba(17, 24, 39, 0.5); --surface-brand: var(--blue-600); --surface-brand-hover: #1d4fd8;
+   --border-default: #e5e7eb; --border-strong: var(--gray-400); --border-focus: #2563eb; --color-success: #16a34a; --color-success-bg: #dcfce7; --color-warning: #d97706;
+   --button-bg: var(--surface-brand); --button-text: var(--color-text-inverse); --input-border: var(--border-default); --input-placeholder: var(--color-text-disabled);
+   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --radius-sm: 4px; --radius-md: 6px; --radius-lg: 12px; --font-size-sm: 14px; --font-size-md: 16px; --font-size-lg: 20px`
+  const dark = `--color-text-primary: var(--gray-50); --color-text-secondary: var(--gray-400); --color-text-disabled: var(--gray-600); --color-text-link: var(--blue-400); --surface-default: var(--gray-900); --surface-raised: #1f2937; --surface-sunken: #0b0f19; --surface-brand: var(--blue-500); --border-default: #374151; --border-strong: var(--gray-500); --color-text-danger: #f87171; --color-success: #4ade80; --color-warning: #fbbf24`
+  const css = `body{color:var(--color-text-primary);background:var(--surface-default)} .card{background:var(--surface-raised);color:var(--color-text-secondary);border-color:var(--border-default);padding:var(--space-4);border-radius:var(--radius-md)} .well{background:var(--surface-sunken);color:var(--color-text-secondary)} .btn{background:var(--button-bg);color:var(--button-text);padding:var(--space-2) var(--space-4)} .btn:hover{background:var(--surface-brand-hover)} input{border-color:var(--input-border)} input::placeholder{color:var(--input-placeholder);background:var(--surface-default)} a{color:var(--color-text-link)} .err{color:var(--color-text-danger);background:var(--surface-default)} .ok{color:var(--color-success);background:var(--color-success-bg)} .warn{color:var(--color-warning);background:var(--surface-default)} :focus{outline-color:var(--border-focus)} .scrim{background:var(--surface-overlay)} .strong{border-color:var(--border-strong)} .sm{font-size:var(--font-size-sm);gap:var(--space-1) var(--space-3)} .lg{font-size:var(--font-size-lg);border-radius:var(--radius-lg);margin:var(--space-6) var(--space-8)} .x{border-radius:var(--radius-sm);font-size:var(--font-size-md);gap:var(--space-5)} .badge{background:var(--red-500);color:var(--white)} .tag{background:var(--green-500)}`
+  const stack_N1 = () => sys([{scope:":root",decls:pal+"; "+sem},{scope:'[data-theme="dark"]',decls:dark}], css,
+   [L("colour","rgb(107, 114, 128)",7,["--gray-500"]), L("space","16px",9,["--space-4"]), L("space","10px",6), L("colour","#fafafa",4), L("radius","6px",5,["--radius-md"]), L("text","13px",8)].map((l:any)=>l.kind==="colour"?{...l,lch:undefined}:l))
+  
+  // N2 Carbon white theme only, then white + g100
+  const CW = `--cds-background: #ffffff; --cds-background-hover: rgba(141, 141, 141, 0.12); --cds-layer-01: #f4f4f4; --cds-layer-02: #ffffff; --cds-layer-03: #f4f4f4; --cds-layer-accent-01: #e0e0e0; --cds-layer-accent-02: #e0e0e0; --cds-layer-accent-03: #e0e0e0; --cds-field-01: #f4f4f4; --cds-field-02: #ffffff; --cds-field-03: #f4f4f4; --cds-border-subtle-00: #e0e0e0; --cds-border-subtle-01: #c6c6c6; --cds-border-subtle-02: #e0e0e0; --cds-border-subtle-03: #c6c6c6; --cds-border-strong-01: #8d8d8d; --cds-border-strong-02: #8d8d8d; --cds-border-strong-03: #8d8d8d; --cds-text-primary: #161616; --cds-text-secondary: #525252; --cds-text-placeholder: rgba(22, 22, 22, 0.4); --cds-text-helper: #6f6f6f; --cds-text-on-color: #ffffff; --cds-text-disabled: rgba(22, 22, 22, 0.25); --cds-link-primary: #0f62fe; --cds-link-primary-hover: #0043ce; --cds-icon-primary: #161616; --cds-icon-secondary: #525252; --cds-button-primary: #0f62fe; --cds-button-primary-hover: #0050e6; --cds-button-secondary: #393939; --cds-button-danger-primary: #da1e28; --cds-support-error: #da1e28; --cds-support-success: #24a148; --cds-support-warning: #f1c21b; --cds-focus: #0f62fe; --cds-interactive: #0f62fe; --cds-spacing-01: 0.125rem; --cds-spacing-02: 0.25rem; --cds-spacing-03: 0.5rem; --cds-spacing-04: 0.75rem; --cds-spacing-05: 1rem; --cds-spacing-06: 1.5rem; --cds-spacing-07: 2rem`
+  const CG = `--cds-background: #161616; --cds-layer-01: #262626; --cds-layer-02: #393939; --cds-layer-03: #525252; --cds-layer-accent-01: #393939; --cds-layer-accent-02: #525252; --cds-layer-accent-03: #6f6f6f; --cds-field-01: #262626; --cds-field-02: #393939; --cds-field-03: #525252; --cds-border-subtle-00: #393939; --cds-border-subtle-01: #525252; --cds-border-subtle-02: #6f6f6f; --cds-border-subtle-03: #6f6f6f; --cds-border-strong-01: #6f6f6f; --cds-border-strong-02: #8d8d8d; --cds-border-strong-03: #a8a8a8; --cds-text-primary: #f4f4f4; --cds-text-secondary: #c6c6c6; --cds-text-placeholder: rgba(244, 244, 244, 0.4); --cds-text-helper: #a8a8a8; --cds-text-on-color: #ffffff; --cds-text-disabled: rgba(244, 244, 244, 0.25); --cds-link-primary: #78a9ff; --cds-link-primary-hover: #a6c8ff; --cds-icon-primary: #f4f4f4; --cds-icon-secondary: #c6c6c6; --cds-button-primary: #0f62fe; --cds-button-primary-hover: #0050e6; --cds-button-secondary: #6f6f6f; --cds-button-danger-primary: #da1e28; --cds-support-error: #fa4d56; --cds-support-success: #42be65; --cds-support-warning: #f1c21b; --cds-focus: #ffffff; --cds-interactive: #4589ff`
+  const ccss = `body{background-color:var(--cds-background);color:var(--cds-text-primary)} .cds--tile{background-color:var(--cds-layer-01);color:var(--cds-text-secondary)} .cds--btn--primary{background-color:var(--cds-button-primary);color:var(--cds-text-on-color)} .cds--btn--secondary{background-color:var(--cds-button-secondary);color:var(--cds-text-on-color)} .cds--btn--danger{background-color:var(--cds-button-danger-primary);color:var(--cds-text-on-color)} .cds--text-input{background-color:var(--cds-field-01);color:var(--cds-text-primary);border-color:var(--cds-border-strong-01)} .cds--text-input::placeholder{color:var(--cds-text-placeholder)} .cds--form__helper-text{color:var(--cds-text-helper);background-color:var(--cds-layer-01)} a{color:var(--cds-link-primary)} a:hover{color:var(--cds-link-primary-hover)} .cds--tag{background-color:var(--cds-layer-accent-01)} .warn{color:var(--cds-support-warning);background-color:var(--cds-background)} .err{color:var(--cds-support-error);background-color:var(--cds-layer-01)} .ok{color:var(--cds-support-success)} :focus{outline-color:var(--cds-focus)} .i{fill:var(--cds-icon-primary)} .i2{fill:var(--cds-icon-secondary)} .p{padding:var(--cds-spacing-05) var(--cds-spacing-03)} hr{border-color:var(--cds-border-subtle-01)} .dis{color:var(--cds-text-disabled)} .l2{background-color:var(--cds-layer-02)} .h{background-color:var(--cds-background-hover)} .bh{background-color:var(--cds-button-primary-hover)}`
+  const stack_N2a = () => sys([{scope:":root",decls:CW}], ccss)
+  const stack_N2b = () => sys([{scope:":root",decls:CW},{scope:".cds--g100",decls:CG}], ccss)
+  
+  // N3 Primer-like: functional only, no plain root rule
+  const PL = `--fgColor-default: #1f2328; --fgColor-muted: #59636e; --fgColor-onEmphasis: #ffffff; --fgColor-accent: #0969da; --fgColor-danger: #d1242f; --fgColor-disabled: #818b98; --bgColor-default: #ffffff; --bgColor-muted: #f6f8fa; --bgColor-inset: #f6f8fa; --bgColor-emphasis: #25292e; --bgColor-accent-emphasis: #0969da; --bgColor-accent-muted: #ddf4ff; --bgColor-danger-emphasis: #cf222e; --bgColor-success-emphasis: #1f883d; --borderColor-default: #d1d9e0; --borderColor-muted: #d1d9e0b3; --button-primary-bgColor-rest: #1f883d; --button-primary-fgColor-rest: #ffffff; --button-default-bgColor-rest: #f6f8fa; --base-size-4: 0.25rem; --base-size-8: 0.5rem; --base-size-16: 1rem; --borderRadius-medium: 0.375rem`
+  const PD = `--fgColor-default: #f0f6fc; --fgColor-muted: #9198a1; --fgColor-onEmphasis: #ffffff; --fgColor-accent: #4493f8; --fgColor-danger: #f85149; --fgColor-disabled: #656c7699; --bgColor-default: #0d1117; --bgColor-muted: #151b23; --bgColor-inset: #010409; --bgColor-emphasis: #3d444d; --bgColor-accent-emphasis: #1f6feb; --bgColor-accent-muted: #388bfd1a; --bgColor-danger-emphasis: #da3633; --bgColor-success-emphasis: #238636; --borderColor-default: #3d444d; --borderColor-muted: #3d444db3; --button-primary-bgColor-rest: #238636; --button-primary-fgColor-rest: #ffffff; --button-default-bgColor-rest: #212830`
+  const pcss = `body{color:var(--fgColor-default);background-color:var(--bgColor-default)} .muted{color:var(--fgColor-muted);background-color:var(--bgColor-muted)} .Label--accent{color:var(--fgColor-accent);background-color:var(--bgColor-accent-muted)} .btn-primary{color:var(--button-primary-fgColor-rest);background-color:var(--button-primary-bgColor-rest)} .State--closed{color:var(--fgColor-onEmphasis);background-color:var(--bgColor-danger-emphasis)} .btn{background-color:var(--button-default-bgColor-rest);border-color:var(--borderColor-default);padding:var(--base-size-4) var(--base-size-16);border-radius:var(--borderRadius-medium)} .well{background-color:var(--bgColor-inset);border-color:var(--borderColor-muted)} .d{color:var(--fgColor-danger)} .dis{color:var(--fgColor-disabled);background-color:var(--bgColor-default)} .em{background-color:var(--bgColor-emphasis);color:var(--fgColor-onEmphasis)} .ae{background-color:var(--bgColor-accent-emphasis);color:var(--fgColor-onEmphasis)} .s{background-color:var(--bgColor-success-emphasis);color:var(--fgColor-onEmphasis);gap:var(--base-size-8)}`
+  const stack_N3 = () => sys([{scope:'[data-color-mode="light"][data-light-theme="light"], [data-color-mode="auto"][data-light-theme="light"]',live:true,decls:PL},{scope:'[data-color-mode="dark"][data-dark-theme="dark"], [data-color-mode="auto"][data-light-theme="dark"]',live:false,decls:PD},{scope:'@media (prefers-color-scheme: dark) [data-color-mode="auto"][data-dark-theme="dark"]',live:false,decls:PD}], pcss)
+  
+  // N4 messy legacy
+  const leg = `--main-color: #333; --text-color: #333333; --header-bg: #333; --dark-grey: #343434; --grey: #666; --grey2: #676767; --light-grey: #eee; --lightgray: #eeeeee; --border-color: #ddd; --link: #0066cc; --link-hover: #0066cb; --white: #fff; --bg: #ffffff; --accent: #e74c3c; --accent2: #e74c3c; --padding: 10px; --big-padding: 20px; --old-brand: #ff6600; --font: Arial, sans-serif`
+  const lcss = `body{color:var(--text-color);background:var(--bg);font-family:var(--font)} header{background:var(--header-bg);color:var(--white)} a{color:var(--link)} a:hover{color:var(--link-hover)} .box{border-color:var(--border-color);padding:var(--padding)} .note{color:var(--grey);background:var(--light-grey)} .btn{background:var(--accent);color:var(--white)} .foot{color:var(--grey2);background:var(--dark-grey)} .big{padding:var(--big-padding)} .h{color:var(--main-color)}`
+  const stack_N4 = () => sys([{scope:":root",decls:leg}], lcss, [
+   {kind:"colour",value:"#333",rules:23,where:[".nav a",".title"],tokens:["--main-color","--text-color","--header-bg"]} as any,
+   {kind:"colour",value:"#323232",rules:4,where:[".sidebar"],tokens:[]},{kind:"colour",value:"#343434",rules:3,where:[".x"],tokens:["--dark-grey"]},{kind:"colour",value:"#666",rules:14,where:[".meta"],tokens:["--grey"]},{kind:"colour",value:"#656565",rules:2,where:[".y"],tokens:[]},{kind:"colour",value:"#999",rules:9,where:[".z"],tokens:[]},{kind:"colour",value:"#f5f5f5",rules:8,where:[".row"],tokens:[]},{kind:"colour",value:"#f4f4f4",rules:5,where:[".alt"],tokens:[]},{kind:"colour",value:"#f6f6f6",rules:3,where:[".q"],tokens:[]},{kind:"colour",value:"#e74c3c",rules:6,where:[".err"],tokens:["--accent","--accent2"]},{kind:"colour",value:"#ddd",rules:11,where:["td"],tokens:["--border-color"]},{kind:"colour",value:"#ccc",rules:7,where:["th"],tokens:[]},{kind:"colour",value:"#0066cc",rules:5,where:[".more"],tokens:["--link"]},{kind:"colour",value:"#06c",rules:3,where:[".w"],tokens:[]},
+   {kind:"space",value:"10px",rules:31,where:[".a"],tokens:["--padding"]},{kind:"space",value:"15px",rules:12,where:[".b"],tokens:[]},{kind:"space",value:"12px",rules:6,where:[".c"],tokens:[]},{kind:"space",value:"20px",rules:9,where:[".d"],tokens:["--big-padding"]}])
+  return { N1: stack_N1, N2a: stack_N2a, N2b: stack_N2b, N3: stack_N3, N4: stack_N4 }
+})()
+
 test("1. numbers only and a whole colour do not stand in for each other", () => {
   const bs = stack_4()
   // `rgba(var(--bs-primary-rgb), …)` would break on `var(--bs-blue)`.
@@ -528,8 +572,11 @@ test("3. many lines of one kind are one line", () => {
   }
   const m3 = in_(stack_6a(), REFER)[0]!
   assert.equal(m3.title, "19 variables write out a colour the palette has")
-  assert.match(m3.say, /^19 variables write out a colour the palette has \(e\.g\. `--md-sys-color-inverse-surface` in `\.dark` is `--md-ref-palette-neutral90`, .*\): make them refer to the palette's variables, unless the build writes the values in on purpose\.$/)
+  assert.match(m3.say, /^19 variables write out a colour the palette has \(`--md-sys-color-inverse-surface`, `--md-sys-color-on-surface` in `\.dark` are `--md-ref-palette-neutral90`; .*; `--md-sys-color-primary` in `:root` is `--md-ref-palette-primary40`; .*; and 21 more of the same kind\): make them refer to the palette's variables, unless the build writes the values in on purpose\.$/)
   assert.equal(m3.names.length, 19)
+  // Twelve are said, each with its rule where the variable has more than one, as the other folds do.
+  assert.equal(m3.say.split("; ").length, 13)
+  assert.match(in_(stack_4(), REFER)[0]!.say, /`--bs-danger` is `--bs-red`; `--bs-dark` is `--bs-gray-900`; and 11 more of the same kind\)/)
   // Six or fewer stay as they are.
   assert.equal(in_(stack_3(), REFER).length, 3)
   // Literals too.
@@ -640,7 +687,8 @@ test("10. not used: many scales used for a step or two are one line, and eight l
     "--ease-*: none of its 5 steps is used",
     "--layer-*: none of its 5 steps is used",
     "--size-fluid-*: none of its 3 steps is used",
-    "No rule uses 7 variables",
+    "No rule uses 2 variables",
+    "5 steps of the palette's scales are not used yet",
   ])
   assert.match(op[0]!.say, /^No rule on the page uses most of the steps of 8 scales \(`--size-\*`: 14 of 17, `--red-\*`: 12 of 13, .*\): if the scales come with a library, they come whole and the steps may stay; otherwise remove those that nothing else \(a script, another page\) uses either\.$/)
   // Six whole, six in part and a name in none: seven lines, and the rest counted in the last.
@@ -660,10 +708,8 @@ test("whole page: Tailwind 4 + shadcn (oklch)", () => {
     "--muted-foreground on --muted: 4.3 to 1, by their names",
     "#ffffff is written out in 3 rules; --color-background says it",
     "20 variables write out a colour the palette has",
-    "10 variables are oklch(0.985 0 0), and the palette has no such colour",
-    "5 variables are oklch(0.145 0 0), and the palette has no such colour",
-    "4 variables are oklch(0.269 0 0) in .dark, and the palette has no such colour",
-    "3 variables are oklch(0.708 0 0), and the palette has no such colour",
+    // (Tailwind's neutral steps the build left out: one line for the four, not a line each.)
+    "4 colours are shared by three variables or more, and the palette has none of them",
   ])
 })
 test("whole page: shadcn, bare HSL in @layer base", () => {
@@ -686,8 +732,8 @@ test("whole page: Radix, light and dark", () => {
     "--tomato-*: none of its 12 steps is used",
     "--tomato-a*: none of its 12 steps is used",
     "--black-a*: 11 of 12 unused",
-    "--blue-*: 9 of 12 unused",
-    "No rule uses 5 variables",
+    // (--blue-* and --gray-* have steps the lines above point at: not said to be mostly unused.)
+    "13 steps of the palette's scales are not used yet",
   ])
 })
 test("whole page: Bootstrap 5.3", () => {
@@ -695,8 +741,9 @@ test("whole page: Bootstrap 5.3", () => {
     "19 variables write out a colour the palette has",
     "--bs-gray, --bs-gray-600 are the same colour",
     "--bs-gray-800, --bs-gray-dark are the same colour",
-    "--bs-gray-*: none of its 9 steps is used",
-    "No rule uses 27 variables",
+    // (Most of --bs-gray-* and the colours' names are what the first line says to refer to.)
+    "No rule uses 17 variables",
+    "2 steps of the palette's scales are not used yet",
   ])
 })
 test("whole page: Open Props", () => {
@@ -710,19 +757,17 @@ test("whole page: Open Props", () => {
     "--ease-*: none of its 5 steps is used",
     "--layer-*: none of its 5 steps is used",
     "--size-fluid-*: none of its 3 steps is used",
-    "No rule uses 7 variables",
+    "No rule uses 2 variables",
+    "5 steps of the palette's scales are not used yet",
   ])
 })
 test("whole page: Material 3, the system colours written out and referring", () => {
   assert.deepEqual(titles(stack_6a()), [
     "--md-sys-color-outline on --md-sys-color-surface: 4.3 to 1, in 1 rule (e.g. .hint)",
     "19 variables write out a colour the palette has",
-    ".dark declares 19 of the colours and not 2 others",
-    "--md-ref-palette-error*: none of its 13 steps is used",
-    "--md-ref-palette-neutral-variant*: none of its 13 steps is used",
-    "--md-ref-palette-neutral*: none of its 13 steps is used",
-    "--md-ref-palette-primary*: none of its 13 steps is used",
-    "--md-ref-palette-secondary*: none of its 13 steps is used",
+    // (The scrim and the shadow are black in both themes by design; and the palette the second
+    // line says to refer to is not said to be unused.)
+    "33 steps of the palette's scales are not used yet",
   ])
   assert.deepEqual(titles(stack_6b()), [
     "--md-sys-color-outline on --md-sys-color-surface: 4.3 to 1, in 1 rule (e.g. .hint)",
@@ -730,7 +775,7 @@ test("whole page: Material 3, the system colours written out and referring", () 
     "--md-ref-palette-neutral*: 9 of 13 unused",
     "--md-ref-palette-neutral-variant*: 8 of 13 unused",
     "--md-ref-palette-secondary*: 7 of 13 unused",
-    "No rule uses 5 variables",
+    "5 steps of the palette's scales are not used yet",
   ])
 })
 
@@ -757,6 +802,193 @@ test("the cost: two thousand variables in well under a frame or three", () => {
     return performance.now() - t0
   }).sort((a, b) => a - b)
   console.log(`suggest(), 2000 variables: ${times[3]!.toFixed(1)} ms (median of 7)`)
-  // (Measured 20 ms; the bound is loose for a machine that is busy with the other suites.)
+  // (Measured 30 ms; the bound is loose for a machine that is busy with the other suites.)
   assert.ok(times[0]! < 150, `${times[0]} ms`)
+})
+
+
+// ── a design-systems reviewer's round: systems the tests had not seen ───────────────────────────
+test("a. a numbered family of uses is not a palette: --surface-1 … -3, Carbon's -01 … -03", () => {
+  // Three surfaces and three texts written out, and uses that share their colours: only the pair hard to read.
+  const p1 = sys([{ scope: ":root", decls: `--text-1: #111111; --text-2: #555555; --text-3: #999999; --surface-1: #ffffff; --surface-2: #f5f5f5; --surface-3: #eeeeee; --border: #eeeeee; --card: #f5f5f5; --brand: #2563eb; --link: #2563eb; --focus: #2563eb` }, { scope: ".dark", decls: `--text-1: #eeeeee; --text-2: #aaaaaa; --text-3: #777777; --surface-1: #111111; --surface-2: #1a1a1a; --surface-3: #222222; --border: #222222; --card: #1a1a1a` }], `body{color:var(--text-1);background:var(--surface-1)} .c{color:var(--text-2);background:var(--card);border-color:var(--border)} .m{color:var(--text-3);background:var(--surface-2)} .w{background:var(--surface-3)} a{color:var(--link);outline-color:var(--focus);fill:var(--brand)}`)
+  assert.deepEqual(titles(p1), ["--text-3 on --surface-2: 2.6 to 1, in 1 rule (e.g. .m)"])
+  // Carbon: no "the same colour: keep one", no "make them refer".
+  for (const all of [NEW.N2a(), NEW.N2b()]) assert.deepEqual([...in_(all, SAME), ...in_(all, REFER), ...in_(all, NO_PALETTE)], [])
+  // By its colours alone a family is a palette only of five steps or more, each its own colour, lightness one way.
+  const greys = ["#f5f5f5", "#e0e0e0", "#bdbdbd", "#8a8a8a", "#555555", "#2b2b2b", "#111111"]
+  const fam = (base: string, n: number, pad = false, vals = greys) => vals.slice(0, n).map((v, i) => col(`${base}${pad ? "0" : ""}${i + 1}`, v))
+  const refers = (ts: Token[]) => in_(suggest([...ts, col("--line", ts[1]!.value)], [], []), REFER).length
+  assert.equal(refers(fam("--tone-", 5)), 1)
+  assert.equal(refers(fam("--tone-", 4)), 0)
+  assert.equal(refers(fam("--layer-", 5)), 0)
+  assert.equal(refers(fam("--tone-", 5, true)), 0)
+  assert.equal(refers(fam("--tone-", 5, false, ["#f5f5f5", "#e0e0e0", "#e0e0e0", "#8a8a8a", "#555555"])), 0)
+  // One step against the run only of seven or more.
+  const swap = (n: number) => { const v = greys.slice(0, n); [v[2], v[3]] = [v[3]!, v[2]!]; return v }
+  assert.equal(refers(fam("--tone-", 6, false, swap(6))), 0)
+  assert.equal(refers(fam("--tone-", 7, false, swap(7))), 1)
+  // A colour's name or a tier's is a palette as before, of three steps and level ones too.
+  assert.equal(refers(fam("--grey-", 3)), 1)
+  assert.equal(refers(fam("--core-tone-", 3)), 1)
+})
+
+test("b. a name a line says to refer to is not said to be unused; a ramp's spare steps are one quiet line", () => {
+  const all = sys([{ scope: ":root", decls: `--gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-300: #d1d5db; --gray-400: #9ca3af; --gray-500: #6b7280; --gray-600: #4b5563; --border: #e5e7eb` }], `.a{border-color:var(--border);color:var(--gray-600);background:var(--gray-100);fill:var(--gray-300);stroke:var(--gray-400)}`)
+  assert.deepEqual(titles(all), ["--border writes out #e5e7eb, which is --gray-200", "1 step of the palette's scales is not used yet"])
+  assert.equal(all[1]!.say, "1 step of the palette's scales is not used yet (e.g. `--gray-500`): it may stay.")
+  // On every stack: nothing a line points at is in a line under "Not used".
+  for (const f of [stack_1, stack_3, stack_4, stack_5, stack_6a, stack_6b, NEW.N1, NEW.N2b, NEW.N4]) {
+    const got = f(), idle = new Set(in_(got, UNUSED).flatMap((s) => s.detail.split(" · ")))
+    const told = [...in_(got, REFER), ...in_(got, NEAR)].flatMap((s) => [...s.say.matchAll(/(?:which is|is almost|are almost|\b(?:is|are)) `(--[\w-]+)`/g)].map((m) => m[1]!))
+    assert.ok(told.length > 0 || !in_(got, REFER).length)
+    assert.deepEqual(told.filter((n) => idle.has(n)), [])
+  }
+  // A literal's variable too, and a whole scale nothing uses is still said.
+  const lit = suggest([col("--ink", "#123456", undefined, { uses: 0 }), col("--old", "#654321", undefined, { uses: 0 })], [{ kind: "colour", value: "#123456", rules: 3, where: [".a"], tokens: ["--ink"] }], [])
+  assert.deepEqual(in_(lit, UNUSED).map((s) => s.title), ["No rule uses --old"])
+})
+
+test("d. two colours a hair apart, neither the palette's: variables, a state, literals", () => {
+  const all = sys([{ scope: ":root", decls: `--link: #0066cc; --link-hover: #0066cb; --grey: #666666; --grey2: #676767; --gray-dark: #333; --charcoal: #343434` }], `a{color:var(--link)} a:hover{color:var(--link-hover)} .x{color:var(--grey);fill:var(--grey2);stroke:var(--gray-dark);background:var(--charcoal)}`)
+  const alike = in_(all, "Nearly the same colour")
+  assert.deepEqual(alike.map((s) => s.say), [
+    "`--gray-dark` (`#333`) and `--charcoal` (`#343434`) are almost the same colour: make them one colour, if the difference is not meant.",
+    "`--grey` (`#666666`) and `--grey2` (`#676767`) are almost the same colour: make them one colour, if the difference is not meant.",
+    "`--link-hover` (`#0066cb`) is a hair off `--link` (`#0066cc`): if a hover colour is meant, it does not show; if not, make them one colour.",
+  ])
+  // A state two digits off is a state; two colours that far apart, or the same, are not said.
+  const two = (a: string, b: string, x = "--link", y = "--link-hover") => in_(suggest([col(x, a), col(y, b)], [], []), "Nearly the same colour").length
+  assert.equal(two("#0066cc", "#0066ca"), 0)
+  assert.equal(two("#0066cc", "#0066ca", "--link", "--anchor"), 1)
+  assert.equal(two("#666666", "#6a6a6a", "--a", "--b"), 0)
+  assert.equal(two("#666666", "#666666", "--a", "--b"), 0)
+  // Where the palette has a step as near, that is the line (a hair off a palette colour), not this.
+  const withStep = suggest([...["#eff6ff", "#bfdbfe", "#3b82f6", "#1d4ed8", "#1e3a8a"].map((v, i) => col(`--blue-${i + 1}`, v)), col("--a", "#3b82f7"), col("--b", "#3b83f6")], [], [])
+  assert.equal(in_(withStep, "Nearly the same colour").length, 0)
+  assert.equal(in_(withStep, NEAR).length, 2)
+  // Literals, each in two rules or more: one line, the most written first; a variable one of them has is the one to use.
+  const L = (value: string, rules: number, tokens: string[] = []): LooseValue => ({ kind: "colour", value, rules, where: [".a"], tokens })
+  const lits = in_(suggest([col("--ink", "#333333")], [L("#f4f4f4", 6), L("#f5f5f5", 4), L("#f6f6f6", 2), L("#333333", 9, ["--ink"]), L("#343434", 2), L("#ff0000", 5), L("#0000ff", 5)], []), "Nearly the same colour")
+  assert.deepEqual(lits.map((s) => s.say), [
+    "Three near-greys are written out: `#f4f4f4` (6 rules), `#f5f5f5` (4), `#f6f6f6` (2): one variable for the three, if the difference is not meant.",
+    "Two near-greys are written out: `#333333` (9 rules), `#343434` (2): use `var(--ink)` (`#333333`) for the two, if the difference is not meant.",
+  ])
+  // Six of a kind at most: more are one line.
+  const many = Array.from({ length: 8 }, (_, i) => [col(`--a${"abcdefgh"[i]}`, `#${i}${i}66cc`), col(`--b${"abcdefgh"[i]}`, `#${i}${i}66cd`)]).flat()
+  const folded = in_(suggest(many, [], []), "Nearly the same colour")
+  assert.deepEqual(folded.map((s) => s.title), ["8 pairs of variables are almost the same colour"])
+})
+
+test("e. stepFor: the palette's variable a colour is exactly, in a rule", () => {
+  const grey = ["#fcfcfc", "#f9f9f9", "#f0f0f0", "#e8e8e8", "#e0e0e0"], dark = ["#111111", "#191919", "#222222", "#2a2a2a", "#313131"]
+  const themed = grey.map((v, i) => col(`--gray-${i + 1}`, v, [at(":root, .light", v), at(".dark, .dark-theme", dark[i]!)], { uses: 2 }))
+  const tokens = [...themed, col("--white", "#ffffff"), col("--surface-1", "#f0f0f0"), col("--panel", "#e8e8e8"), col("--blue-500", "#3b82f6", [at(":root", "#3b82f6")], { bare: { fn: "rgb" } })]
+  const name = (hex: string, scope?: string, bare?: Token["bare"], forName?: string) => stepFor(tokens, lch(hex), scope, bare, forName)?.name
+  assert.equal(name("#f0f0f0", undefined, undefined), "--gray-3")
+  assert.equal(name("#f0f0f0", ":root", undefined), "--gray-3")
+  // A themed step is each colour under its own rule (an app's `.dark` is Radix's `.dark, .dark-theme`).
+  assert.equal(name("#222222", ".dark", undefined), "--gray-3")
+  assert.equal(name("#222222", ":root", undefined), undefined)
+  assert.equal(name("#222222", undefined, undefined), undefined)
+  // A step that is one colour everywhere is that in any rule; a use that has the colour is never named.
+  assert.equal(name("#ffffff", ".dark", undefined), "--white")
+  assert.equal(name("#e8e8e8", undefined, undefined), "--gray-4")
+  assert.equal(stepFor([col("--surface-1", "#f0f0f0"), col("--panel", "#f0f0f0")], lch("#f0f0f0"), undefined, undefined), undefined)
+  // The same shape only: a whole colour is not a variable of numbers, nor the other way.
+  assert.equal(name("#3b82f6", undefined, undefined), undefined)
+  assert.equal(name("#3b82f6", undefined, { fn: "rgb" }), "--blue-500")
+  assert.equal(name("#3b82f6", undefined, { fn: "rgb", commas: true }), undefined)
+  // Exactly: a digit off is not it.
+  assert.equal(name("#f0f0f1", undefined, undefined), undefined)
+  // Of several, the one that shares most words with the name, then the most used; nothing to choose by: none.
+  const twice = [col("--blue-100", "#ffffff"), col("--neutral-100", "#ffffff"), col("--blue-50", "#3b82f6"), col("--blue-0", "#000000"), col("--neutral-50", "#777777"), col("--neutral-0", "#000001")]
+  assert.equal(stepFor(twice, lch("#ffffff"), undefined, undefined), undefined)
+  assert.equal(stepFor(twice, lch("#ffffff"), undefined, undefined, "--on-blue")?.name, "--blue-100")
+  assert.equal(stepFor(twice.map((t) => (t.name === "--neutral-100" ? { ...t, uses: 5 } : t)), lch("#ffffff"), undefined, undefined)?.name, "--neutral-100")
+  // One being edited is not what to point at.
+  assert.equal(stepFor(tokens.map((t) => (t.name === "--white" ? { ...t, set: "#fffffe" } : t)), lch("#ffffff"), undefined, undefined), undefined)
+})
+
+test("f. contrast is not asked of a disabled pair: by a name, or by every rule that uses it", () => {
+  const sheet = [{ scope: ":root", decls: `--bg: #fff; --text-disabled: #b0b0b0; --btn-disabled-bg: #eee; --btn-disabled-fg: #aaa` }]
+  assert.deepEqual(titles(sys(sheet, `.d{color:var(--text-disabled);background:var(--bg)} button:disabled{color:var(--btn-disabled-fg);background:var(--btn-disabled-bg)}`)), [])
+  const low = (where: string[]) => in_(suggest([col("--bg", "#ffffff"), col("--hint", "#b0b0b0")], [], [{ fg: "--hint", bg: "--bg", rules: where.length, where }]), LOW).length
+  assert.equal(low(["button:disabled", ".btn[disabled]"]), 0)
+  assert.equal(low(['.x[aria-disabled="true"]', ".tab.is-inactive"]), 0)
+  assert.equal(low(["button:disabled", ".hint"]), 1)
+  assert.equal(low([]), 1)
+  assert.deepEqual(titles(NEW.N3()), [])
+})
+
+test("g. a theme is not told it leaves out what is one colour in every theme: black, white, nothing, a scrim", () => {
+  const root = `--bg: #ffffff; --fg: #111111; --muted: #666666; --line: #dddddd; --card: #fafafa; --accent: #0a58ca`
+  const dark = `--bg: #111111; --fg: #eeeeee; --muted: #999999; --line: #333333; --card: #1a1a1a; --accent: #6ea8fe`
+  const theme = (more: string) => in_(sys([{ scope: ":root", decls: `${root}; ${more}` }, { scope: ".dark", decls: dark }]), THEME).map((s) => s.title)
+  assert.deepEqual(theme("--ring: #0a58ca"), [".dark declares 6 of the colours and not --ring"])
+  assert.deepEqual(theme("--scrim: #000000; --on-accent: #ffffff; --none: rgba(10, 20, 30, 0)"), [])
+  assert.deepEqual(theme("--modal-backdrop: #1f2937; --card-shadow: #0f172a; --overlay: #334155"), [])
+  assert.deepEqual(in_(stack_6a(), THEME), [])
+})
+
+test("h. colours the palette lacks: more than three are one line", () => {
+  const lack = in_(stack_1(), NO_PALETTE)
+  assert.equal(lack.length, 1)
+  assert.match(lack[0]!.say, /^4 colours are each shared by three variables or more and no palette variable has them \(`oklch\(0\.985 0 0\)`: .*\): add to the palette those that are colours of the design, and make the variables refer to them\.$/)
+  // Three or fewer stay a line each.
+  const pal = ["#eff6ff", "#bfdbfe", "#3b82f6", "#1d4ed8", "#1e3a8a"].map((v, i) => col(`--blue-${i + 1}`, v))
+  const shared = (n: number) => Array.from({ length: n }, (_, i) => ["a", "b", "c"].map((x) => col(`--${x}${i}`, `#${i + 2}0${i + 2}000`))).flat()
+  assert.equal(in_(suggest([...pal, ...shared(3)], [], []), NO_PALETTE).length, 3)
+  assert.equal(in_(suggest([...pal, ...shared(4)], [], []), NO_PALETTE).length, 1)
+})
+
+test("whole page: a hand-rolled product system (uses over a small palette, a dark theme)", () => {
+  assert.deepEqual(titles(NEW.N1()), [
+    '--color-success on --color-success-bg: 1.5 to 1 in [data-theme="dark"], in 1 rule (e.g. .ok)',
+    '--input-placeholder on --surface-default: 2.3 to 1 in [data-theme="dark"], in 1 rule (e.g. input::placeholder)',
+    "--color-warning on --surface-default: 3.1 to 1, in 1 rule (e.g. .warn)",
+    '--button-text on --button-bg: 3.6 to 1 in [data-theme="dark"], in 1 rule (e.g. .btn)',
+    "--white on --red-500: 3.7 to 1, in 1 rule (e.g. .badge)",
+    "--surface-brand-hover (#1d4fd8) is almost --blue-700 (#1d4ed8)",
+    "16px is written out in 9 rules; --space-4 says it",
+    "rgb(107, 114, 128) is written out in 7 rules; --gray-500 says it",
+    "6px is written out in 5 rules; --radius-md says it",
+    "5 variables write out a colour the palette has",
+    '[data-theme="dark"] declares 13 of the colours and not 3 others',
+    "13px is written out in 8 rules, and no variable says it",
+    "10px is written out in 6 rules, and no variable says it",
+    "#fafafa is written out in 4 rules, and no variable says it",
+    "8 steps of the palette's scales are not used yet",
+  ])
+})
+test("whole page: IBM Carbon, white; white and g100", () => {
+  // (The page uses a few of Carbon's variables: "not used" is of that page, and hedged.)
+  const unused = ["--cds-spacing-*: 5 of 7 unused", "--cds-border-subtle-*: 3 of 4 unused", "No rule uses 8 variables"]
+  assert.deepEqual(titles(NEW.N2a()), ["--cds-support-warning on --cds-background: 1.6 to 1, in 1 rule (e.g. .warn)", ...unused])
+  assert.deepEqual(titles(NEW.N2b()), [
+    "--cds-support-warning on --cds-background: 1.6 to 1, in 1 rule (e.g. .warn)",
+    ".cds--g100 declares 36 of the colours and not --cds-background-hover",
+    ...unused,
+  ])
+})
+test("whole page: a Primer-like set (uses only, themes by attribute, no root rule)", () => {
+  // (Its one pair under 4.5 is --fgColor-disabled's: nothing to say.)
+  assert.deepEqual(titles(NEW.N3()), [])
+})
+test("whole page: a legacy page with no palette", () => {
+  assert.deepEqual(titles(NEW.N4()), [
+    "--grey2 on --dark-grey: 2.2 to 1, in 1 rule (e.g. .foot)",
+    "--white on --accent: 3.8 to 1, in 1 rule (e.g. .btn)",
+    "#333, #323232, #343434 are written out, and are almost the same colour",
+    "#666, #656565 are written out, and are almost the same colour",
+    "#f5f5f5, #f4f4f4, #f6f6f6 are written out, and are almost the same colour",
+    // (With no ramp on the page, --dark-grey is one more name, not the palette's colour the three are a slip of.)
+    "--header-bg, --main-color, --text-color (#333) and --dark-grey (#343434) are almost the same colour",
+    "--grey (#666) and --grey2 (#676767) are almost the same colour",
+    "--link-hover (#0066cb) is a hair off --link (#0066cc)",
+    "8 values are written out where a variable says them",
+    "--bg writes out #ffffff, which is --white",
+    "--lightgray writes out #eeeeee, which is --light-grey",
+    "10 values are written out in several rules, and no variable says them",
+    "No rule uses 3 variables",
+  ])
 })

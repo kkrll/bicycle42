@@ -14,11 +14,11 @@ import { For, Index, Show, createEffect, createMemo, createSelector, createSigna
 import { unwrap } from "solid-js/store"
 import type { Lch, Token, TokenKind, TokensAct } from "../../../overlay/protocol-tokens"
 import type { PromptFile } from "../shared/types"
-import { GROUPS, aliasName, contrastOf, cssOf, families, stepOf, suggest, type Family, type Suggestion } from "./ds-suggest"
+import { GROUPS, aliasName, contrastOf, cssOf, families, stepFor, stepOf, suggest, type Family, type Suggestion } from "./ds-suggest"
 import { NOTATIONS, contrast, fromOklch, inSrgb, maxChroma, notationOf, rgbOfLch, write, writeBare, type Notation, type Oklch } from "./colour"
 import { lchOfCss } from "./colour-dom"
 import { Icon } from "./icons"
-import { b42, composerUp, dockAct, dockViews, message, offerPending, state, type PendingItem } from "./store"
+import { b42, composerUp, dockAct, dockPing, dockViews, message, offerPending, state, type PendingItem } from "./store"
 import "./ds-space.css"
 
 const send = (act: TokensAct) => dockAct({ panel: "tokens", act })
@@ -375,12 +375,39 @@ function Slider(props: {
     const typed = field && e.currentTarget.value.trim() !== said() ? typedOf(e.currentTarget.value) : NaN
     const from = Number.isFinite(typed) ? typed : props.value * scale()
     put(from + dir * props.by * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1))
-    if (field) e.currentTarget.value = said()
+    if (!field) return
+    // (Chosen again: what is typed next is the next number, not figures after this one.)
+    show()
+    e.currentTarget.select()
   }
+  // The field says the number, but not over what is being typed into it: a colour that changes
+  // meanwhile (another view's, the page's own) is shown once the typing is given up or the field
+  // left. `shown`: what the field last said itself.
+  let field!: HTMLInputElement
+  let shown = ""
+  const show = () => {
+    const whole = document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length
+    shown = said()
+    if (field.value === shown) return
+    field.value = shown
+    if (whole) field.select()
+  }
+  createEffect(() => {
+    said()
+    if (document.activeElement === field && field.value !== shown) return
+    show()
+  })
   const commit = (el: HTMLInputElement) => {
     const typed = typedOf(el.value)
     if (Number.isFinite(typed) && el.value.trim() !== said()) put(typed)
-    el.value = said()
+    show()
+  }
+  /** A figure typed on the slider is typed into its number: the field takes the keys (and the
+   *  figure, which is put in where the keys are when the key has been heard). */
+  const typeOn = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !/^[\d.,]$/.test(e.key)) return
+    field.focus()
+    field.select()
   }
   return (
     <div class="ds-slider">
@@ -388,7 +415,7 @@ function Slider(props: {
         {props.short}
       </span>
       <span class="ds-slider-track" classList={{ chequer: props.chequer }} style={{ "--track": props.track }}>
-        <input type="range" aria-label={props.label} min="0" max={props.max} step={props.step} value={props.value} onInput={(e) => props.onInput(Number(e.currentTarget.value))} onKeyDown={(e) => nudge(e, false)} />
+        <input type="range" aria-label={props.label} min="0" max={props.max} step={props.step} value={props.value} onInput={(e) => props.onInput(Number(e.currentTarget.value))} onKeyDown={(e) => (nudge(e, false), typeOn(e))} />
         <Show when={props.mark !== undefined && props.mark < 0.995}>
           <i class="ds-slider-mark" style={{ left: `${props.mark! * 100}%` }} title="sRGB ends here" />
         </Show>
@@ -399,16 +426,19 @@ function Slider(props: {
         spellcheck={false}
         autocomplete="off"
         aria-label={`${props.label}, as a number`}
-        value={said()}
+        // (Not a stop of Tab: the slider before it is, and takes the arrows and the figures.)
+        tabindex="-1"
+        ref={field}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => commit(e.currentTarget)}
+        onBlur={show}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             // What is being typed is given up, and nothing else: the next Escape leaves the column.
             if (e.currentTarget.value === said()) return
             e.preventDefault()
             e.stopPropagation()
-            e.currentTarget.value = said()
+            show()
             return e.currentTarget.select()
           }
           if (e.key !== "Enter") return nudge(e, true)
@@ -483,6 +513,26 @@ export function DsSpace() {
       }
     }),
   }))
+  // "Read the page again": it says it is reading until the page has (the list stays as it is
+  // meanwhile), as the top bar's Reload does. A page that reads the same again says nothing, so
+  // it is asked a second thing, which it answers after the first; and the turn is seen for a
+  // moment even when the answer is there at once (a press with nothing to show for it otherwise).
+  const [reading, setReading] = createSignal(false)
+  let readingNo = 0, readingFor = 0
+  const readAgain = () => {
+    const no = ++readingNo, from = performance.now()
+    setReading(true)
+    send({ type: "refresh" })
+    const done = () => {
+      if (no !== readingNo) return
+      clearTimeout(readingFor)
+      readingFor = window.setTimeout(() => no === readingNo && setReading(false), Math.max(0, 400 - (performance.now() - from)))
+    }
+    // (No answer in a second: a long reading, asked after again; given up at eight, as Reload's is.)
+    const ask = (): unknown => dockPing("tokens").then((ms) => (ms !== undefined || performance.now() - from > 8000 || no !== readingNo ? done() : ask()))
+    ask()
+  }
+  onCleanup(() => (readingNo++, clearTimeout(readingFor)))
   /** Variables | Suggestions: what the list shows. */
   const [tab, setTab] = createSignal<"variables" | "suggestions">("variables")
   // What was read, as one text: a line a variable, each kept by a computation of its own, so
@@ -663,23 +713,6 @@ export function DsSpace() {
   })
   const unsent = createMemo(() => changes().filter((c) => told().get(c.key) !== c.to))
 
-  /** The palette's variable (one that writes a colour out, not a reference) whose colour a value
-   *  is exactly: the same numbers, or the same hex where the value is written as one. */
-  const sameColour = (t: Token, value: string): Token | undefined => {
-    const lch = lchOfText(t, value)
-    if (!lch) return undefined
-    const o = (x: Lch): Oklch => ({ l: x[0], c: x[1], h: x[2] })
-    const hex = /^(hex|rgb)$/.test(notationOf(value)) ? write("hex", o(lch), lch[3]) : undefined
-    for (const other of all()) {
-      if (other === t || other.kind !== "colour" || other.name === t.name || aliasName(written(other)) || edited(other)) continue
-      const theirs = lchOf(other)
-      if (!theirs) continue
-      const turn = Math.abs(((theirs[2] - lch[2] + 540) % 360) - 180)
-      if (Math.abs(theirs[0] - lch[0]) < 5e-4 && Math.abs(theirs[1] - lch[1]) < 5e-4 && (lch[1] < 1e-3 || turn < 0.05) && Math.abs(theirs[3] - lch[3]) < 1e-3) return other
-      if (hex && inSrgb(fromOklch(o(theirs))) && write("hex", o(theirs), theirs[3]) === hex) return other
-    }
-    return undefined
-  }
   /** One change, as the agent is told it: the rule it is for, and the others to leave alone. */
   const lineOf = (c: Change) => {
     const code = (s: string) => `\`${s}\``
@@ -691,7 +724,9 @@ export function DsSpace() {
     const ref = aliasName(c.from)
     let own = ""
     if (ref && !aliasName(c.to)) {
-      const step = c.t.kind === "colour" ? sameColour(c.t, c.to) : undefined
+      // (The palette's variable that is exactly that colour in that rule: ds-suggest.ts.)
+      const lch = c.t.kind === "colour" ? lchOfText(c.t, c.to) : null
+      const step = lch ? stepFor(unwrap(view())?.tokens ?? [], lch, c.scope, c.t.bare, c.t.name) : undefined
       own = step ? ` (that is ${code(step.name)}: write ${code(`var(${step.name})`)})` : ` (a value of its own now, no longer a reference: leave ${code(ref)} as it is)`
     }
     return `- ${code(c.t.name)}${where}: ${code(c.from)} → ${code(c.to)}${own}${leave}`
@@ -724,25 +759,41 @@ export function DsSpace() {
   }
   /** What waits to go: each changed value, then each suggestion added. It goes from the panel's
    *  message box (store.ts, offerPending), with what is typed there. */
-  const items = createMemo((): PendingItem[] => [
-    ...unsent().map((c) => ({
-      id: c.key,
-      // (A colour's chip draws the colour: its name is enough beside it, and several fit a row.)
-      label: `${c.t.name}${c.t.kind === "colour" ? "" : `: ${c.to}`}${c.scope !== undefined && c.t.where.length > 1 ? ` · ${c.scope}` : ""}`,
-      title: `${c.t.name}${c.scope !== undefined ? ` in ${c.scope}` : ""}: ${c.from} → ${c.to}`,
-      ...(c.t.kind === "colour" ? { swatch: paintOf(c.t, c.to) } : {}),
-      remove: () => set(c.t.name, "", c.at),
-      removeLabel: `Put back ${c.t.name}`,
-      open: () => choose(c.t.name, c.at),
-    })),
-    ...toSay().map((x) => ({ id: x.id, label: x.short, title: x.title, ...(x.swatches[0] ? { swatch: x.swatches[0] } : {}), remove: () => pick(x.id) })),
-  ])
+  // (A chip that says the same is the same one: the list is made again when anything read has
+  // changed, or the suggestions are worked out again, and a chip made again would drop the keys
+  // that are on it.)
+  let chips = new Map<string, PendingItem>()
+  const items = createMemo((): PendingItem[] => {
+    const now: PendingItem[] = [
+      ...unsent().map((c) => ({
+        id: c.key,
+        // (A colour's chip draws the colour: its name is enough beside it, and several fit a row.)
+        label: `${c.t.name}${c.t.kind === "colour" ? "" : `: ${c.to}`}${c.scope !== undefined && c.t.where.length > 1 ? ` · ${c.scope}` : ""}`,
+        title: `${c.t.name}${c.scope !== undefined ? ` in ${c.scope}` : ""}: ${c.from} → ${c.to}`,
+        ...(c.t.kind === "colour" ? { swatch: paintOf(c.t, c.to) } : {}),
+        remove: () => set(c.t.name, "", c.at),
+        removeLabel: `Put back ${c.t.name}`,
+        open: () => choose(c.t.name, c.at),
+      })),
+      ...toSay().map((x) => ({ id: x.id, label: x.short, title: x.title, ...(x.swatches[0] ? { swatch: x.swatches[0] } : {}), remove: () => pick(x.id) })),
+    ]
+    const next = new Map<string, PendingItem>()
+    const out = now.map((item) => {
+      const says = `${item.id}\n${item.label}\n${item.title}\n${item.swatch}`
+      const one = chips.get(says) ?? item
+      next.set(says, one)
+      return one
+    })
+    chips = next
+    return out
+  })
   offerPending({ items, send: (words, _background, pictures) => tell(words, pictures) })
   const canTell = () => state.connection.status === "online" && !!state.session
 
   // ── the keys: the list is one stop of Tab, the arrows move in it ───────────────────────────────
   let list!: HTMLDivElement
   let detail!: HTMLElement
+  let head!: HTMLElement
   /** The variable the arrows are on: the list's one tab stop. Moving it chooses nothing. */
   const [cursor, setCursor] = createSignal<string>()
   const stop = createMemo(() => {
@@ -779,7 +830,30 @@ export function DsSpace() {
       to?.focus()
       if (to?.type !== "range") to?.select()
     })
-  const backToList = () => (inList(chosen()) ?? inList(stop()) ?? list.querySelector<HTMLElement>("button"))?.focus()
+  /** (A list with nothing in it to take the keys: Find, over it.) */
+  const backToList = () => (inList(chosen()) ?? inList(stop()) ?? list.querySelector<HTMLElement>("button") ?? head.querySelector<HTMLElement>(".ds-find input"))?.focus()
+  /** Another variable, chosen from the column (the one this refers to, one it is used with): the
+   *  keys go where Enter on a swatch puts them. What was pressed is gone with the one it was in. */
+  const go = (name: string) => {
+    choose(name)
+    intoDetail()
+  }
+  // A control that goes with what it did (a Put back whose row goes too, anything the page's
+  // answer takes away) would leave the keys on nothing: they are put on the column's first
+  // control, or back in the list when the column has emptied.
+  let keysOn: HTMLElement | undefined
+  createEffect(() => {
+    read()
+    chosen()
+    at()
+    queueMicrotask(() => {
+      const was = keysOn
+      if (!was || was.isConnected || (document.activeElement && document.activeElement !== document.body)) return
+      keysOn = undefined
+      if (token()) (detail.querySelector<HTMLElement>('.ds-slider input[type="range"]') ?? detail.querySelector<HTMLElement>(".ds-value"))?.focus()
+      else backToList()
+    })
+  })
   const listKey = (e: KeyboardEvent) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-token]")
     if (!el || e.altKey || e.ctrlKey || e.metaKey) return
@@ -850,11 +924,55 @@ export function DsSpace() {
    *  cannot read would only take the colour away. */
   /** The text last refused, and whether the refusal was on leaving the field (not seen yet). */
   let refusedText = "", unseen = false
+  // The field says the value, but not over what is being typed into it: a value that comes
+  // meanwhile (a slider's own of a moment ago, another view's, the page's) would take the typing
+  // away, or be typed onto. It is shown when the typing is given up (Escape) or the field left.
+  // `valueShown`: what the field last said itself, or this view last wrote from it; `valueSent`:
+  // a value written from it and not yet come back (older ones on their way are not shown over it).
+  let valueEl: HTMLInputElement | undefined
+  let valueShown = "", valueFor = "", valueSent: string | undefined, valueWait = 0
+  const showValue = () => {
+    const el = valueEl
+    clearTimeout(valueWait)
+    valueSent = undefined
+    if (!el) return
+    const whole = document.activeElement === el && el.selectionStart === 0 && el.selectionEnd === el.value.length
+    valueShown = slot().value
+    if (el.value === valueShown) return
+    el.value = valueShown
+    if (whole) el.select()
+  }
+  const valueField = (el: HTMLInputElement) => {
+    valueEl = el
+    valueFor = ""
+    createEffect(() => {
+      const id = `${chosen()}\n${at()}`, value = slot().value
+      if (id === valueFor) {
+        if (valueSent !== undefined && value !== valueSent) return
+        if (valueSent === undefined && document.activeElement === el && el.value !== valueShown) return
+      }
+      valueFor = id
+      showValue()
+    })
+    onCleanup(() => {
+      clearTimeout(valueWait)
+      if (valueEl === el) valueEl = undefined
+    })
+  }
+  /** A value written from the field: the field keeps saying it until the page does. */
+  const sendValue = (el: HTMLInputElement, name: string, v: string, where: At) => {
+    valueShown = el.value
+    valueSent = v
+    clearTimeout(valueWait)
+    // (Not for good: a page that makes something else of it is believed.)
+    valueWait = window.setTimeout(showValue, 1500)
+    set(name, v, where)
+  }
   const typeValue = (el: HTMLInputElement, leaving = false) => {
     const t = token()
     if (!t) return
     const s = slot(), v = el.value.trim()
-    if (v === s.value) return setRefused("")
+    if (v === s.value) return showValue(), setRefused("")
     if (v && t.kind === "colour" && !CSS.supports("color", wrap(t, v))) {
       // (The text stays, to be put right; said again on leaving, it is no news.)
       unseen = leaving && !(refused() && v === refusedText)
@@ -862,14 +980,31 @@ export function DsSpace() {
       return setRefused(t.bare ? `Not a colour's numbers, as ${t.bare.fn}() takes them. Nothing is set.` : "Not a colour CSS can read. Nothing is set.")
     }
     setRefused("")
-    if (v || s.was !== undefined) set(t.name, v, s.at)
+    // (Emptied: what was is put back, and said when it comes.)
+    if (v) sendValue(el, t.name, v, s.at)
+    else if (s.was !== undefined) (valueShown = el.value), set(t.name, v, s.at)
     // (Emptied where nothing was set: there is nothing to put back, and the value is said again.)
-    else el.value = s.value
+    else showValue()
   }
   /** What is typed and not taken is given up: the field says the value again. */
-  const untype = (el: HTMLInputElement) => {
-    el.value = slot().value
+  const untype = (_el: HTMLInputElement) => {
+    showValue()
     setRefused("")
+  }
+  /** A size, a number or a time that is one number (and a unit): up and down step it by one, ten
+   *  with Shift, a tenth with Alt, the unit kept, and the page has it at its next frame. */
+  const stepValue = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+    const t = token(), el = e.currentTarget
+    if (!t || e.ctrlKey || e.metaKey || !["size", "number", "time"].includes(t.kind)) return false
+    const m = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i.exec(el.value.trim())
+    if (!m) return false
+    e.preventDefault()
+    const by = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1)
+    el.value = `${Number((Number(m[1]) + by).toFixed(4))}${m[2]}`
+    setRefused("")
+    if (el.value !== slot().value) sendValue(el, t.name, el.value, slot().at)
+    el.select()
+    return true
   }
 
   const Swatch = (p: { t: Token; label: string; class?: string }) => (
@@ -890,9 +1025,13 @@ export function DsSpace() {
   )
   const Row = (p: { t: Token; children?: any }) => (
     <button type="button" class="ds-row" classList={{ on: isChosen(p.t.name), set: edited(p.t) }} data-token={p.t.name} tabindex={isStop(p.t.name) ? 0 : -1} aria-pressed={isChosen(p.t.name)} onClick={() => choose(p.t.name)}>
-      <span class="ds-row-name">{p.t.name}</span>
+      <span class="ds-row-name" title={p.t.name}>
+        {p.t.name}
+      </span>
       {p.children}
-      <span class="ds-row-value">{written(p.t)}</span>
+      <span class="ds-row-value" title={written(p.t)}>
+        {written(p.t)}
+      </span>
     </button>
   )
   /** What a suggestion is about, drawn: one colour; two side by side and touching, so that a hair
@@ -917,7 +1056,7 @@ export function DsSpace() {
   return (
     <div class="ds-view">
     <section class="ds" aria-label="Design system">
-      <header class="ds-head">
+      <header class="ds-head" ref={head}>
         <h2 class="ds-title">
           Design system
           <Show when={view()}>
@@ -948,8 +1087,8 @@ export function DsSpace() {
             onInput={(e) => find(e.currentTarget.value)}
           />
         </label>
-        <button type="button" class="icon-btn" aria-label="Read the page again" title="Read the page again" onClick={() => send({ type: "refresh" })}>
-          <Icon name="reload" />
+        <button type="button" class="icon-btn" aria-label="Read the page again" title={reading() ? "Reading the page…" : "Read the page again"} aria-busy={reading()} onClick={readAgain}>
+          <Icon name={reading() ? "spinner" : "reload"} />
         </button>
         {/* With the panel shut there is no message box to send from: sent from here, without words. */}
         <Show when={!composerUp() && items().length}>
@@ -963,7 +1102,7 @@ export function DsSpace() {
         <p class="form-error ds-error">{error()}</p>
       </Show>
       <div class="ds-body">
-        <div class="ds-list" ref={list} onKeyDown={listKey}>
+        <div class="ds-list" ref={list} aria-busy={reading()} onKeyDown={listKey}>
           <Show when={tab() === "suggestions" && view()}>
             <Show when={suggestions().length} fallback={<p class="ds-empty">Nothing to suggest: no value is written out where a variable would say it.</p>}>
               <Show when={!sugGroups().length}>
@@ -1035,7 +1174,7 @@ export function DsSpace() {
               <p class="chat-empty-lead">This page declares no variables.</p>
               <p>
                 Its stylesheets set no custom properties (<code>--name</code>).
-                {view()!.unread ? ` ${view()!.unread} of them are from another address and can't be read.` : ""}
+                {view()!.unread ? ` ${view()!.unread} of them ${view()!.unread === 1 ? "is" : "are"} from another address and can't be read.` : ""}
               </p>
             </div>
           </Show>
@@ -1091,10 +1230,23 @@ export function DsSpace() {
                   <div class="ds-cards">
                     <For each={s.data().rest}>
                       {(t) => (
-                        <div class="ds-card">
+                        // The whole card chooses, its name and value as its swatch does; the
+                        // swatch is the one control (and takes the keys, as it does when pressed).
+                        <div
+                          class="ds-card"
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest(".ds-swatch")) return
+                            choose(t.name)
+                            e.currentTarget.querySelector<HTMLElement>(".ds-swatch")?.focus({ preventScroll: true })
+                          }}
+                        >
                           <Swatch t={t} label="" />
-                          <span class="ds-card-name">{t.name}</span>
-                          <span class="ds-card-value">{written(t)}</span>
+                          <span class="ds-card-name" title={t.name}>
+                            {t.name}
+                          </span>
+                          <span class="ds-card-value" title={written(t)}>
+                            {written(t)}
+                          </span>
                         </div>
                       )}
                     </For>
@@ -1126,6 +1278,11 @@ export function DsSpace() {
             else backToList()
           }}
           onPointerDown={(e) => (sliding = e.target instanceof HTMLInputElement && e.target.type === "range")}
+          onFocusIn={(e) => (keysOn = e.target as HTMLElement)}
+          onFocusOut={(e) => {
+            // (Left for somewhere else, or for nothing by a press on no control: not lost.)
+            if ((e.target as HTMLElement).isConnected) keysOn = undefined
+          }}
         >
           <Show
             when={token()}
@@ -1161,7 +1318,7 @@ export function DsSpace() {
                             Was a reference to <code>{other().name}</code>; now a value of its own.
                           </span>
                         </p>
-                        <button type="button" class="btn" title={`${other().uses} ${other().uses === 1 ? "rule uses" : "rules use"} ${other().name}`} onClick={() => choose(other().name)}>
+                        <button type="button" class="btn" title={`${other().uses} ${other().uses === 1 ? "rule uses" : "rules use"} ${other().name}`} onClick={() => go(other().name)}>
                           Change {other().name}
                         </button>
                       </div>
@@ -1181,23 +1338,34 @@ export function DsSpace() {
                         onGamut={setGamut}
                         pairs={pairsOf()}
                         onSet={(v) => set(t().name, v, at())}
-                        onChoose={(name) => choose(name)}
+                        onChoose={go}
                       />
                     )}
                   </Show>
                   <label class="ds-field">
-                    <span class="ds-field-name">Value{slot().scope !== undefined && t().where.length > 1 ? ` in ${slot().scope}` : ""}</span>
+                    <span class="ds-field-name">
+                      Value
+                      <Show when={slot().scope !== undefined && t().where.length > 1}>
+                        {" in "}
+                        {/* (The rule's own name, as it is written: one line, the whole of it on hover.) */}
+                        <span class="ds-field-scope" title={slot().scope}>
+                          {slot().scope}
+                        </span>
+                      </Show>
+                    </span>
                     <input
                       class="input ds-value"
                       spellcheck={false}
                       autocomplete="off"
                       aria-invalid={!!refused()}
-                      value={slot().value}
+                      ref={valueField}
                       onInput={() => setRefused("")}
                       onChange={(e) => typeValue(e.currentTarget, document.activeElement !== e.currentTarget || !document.hasFocus())}
                       onBlur={(e) => {
                         // (A refusal made on the way out is left to be seen, with what was typed.)
-                        if (refused() && !unseen) untype(e.currentTarget)
+                        if (refused()) !unseen && untype(e.currentTarget)
+                        // (What came while it was typed in is said now; not over a value just written.)
+                        else if (valueSent === undefined) showValue()
                         unseen = false
                       }}
                       onKeyDown={(e) => {
@@ -1209,6 +1377,7 @@ export function DsSpace() {
                           untype(e.currentTarget)
                           return e.currentTarget.select()
                         }
+                        if (e.key === "ArrowUp" || e.key === "ArrowDown") return void stepValue(e)
                         if (e.key !== "Enter") return
                         // (Kept in the field, its text chosen: the next value is typed over it.)
                         e.preventDefault()
@@ -1276,7 +1445,7 @@ export function DsSpace() {
                             </Show>
                             <Show when={other()}>
                               {(o) => (
-                                <button type="button" class="ds-alias" aria-label={`Go to ${o().name}`} title={`Go to ${o().name}`} onClick={() => choose(o().name)}>
+                                <button type="button" class="ds-alias" aria-label={`Go to ${o().name}`} title={`Go to ${o().name}`} onClick={() => go(o().name)}>
                                   <i style={{ background: o().kind === "colour" ? cssOf(o()) : "transparent" }} />
                                   <Icon name="right" />
                                 </button>
