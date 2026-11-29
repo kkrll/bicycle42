@@ -10,7 +10,7 @@
 // one chosen under "Declared in" (another theme's keeps its own). "Send to agent" says the
 // changes to the agent in words, as a message, and the agent writes them into the code. Like a
 // dock it keeps nothing of the page's: what is drawn is what the overlay last said, as text.
-import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, mapArray, on, onCleanup, onMount, untrack } from "solid-js"
+import { For, Index, Show, batch, createEffect, createMemo, createSelector, createSignal, mapArray, on, onCleanup, onMount, untrack } from "solid-js"
 import { unwrap } from "solid-js/store"
 import type { Lch, Token, TokenKind, TokensAct } from "../../../overlay/protocol-tokens"
 import type { PromptFile } from "../shared/types"
@@ -472,6 +472,11 @@ export function DsSpace() {
     finding = window.setTimeout(() => setQ(text), 80)
   }
   onCleanup(() => clearTimeout(finding))
+  /** What is typed is looked for now (Enter, or the tab left): not a moment later. */
+  const findNow = (text: string) => {
+    clearTimeout(finding)
+    batch(() => (setTyped(text), setQ(text)))
+  }
   const words = createMemo(() => q().trim().toLowerCase().split(/\s+/).filter(Boolean))
 
   const [chosen, setChosen] = createSignal<string>()
@@ -535,6 +540,12 @@ export function DsSpace() {
   onCleanup(() => (readingNo++, clearTimeout(readingFor)))
   /** Variables | Suggestions: what the list shows. */
   const [tab, setTab] = createSignal<"variables" | "suggestions">("variables")
+  /** The other tab starts with Find empty: what was looked for among the one's names is not looked
+   *  for among the other's words (a tab that counts ten over a list that says none of them). */
+  const show = (to: "variables" | "suggestions") => {
+    if (to === tab()) return
+    batch(() => (findNow(""), setTab(to)))
+  }
   // What was read, as one text: a line a variable, each kept by a computation of its own, so
   // that a value set (sixty a second under a slider) reads again the few variables it changes
   // and not the thousands it does not.
@@ -607,6 +618,7 @@ export function DsSpace() {
     }
     return [...GROUPS.filter((g) => by.has(g)), ...[...by.keys()].filter((g) => !GROUPS.includes(g))].map((title) => ({ title, all: by.get(title)! }))
   })
+  const sugFound = () => sugGroups().reduce((n, g) => n + g.all.length, 0)
   const [wide, setWide] = createSignal<ReadonlySet<string>>(new Set())
   /** The suggestions picked for the agent, by id; and those it was told. */
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set())
@@ -942,6 +954,13 @@ export function DsSpace() {
     el.value = valueShown
     if (whole) el.select()
   }
+  /** The field has the keys and says something else than it last said or wrote: it is being typed in. */
+  const typedOn = () => !!valueEl && document.activeElement === valueEl && valueEl.value !== valueShown
+  /** What was written is waited for no longer, and the field is left as it is. */
+  const heard = () => {
+    clearTimeout(valueWait)
+    valueSent = undefined
+  }
   const valueField = (el: HTMLInputElement) => {
     valueEl = el
     valueFor = ""
@@ -949,7 +968,8 @@ export function DsSpace() {
       const id = `${chosen()}\n${at()}`, value = slot().value
       if (id === valueFor) {
         if (valueSent !== undefined && value !== valueSent) return
-        if (valueSent === undefined && document.activeElement === el && el.value !== valueShown) return
+        // (Typed on since it was written: the value that comes back is not said over the typing.)
+        if (typedOn()) return void heard()
       }
       valueFor = id
       showValue()
@@ -965,7 +985,7 @@ export function DsSpace() {
     valueSent = v
     clearTimeout(valueWait)
     // (Not for good: a page that makes something else of it is believed.)
-    valueWait = window.setTimeout(showValue, 1500)
+    valueWait = window.setTimeout(() => (typedOn() ? heard() : showValue()), 1500)
     set(name, v, where)
   }
   const typeValue = (el: HTMLInputElement, leaving = false) => {
@@ -999,10 +1019,15 @@ export function DsSpace() {
     const m = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i.exec(el.value.trim())
     if (!m) return false
     e.preventDefault()
-    const by = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1)
+    // (A size with no unit is no length, or 0: a step would write one the page cannot read.)
+    if (!m[2] && t.kind === "size") return false
+    // (A number with no unit, a line height or a weight's factor: by a tenth, one, a hundredth.)
+    const fine = !m[2] && t.kind === "number" ? 0.1 : 1
+    const by = (e.key === "ArrowUp" ? 1 : -1) * fine * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1)
     el.value = `${Number((Number(m[1]) + by).toFixed(4))}${m[2]}`
     setRefused("")
-    if (el.value !== slot().value) sendValue(el, t.name, el.value, slot().at)
+    // (Against the value on its way too: a step back to what the page still says is a step.)
+    if (el.value !== (valueSent ?? slot().value)) sendValue(el, t.name, el.value, slot().at)
     el.select()
     return true
   }
@@ -1067,13 +1092,14 @@ export function DsSpace() {
           </Show>
         </h2>
         <div class="devices ds-tabs" role="radiogroup" aria-label="Show">
-          <button type="button" role="radio" class="device" aria-checked={tab() === "variables"} onClick={() => setTab("variables")}>
+          <button type="button" role="radio" class="device" aria-checked={tab() === "variables"} onClick={() => show("variables")}>
             Variables
           </button>
-          <button type="button" role="radio" class="device" aria-checked={tab() === "suggestions"} onClick={() => setTab("suggestions")}>
+          <button type="button" role="radio" class="device" aria-checked={tab() === "suggestions"} onClick={() => show("suggestions")}>
             Suggestions
             <Show when={suggestions().length}>
-              <span class="ds-count">{suggestions().length}</span>
+              {/* (What the list shows: with something looked for among them, how many of them it is.) */}
+              <span class="ds-count">{tab() === "suggestions" && words().length ? `${sugFound()} of ${suggestions().length}` : suggestions().length}</span>
             </Show>
           </button>
         </div>
@@ -1085,6 +1111,16 @@ export function DsSpace() {
             aria-label={tab() === "suggestions" ? "Find a suggestion" : "Find a variable"}
             value={typed()}
             onInput={(e) => find(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              // Enter or down: to the first of what is found (looked for now, not a moment later).
+              if ((e.key !== "Enter" && e.key !== "ArrowDown") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return
+              e.preventDefault()
+              findNow(e.currentTarget.value)
+              const to = tab() === "suggestions" ? (list.querySelector<HTMLElement>(".ds-sug .icon-btn") ?? list.querySelector<HTMLElement>(".ds-sug button")) : list.querySelector<HTMLElement>("[data-token]")
+              if (!to) return
+              if (to.dataset.token !== undefined) setCursor(to.dataset.token)
+              to.focus()
+            }}
           />
         </label>
         <button type="button" class="icon-btn" aria-label="Read the page again" title={reading() ? "Reading the page…" : "Read the page again"} aria-busy={reading()} onClick={readAgain}>
@@ -1280,8 +1316,13 @@ export function DsSpace() {
           onPointerDown={(e) => (sliding = e.target instanceof HTMLInputElement && e.target.type === "range")}
           onFocusIn={(e) => (keysOn = e.target as HTMLElement)}
           onFocusOut={(e) => {
-            // (Left for somewhere else, or for nothing by a press on no control: not lost.)
-            if ((e.target as HTMLElement).isConnected) keysOn = undefined
+            // (Left for somewhere else, or for nothing by a press on no control: not lost. One taken
+            // away with the keys on it says it has lost them while it is still there: asked a
+            // moment later, when it is gone.)
+            const from = e.target as HTMLElement
+            queueMicrotask(() => {
+              if (from.isConnected && keysOn === from) keysOn = undefined
+            })
           }}
         >
           <Show
@@ -1425,7 +1466,8 @@ export function DsSpace() {
                           <>
                             <span class="ds-where-scope">
                               {w().scope}
-                              <Show when={w().on}>
+                              {/* (Not on the rule being changed while the page's own still wins: said under the field.) */}
+                              <Show when={w().on && !(t().held && (at() === i || w().set !== undefined))}>
                                 <span class="ds-where-live">in effect</span>
                               </Show>
                             </span>

@@ -7,7 +7,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { Lch, LooseValue, Token, TokenPair, TokenWhere } from "../../overlay/protocol-tokens"
 import { toOklch, write } from "../src/renderer/colour"
-import { GROUPS, aliasName, contrastOf, families, stepFor, suggest, type Suggestion } from "../src/renderer/ds-suggest"
+import { GROUPS, aliasName, contrastOf, families, paletteNames, stepFor, suggest, type Suggestion } from "../src/renderer/ds-suggest"
 
 const lch = (hex: string, alpha = 1): Lch => {
   const o = toOklch({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255, a: 1 })
@@ -179,18 +179,19 @@ test("not used: a family is one line, the loose names another", () => {
   const jade = ramp("--jade-", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 170, { uses: 0 }).map((t, i) => (i < 3 ? { ...t, uses: 2 } : t))
   const sky = ramp("--sky-", [1, 2, 3, 4], 230, { uses: 3 }).map((t, i) => (i === 0 ? { ...t, uses: 0 } : t))
   const unused = in_(suggest([...tomato, ...jade, ...sky, col("--legacy", "#123456", undefined, { uses: 0 })], [], []), "Not used")
-  assert.deepEqual(unused.map((s) => s.title), ["--tomato-*: none of its 12 steps is used", "--jade-*: 9 of 12 unused", "No rule uses --legacy", "1 step of the palette's scales is not used yet"])
+  assert.deepEqual(unused.map((s) => s.title), ["--tomato-*: none of its 12 steps is used", "No rule uses --legacy", "10 steps of the palette's scales are not used yet"])
   assert.match(unused[0]!.say, /import only the scales in use; otherwise remove them, unless something else \(a script, another page\) uses them\.$/)
   assert.doesNotMatch(unused[0]!.say, /--tomato-1`/)
-  // A step left over of a ramp in use is not told to go: one quiet line, last.
-  assert.equal(unused[3]!.say, "1 step of the palette's scales is not used yet (e.g. `--sky-1`): it may stay.")
+  // A step left over of a ramp in use is not told to go, however many of its ramp are (--jade-*, nine of twelve): one quiet line, last.
+  assert.equal(unused[2]!.say, "10 steps of the palette's scales are not used yet (e.g. `--jade-4`, `--jade-5`, `--jade-6`, `--jade-7`, `--jade-8`, `--jade-9` and 4 more): they may stay.")
+  assert.equal(unused[1]!.say, "No rule on the page uses `--legacy`: remove it, unless something else (a script, another page) uses it.")
   assert.equal(families(tomato).ramps[0]!.base, "--tomato")
 })
 
 test("the order: by heading as GROUPS has them, and under a heading the heaviest first", () => {
   assert.deepEqual(GROUPS, [
     "Low contrast", "A hair off a palette colour", "Nearly the same colour", "Written out where a variable says it", "A palette colour written out again", "One colour, two names in the palette",
-    "Missing in a theme", "Written out, and no variable says it", "A colour the palette does not have", "Scales", "Not used",
+    "Missing in a theme", "Written out, and no variable says it", "A colour the palette does not have", "Scales", "Tiers", "Not used",
   ])
   const tokens = [
     col("--legacy", "#123456", undefined, { uses: 0 }),
@@ -210,7 +211,7 @@ test("the order: by heading as GROUPS has them, and under a heading the heaviest
   ]
   const all = suggest(tokens, loose, [{ fg: "--muted", bg: "--card", rules: 4, where: [".hint"] }])
   const groups = all.map((s) => s.group)
-  assert.deepEqual([...new Set(groups)], GROUPS.filter((g) => g !== "Missing in a theme" && g !== "Nearly the same colour"))
+  assert.deepEqual([...new Set(groups)], GROUPS.filter((g) => g !== "Missing in a theme" && g !== "Nearly the same colour" && g !== "Tiers"))
   assert.deepEqual(groups, [...groups].sort((a, b) => GROUPS.indexOf(a) - GROUPS.indexOf(b)))
   // The most rules first; the engine's rgb() said as the hex; the first variable as given, the others named.
   const use = in_(all, "Written out where a variable says it")
@@ -457,7 +458,7 @@ const stack_6b = () => sys([{ scope: ":root", decls: MREF + "; " + alias(MSYS_L)
 // A. Tailwind 4 purges the palette: a custom ramp with only two steps emitted.
 const stack_A = () => sys([{ scope: "@layer theme :root, :host", live: true, decls: `--color-brand-500: oklch(0.62 0.19 260); --color-brand-600: oklch(0.55 0.2 260); --color-ink: #111827` }, { scope: ":root", decls: `--button: oklch(0.62 0.19 260); --link: oklch(0.62 0.19 260); --focus: oklch(0.62 0.19 260); --button-hover: oklch(0.55 0.2 260)` }], `.a{color:var(--button);border-color:var(--link);outline-color:var(--focus)} .b{background:var(--button-hover)} .c{color:var(--color-brand-500);background:var(--color-brand-600);fill:var(--color-ink)}`)
 // B. Tailwind 4 spacing: one multiplier; the host says 4px has a variable and 16px has none.
-const stack_B = () => sys([{ scope: "@layer theme :root, :host", live: true, decls: `--spacing: 0.25rem` }], `.p-4{padding:calc(var(--spacing) * 4)}`, [{ kind: "space", value: "16px", rules: 6, where: [".hero", ".card"], tokens: [] }, { kind: "space", value: "4px", rules: 3, where: [".chip"], tokens: ["--spacing"] }])
+const stack_B = () => sys([{ scope: "@layer theme :root, :host", live: true, decls: `--spacing: 0.25rem` }], `.p-4{padding:calc(var(--spacing) * 4)}`, [{ kind: "space", value: "1rem", rules: 6, where: [".hero", ".card"], tokens: [] }, { kind: "space", value: "4px", rules: 3, where: [".chip"], tokens: ["--spacing"] }])
 // C. Contrast that fails only in the dark theme.
 const stack_C = () => sys([{ scope: ":root", decls: `--bg: #ffffff; --fg: #111111; --muted: #6b7280; --a: #fff; --b: #eee; --c: #ddd` }, { scope: ".dark", decls: `--bg: #0a0a0a; --fg: #ededed; --muted: #3f3f46; --a: #111; --b: #222; --c: #333` }], `body{background:var(--bg);color:var(--fg)} .hint{background:var(--bg);color:var(--muted)} .x{fill:var(--a);stroke:var(--b);outline-color:var(--c)}`)
 // D. Radix: a use that writes a themed step out — same scope text vs the app's own.
@@ -572,11 +573,11 @@ test("3. many lines of one kind are one line", () => {
   }
   const m3 = in_(stack_6a(), REFER)[0]!
   assert.equal(m3.title, "19 variables write out a colour the palette has")
-  assert.match(m3.say, /^19 variables write out a colour the palette has \(`--md-sys-color-inverse-surface`, `--md-sys-color-on-surface` in `\.dark` are `--md-ref-palette-neutral90`; .*; `--md-sys-color-primary` in `:root` is `--md-ref-palette-primary40`; .*; and 21 more of the same kind\): make them refer to the palette's variables, unless the build writes the values in on purpose\.$/)
+  assert.match(m3.say, /^19 variables write out a colour the palette has \(in `\.dark`: `--md-sys-color-inverse-surface`, `--md-sys-color-on-surface` are `--md-ref-palette-neutral90`; .*; in `:root`: .*; `--md-sys-color-primary` is `--md-ref-palette-primary40`; .*; and 21 more of the same kind\): make them refer to the palette's variables, unless the build writes the values in on purpose\.$/)
   assert.equal(m3.names.length, 19)
   // Twelve are said, each with its rule where the variable has more than one, as the other folds do.
   assert.equal(m3.say.split("; ").length, 13)
-  assert.match(in_(stack_4(), REFER)[0]!.say, /`--bs-danger` is `--bs-red`; `--bs-dark` is `--bs-gray-900`; and 11 more of the same kind\)/)
+  assert.match(in_(stack_4(), REFER)[0]!.say, /\(`--bs-danger` is `--bs-red`; `--bs-dark` is `--bs-gray-900`; in `:root, \[data-bs-theme=light\]`: .*; in `\[data-bs-theme=dark\]`: .*; and 11 more of the same kind\)/)
   // Six or fewer stay as they are.
   assert.equal(in_(stack_3(), REFER).length, 3)
   // Literals too.
@@ -658,12 +659,28 @@ test("7. a themed palette's rule and an app's are one place when they share a se
 
 test("8. Tailwind 4's --spacing says its multiples", () => {
   assert.deepEqual(stack_B().map((s) => s.say), [
-    "6 rules write the spacing `16px` literally (e.g. `.hero`, `.card`): use `calc(var(--spacing) * 4)` there.",
+    "6 rules write the spacing `1rem` literally (e.g. `.hero`, `.card`): use `calc(var(--spacing) * 4)` there.",
     "3 rules write the spacing `4px` literally (e.g. `.chip`): use `var(--spacing)` there.",
   ])
   const spacing = size("--spacing", 4)
   const lit = (value: string): LooseValue[] => [{ kind: "space", value, rules: 3, where: [".a"], tokens: [] }]
-  assert.match(suggest([spacing], lit("0.125rem"), [])[0]!.say, /use `calc\(var\(--spacing\) \* 0\.5\)` there\.$/)
+  assert.match(suggest([spacing], lit("2px"), [])[0]!.say, /use `calc\(var\(--spacing\) \* 0\.5\)` there\.$/)
+  // Only in the unit --spacing is written in: at a root of 20px, three margins of 1rem are 20px,
+  // five of `--spacing: 4px` and not the four that 16px to a rem would say. In one unit the ratio
+  // holds whatever the root's size.
+  const NONE = "Written out, and no variable says it"
+  assert.equal(suggest([spacing], lit("1rem"), [])[0]!.group, NONE)
+  assert.equal(suggest([spacing], lit("0.125rem"), [])[0]!.group, NONE)
+  const rem = size("--spacing", 4, { value: "4px", where: [{ scope: ":root", value: "0.25rem", on: true }] })
+  // A value in px beside a --spacing in rem: by the px --spacing comes to on the page (4 at a
+  // root of 16px: four of it; 5 at a root of 20px: 16px is no multiple, 20px is four).
+  assert.match(suggest([rem], lit("16px"), [])[0]!.say, /use `calc\(var\(--spacing\) \* 4\)` there\.$/)
+  assert.equal(suggest([{ ...rem, value: "5px", size: 5 }], lit("16px"), [])[0]!.group, NONE)
+  assert.match(suggest([{ ...rem, value: "5px", size: 5 }], lit("20px"), [])[0]!.say, /\* 4\)` there\.$/)
+  assert.match(suggest([rem], lit("1rem"), [])[0]!.say, /use `calc\(var\(--spacing\) \* 4\)` there\.$/)
+  assert.match(suggest([rem], lit("0.75rem"), [])[0]!.say, /use `calc\(var\(--spacing\) \* 3\)` there\.$/)
+  // (What it comes to is not what is weighed: 5px at a root of 20px, written 0.25rem.)
+  assert.match(suggest([{ ...rem, value: "5px", size: 5 }], lit("1rem"), [])[0]!.say, /\* 4\)` there\.$/)
   assert.equal(suggest([spacing], lit("4.5px"), [])[0]!.group, "Written out, and no variable says it")
   assert.equal(suggest([size("--space-1", 4)], lit("16px"), [])[0]!.group, "Written out, and no variable says it")
 })
@@ -682,22 +699,26 @@ test("9. two steps a build emitted of a ramp are the palette's, by how the palet
 test("10. not used: many scales used for a step or two are one line, and eight lines at most", () => {
   const op = in_(stack_5(), UNUSED)
   assert.deepEqual(op.map((s) => s.title), [
-    "8 scales are mostly unused (68 variables)",
+    // (The palette's own ramps, --gray-* and --red-* and --indigo-*, are in the last line: their steps may stay.)
+    "6 scales are mostly unused (45 variables)",
     "--size-px-*: none of its 17 steps is used",
     "--ease-*: none of its 5 steps is used",
     "--layer-*: none of its 5 steps is used",
     "--size-fluid-*: none of its 3 steps is used",
     "No rule uses 2 variables",
-    "5 steps of the palette's scales are not used yet",
+    "28 steps of the palette's scales are not used yet",
   ])
-  assert.match(op[0]!.say, /^No rule on the page uses most of the steps of 8 scales \(`--size-\*`: 14 of 17, `--red-\*`: 12 of 13, .*\): if the scales come with a library, they come whole and the steps may stay; otherwise remove those that nothing else \(a script, another page\) uses either\.$/)
-  // Six whole, six in part and a name in none: seven lines, and the rest counted in the last.
+  assert.match(op[0]!.say, /^No rule on the page uses most of the steps of 6 scales \(`--size-\*`: 14 of 17, `--font-size-\*`: 8 of 10, .*\): if the scales come with a library, they come whole and the steps may stay; otherwise remove those that nothing else \(a script, another page\) uses either\.$/)
+  // Six whole, three in part and a name in none: seven lines, and the rest counted in the last.
   const fam = (base: string, n: number, used: number) => Array.from({ length: n }, (_, i) => size(`--${base}-${i + 1}`, i + 1, { uses: i < used ? 1 : 0 }))
-  const tokens = [...Array.from({ length: 6 }, (_, i) => fam(`w${"abcdef"[i]}`, 10 + i, 0)), ...Array.from({ length: 6 }, (_, i) => fam(`p${"abcdef"[i]}`, 4, 1)), [size("--legacy", 3, { uses: 0 })]].flat()
+  const tokens = [...Array.from({ length: 6 }, (_, i) => fam(`w${"abcdef"[i]}`, 10 + i, 0)), ...Array.from({ length: 3 }, (_, i) => fam(`p${"abc"[i]}`, 4, 1)), [size("--legacy", 3, { uses: 0 })]].flat()
   const capped = in_(suggest(tokens, [], []), UNUSED)
   assert.equal(capped.length, 8)
   assert.equal(capped[0]!.title, "--wf-*: none of its 15 steps is used")
-  assert.equal(capped[7]!.title, "No rule uses 16 variables")
+  assert.equal(capped[7]!.title, "No rule uses 7 variables")
+  // (Four in part or more are one line themselves.)
+  const four = [...Array.from({ length: 4 }, (_, i) => fam(`p${"abcd"[i]}`, 4, 1))].flat()
+  assert.deepEqual(in_(suggest(four, [], []), UNUSED).map((s) => s.title), ["4 scales are mostly unused (12 variables)"])
   assert.ok(capped[7]!.detail.startsWith("--legacy · "))
 })
 
@@ -731,9 +752,8 @@ test("whole page: Radix, light and dark", () => {
     "--accent-text writes out #70b8ff in .dark, which is --blue-11",
     "--tomato-*: none of its 12 steps is used",
     "--tomato-a*: none of its 12 steps is used",
-    "--black-a*: 11 of 12 unused",
-    // (--blue-* and --gray-* have steps the lines above point at: not said to be mostly unused.)
-    "13 steps of the palette's scales are not used yet",
+    // (No palette ramp in use is said to be mostly unused, --black-a* with one step of twelve used neither.)
+    "24 steps of the palette's scales are not used yet",
   ])
 })
 test("whole page: Bootstrap 5.3", () => {
@@ -742,7 +762,8 @@ test("whole page: Bootstrap 5.3", () => {
     "--bs-gray, --bs-gray-600 are the same colour",
     "--bs-gray-800, --bs-gray-dark are the same colour",
     // (Most of --bs-gray-* and the colours' names are what the first line says to refer to.)
-    "No rule uses 17 variables",
+    // (Not the nineteen the first line says to make refer to the palette: six others.)
+    "No rule uses 6 variables",
     "2 steps of the palette's scales are not used yet",
   ])
 })
@@ -752,13 +773,14 @@ test("whole page: Open Props", () => {
     "1rem is written out in 4 rules; --size-3 says it",
     "12px is written out in 5 rules, and no variable says it",
     "--size-*, --size-px-* hold the same 17 sizes",
-    "8 scales are mostly unused (68 variables)",
+    // (The palette's own ramps, --gray-* and --red-* and --indigo-*, are in the last line: their steps may stay.)
+    "6 scales are mostly unused (45 variables)",
     "--size-px-*: none of its 17 steps is used",
     "--ease-*: none of its 5 steps is used",
     "--layer-*: none of its 5 steps is used",
     "--size-fluid-*: none of its 3 steps is used",
     "No rule uses 2 variables",
-    "5 steps of the palette's scales are not used yet",
+    "28 steps of the palette's scales are not used yet",
   ])
 })
 test("whole page: Material 3, the system colours written out and referring", () => {
@@ -771,11 +793,8 @@ test("whole page: Material 3, the system colours written out and referring", () 
   ])
   assert.deepEqual(titles(stack_6b()), [
     "--md-sys-color-outline on --md-sys-color-surface: 4.3 to 1, in 1 rule (e.g. .hint)",
-    "--md-ref-palette-error*: 10 of 13 unused",
-    "--md-ref-palette-neutral*: 9 of 13 unused",
-    "--md-ref-palette-neutral-variant*: 8 of 13 unused",
-    "--md-ref-palette-secondary*: 7 of 13 unused",
-    "5 steps of the palette's scales are not used yet",
+    // (A page uses a few tones of each tonal palette: one line for all that are left, not one a palette.)
+    "39 steps of the palette's scales are not used yet",
   ])
 })
 
@@ -989,6 +1008,405 @@ test("whole page: a legacy page with no palette", () => {
     "--bg writes out #ffffff, which is --white",
     "--lightgray writes out #eeeeee, which is --light-grey",
     "10 values are written out in several rules, and no variable says them",
+    // (--lightgray, told two lines up to refer to --light-grey, is not told to go here.)
+    "No rule uses 2 variables",
+  ])
+})
+
+
+// ── a fourth round: systems nobody had tried (the reviewer's token sets, as he wrote them) ──────
+// Shopify Polaris, Atlassian, GitHub Primer (its uses written out, and referring), Chakra 2,
+// Mantine 7, Pico, and a three-tier export (references kept, and written flat).
+type Probe = { sheet: Sheet; css: string; loose: LooseValue[] }
+const R4 = (() => {
+  const run = (_title: string, sheet: Sheet, css = "", loose: LooseValue[] = []): Probe => ({ sheet, css, loose })
+  const ramp = (pre: string, vals: string[], steps?: (number|string)[]) => vals.map((v, i) => `${pre}${steps ? steps[i] : i}: ${v}`).join("; ")
+  const T = [50,100,200,300,400,500,600,700,800,900]
+
+  // ── A. Shopify Polaris (semantic only, no primitives in CSS; one scope) ──
+  const POL = `--p-color-bg: #f1f1f1; --p-color-bg-inverse: #1a1a1a; --p-color-bg-surface: #ffffff; --p-color-bg-surface-hover: #f7f7f7; --p-color-bg-surface-active: #f3f3f3; --p-color-bg-surface-selected: #f1f1f1; --p-color-bg-surface-disabled: rgba(0, 0, 0, 0.05); --p-color-bg-surface-secondary: #f7f7f7; --p-color-bg-surface-secondary-hover: #f1f1f1; --p-color-bg-surface-tertiary: #f3f3f3; --p-color-bg-surface-brand: #e3e3e3; --p-color-bg-surface-success: #cdfee1; --p-color-bg-surface-critical: #fee9e8; --p-color-bg-surface-caution: #fff1e3; --p-color-bg-surface-info: #eaf4ff; --p-color-bg-fill: #ffffff; --p-color-bg-fill-hover: #fafafa; --p-color-bg-fill-active: #f7f7f7; --p-color-bg-fill-disabled: rgba(0, 0, 0, 0.05); --p-color-bg-fill-brand: #303030; --p-color-bg-fill-brand-hover: #1a1a1a; --p-color-bg-fill-brand-active: #1a1a1a; --p-color-bg-fill-brand-disabled: rgba(0, 0, 0, 0.17); --p-color-bg-fill-success: #29845a; --p-color-bg-fill-critical: #e51c00; --p-color-bg-fill-critical-hover: #c70a24; --p-color-bg-fill-caution: #ffb800; --p-color-bg-fill-info: #91d0ff; --p-color-text: #303030; --p-color-text-secondary: #616161; --p-color-text-disabled: #b5b5b5; --p-color-text-link: #005bd3; --p-color-text-link-hover: #004299; --p-color-text-brand-on-bg-fill: #ffffff; --p-color-text-brand-on-bg-fill-disabled: #ffffff; --p-color-text-success: #0c5132; --p-color-text-critical: #8e1f0b; --p-color-text-caution: #5e4200; --p-color-text-info: #003a5a; --p-color-text-critical-on-bg-fill: #fbfbfb; --p-color-text-caution-on-bg-fill: #332e00; --p-color-text-info-on-bg-fill: #002133; --p-color-text-success-on-bg-fill: #f8fffb; --p-color-text-inverse: #e3e3e3; --p-color-border: #e3e3e3; --p-color-border-hover: #cccccc; --p-color-border-disabled: #ebebeb; --p-color-border-secondary: #ebebeb; --p-color-border-focus: #005bd3; --p-color-border-critical: #8e1f0b; --p-color-icon: #4a4a4a; --p-color-icon-secondary: #8a8a8a; --p-color-icon-disabled: #cccccc; --p-color-backdrop-bg: rgba(0, 0, 0, 0.71); --p-color-input-bg-surface: #fdfdfd; --p-color-input-border: #8a8a8a; --p-color-input-border-hover: #616161;
+   --p-space-0: 0rem; --p-space-025: 0.0625rem; --p-space-050: 0.125rem; --p-space-100: 0.25rem; --p-space-150: 0.375rem; --p-space-200: 0.5rem; --p-space-300: 0.75rem; --p-space-400: 1rem; --p-space-500: 1.25rem; --p-space-600: 1.5rem; --p-space-800: 2rem; --p-border-radius-0: 0rem; --p-border-radius-050: 0.125rem; --p-border-radius-100: 0.25rem; --p-border-radius-150: 0.375rem; --p-border-radius-200: 0.5rem; --p-border-radius-300: 0.75rem; --p-border-radius-full: 624.9375rem; --p-font-size-275: 0.6875rem; --p-font-size-300: 0.75rem; --p-font-size-325: 0.8125rem; --p-font-size-350: 0.875rem; --p-font-size-400: 1rem; --p-font-size-500: 1.25rem; --p-height-100: 0.25rem; --p-height-200: 0.5rem; --p-height-300: 0.75rem; --p-height-400: 1rem; --p-width-100: 0.25rem; --p-width-200: 0.5rem; --p-width-300: 0.75rem; --p-width-400: 1rem`
+  const pcss = `body{color:var(--p-color-text);background-color:var(--p-color-bg)} .Polaris-Card{background-color:var(--p-color-bg-surface);color:var(--p-color-text);padding:var(--p-space-400);border-radius:var(--p-border-radius-300)} .Polaris-Text--subdued{color:var(--p-color-text-secondary);background-color:var(--p-color-bg-surface-secondary)} .Polaris-Button--primary{background-color:var(--p-color-bg-fill-brand);color:var(--p-color-text-brand-on-bg-fill)} .Polaris-Button--primary:hover{background-color:var(--p-color-bg-fill-brand-hover)} .Polaris-Button--primary:active{background-color:var(--p-color-bg-fill-brand-active)} .Polaris-Button--primary.Polaris-Button--disabled{background-color:var(--p-color-bg-fill-brand-disabled);color:var(--p-color-text-brand-on-bg-fill-disabled)} .Polaris-Button{background-color:var(--p-color-bg-fill);color:var(--p-color-text)} .Polaris-Button:hover{background-color:var(--p-color-bg-fill-hover)} .Polaris-Button:active{background-color:var(--p-color-bg-fill-active)} .Polaris-Button--critical{background-color:var(--p-color-bg-fill-critical);color:var(--p-color-text-critical-on-bg-fill)} .Polaris-Badge--success{background-color:var(--p-color-bg-fill-success);color:var(--p-color-text-success-on-bg-fill)} .Polaris-Badge--attention{background-color:var(--p-color-bg-fill-caution);color:var(--p-color-text-caution-on-bg-fill)} .Polaris-Badge--info{background-color:var(--p-color-bg-fill-info);color:var(--p-color-text-info-on-bg-fill)} .Polaris-Banner--critical{background-color:var(--p-color-bg-surface-critical);color:var(--p-color-text-critical)} .Polaris-Banner--success{background-color:var(--p-color-bg-surface-success);color:var(--p-color-text-success)} .Polaris-Banner--warning{background-color:var(--p-color-bg-surface-caution);color:var(--p-color-text-caution)} .Polaris-Banner--info{background-color:var(--p-color-bg-surface-info);color:var(--p-color-text-info)} .Polaris-Link{color:var(--p-color-text-link)} .Polaris-Link:hover{color:var(--p-color-text-link-hover)} .Polaris-TextField__Input{background-color:var(--p-color-input-bg-surface);border-color:var(--p-color-input-border);color:var(--p-color-text)} .Polaris-TextField__Input:hover{border-color:var(--p-color-input-border-hover)} .Polaris-TextField--disabled .Polaris-TextField__Input{background-color:var(--p-color-bg-surface-disabled);color:var(--p-color-text-disabled);border-color:var(--p-color-border-disabled)} .Polaris-Divider{border-color:var(--p-color-border)} .Polaris-Icon{fill:var(--p-color-icon)} .Polaris-Icon--subdued{fill:var(--p-color-icon-secondary)} .Polaris-Row:hover{background-color:var(--p-color-bg-surface-hover)} .Polaris-Row--selected{background-color:var(--p-color-bg-surface-selected)} .Polaris-Backdrop{background-color:var(--p-color-backdrop-bg)} :focus-visible{outline-color:var(--p-color-border-focus)} .Polaris-Tooltip{background-color:var(--p-color-bg-inverse);color:var(--p-color-text-inverse)} .s{gap:var(--p-space-200);margin:var(--p-space-100) var(--p-space-300);font-size:var(--p-font-size-325);border-radius:var(--p-border-radius-200)} .t{font-size:var(--p-font-size-350);padding:var(--p-space-150) var(--p-space-600)} .ph{color:var(--p-color-icon-secondary);background-color:var(--p-color-bg-surface)}`
+  const A = run("A. Polaris", [{scope:":root",decls:POL}], pcss, [
+   {kind:"colour",value:"#e3e3e3",rules:6,where:[".app-divider",".sidebar"],tokens:["--p-color-border","--p-color-bg-surface-brand","--p-color-text-inverse"]},
+   {kind:"space",value:"16px",rules:12,where:[".page",".stack"],tokens:["--p-space-400"]},
+   {kind:"colour",value:"#6d7175",rules:5,where:[".legacy-subdued"],tokens:[]},
+   {kind:"radius",value:"8px",rules:4,where:[".thumb"],tokens:["--p-border-radius-200"]}])
+
+  // ── B. Atlassian (semantic only, attribute theme scopes, no plain :root) ──
+  const AL = `--ds-text: #172B4D; --ds-text-subtle: #44546F; --ds-text-subtlest: #626F86; --ds-text-disabled: #091E424F; --ds-text-inverse: #FFFFFF; --ds-text-brand: #0C66E4; --ds-text-selected: #0C66E4; --ds-text-danger: #AE2A19; --ds-text-warning: #A54800; --ds-text-success: #216E4E; --ds-text-accent-blue: #0055CC; --ds-text-accent-red: #AE2A19; --ds-text-accent-gray: #44546F; --ds-link: #0C66E4; --ds-link-pressed: #0055CC; --ds-icon: #44546F; --ds-icon-subtle: #626F86; --ds-icon-brand: #0C66E4; --ds-icon-accent-blue: #1D7AFC; --ds-icon-accent-gray: #758195; --ds-border: #091E4224; --ds-border-bold: #758195; --ds-border-focused: #388BFF; --ds-border-input: #8590A2; --ds-border-accent-blue: #1D7AFC; --ds-border-accent-gray: #758195; --ds-background-accent-blue-subtlest: #E9F2FF; --ds-background-accent-blue-subtle: #579DFF; --ds-background-accent-gray-subtlest: #F1F2F4; --ds-background-brand-bold: #0C66E4; --ds-background-brand-bold-hovered: #0055CC; --ds-background-brand-bold-pressed: #09326C; --ds-background-neutral: #091E420F; --ds-background-neutral-hovered: #091E4224; --ds-background-neutral-bold: #44546F; --ds-background-danger: #FFECEB; --ds-background-danger-bold: #C9372C; --ds-background-warning: #FFF7D6; --ds-background-warning-bold: #F5CD47; --ds-background-success: #DCFFF1; --ds-background-success-bold: #1F845A; --ds-background-input: #FFFFFF; --ds-background-disabled: #091E4208; --ds-surface: #FFFFFF; --ds-surface-overlay: #FFFFFF; --ds-surface-raised: #FFFFFF; --ds-surface-sunken: #F7F8F9; --ds-blanket: #091E427D; --ds-skeleton: #091E420F; --ds-text-warning-inverse: #172B4D; --ds-chart-categorical-1: #2898BD; --ds-chart-categorical-2: #5E4DB2; --ds-chart-categorical-3: #E56910; --ds-chart-categorical-4: #943D73; --ds-elevation-surface-current: #FFFFFF`
+  const AD = `--ds-text: #B6C2CF; --ds-text-subtle: #9FADBC; --ds-text-subtlest: #8C9BAB; --ds-text-disabled: #BFDBF847; --ds-text-inverse: #1D2125; --ds-text-brand: #579DFF; --ds-text-selected: #579DFF; --ds-text-danger: #FD9891; --ds-text-warning: #F5CD47; --ds-text-success: #7EE2B8; --ds-text-accent-blue: #85B8FF; --ds-text-accent-red: #FD9891; --ds-text-accent-gray: #9FADBC; --ds-link: #579DFF; --ds-link-pressed: #85B8FF; --ds-icon: #9FADBC; --ds-icon-subtle: #8C9BAB; --ds-icon-brand: #579DFF; --ds-icon-accent-blue: #388BFF; --ds-icon-accent-gray: #738496; --ds-border: #A6C5E229; --ds-border-bold: #738496; --ds-border-focused: #85B8FF; --ds-border-input: #738496; --ds-border-accent-blue: #388BFF; --ds-border-accent-gray: #738496; --ds-background-accent-blue-subtlest: #1C2B41; --ds-background-accent-blue-subtle: #0055CC; --ds-background-accent-gray-subtlest: #2C333A; --ds-background-brand-bold: #579DFF; --ds-background-brand-bold-hovered: #85B8FF; --ds-background-brand-bold-pressed: #CCE0FF; --ds-background-neutral: #A1BDD914; --ds-background-neutral-hovered: #A6C5E229; --ds-background-neutral-bold: #9FADBC; --ds-background-danger: #42221F; --ds-background-danger-bold: #F87168; --ds-background-warning: #332E1B; --ds-background-warning-bold: #F5CD47; --ds-background-success: #1C3329; --ds-background-success-bold: #4BCE97; --ds-background-input: #22272B; --ds-background-disabled: #BCD6F00A; --ds-surface: #1D2125; --ds-surface-overlay: #282E33; --ds-surface-raised: #22272B; --ds-surface-sunken: #161A1D; --ds-blanket: #10121499; --ds-skeleton: #A1BDD914; --ds-text-warning-inverse: #1D2125; --ds-chart-categorical-1: #2898BD; --ds-chart-categorical-2: #8270DB; --ds-chart-categorical-3: #E56910; --ds-chart-categorical-4: #943D73`
+  const ASP = `--ds-space-0: 0rem; --ds-space-025: 0.125rem; --ds-space-050: 0.25rem; --ds-space-075: 0.375rem; --ds-space-100: 0.5rem; --ds-space-150: 0.75rem; --ds-space-200: 1rem; --ds-space-300: 1.5rem; --ds-space-400: 2rem; --ds-border-radius-100: 0.25rem; --ds-border-radius-200: 0.5rem; --ds-border-radius-300: 0.75rem`
+  const acss = `body{color:var(--ds-text);background-color:var(--ds-surface)} .sub{color:var(--ds-text-subtle);background-color:var(--ds-surface-sunken)} .subtlest{color:var(--ds-text-subtlest);background-color:var(--ds-surface-sunken)} .btn-primary{background-color:var(--ds-background-brand-bold);color:var(--ds-text-inverse)} .btn-primary:hover{background-color:var(--ds-background-brand-bold-hovered)} .btn-primary:active{background-color:var(--ds-background-brand-bold-pressed)} .btn{background-color:var(--ds-background-neutral);color:var(--ds-text)} .btn:hover{background-color:var(--ds-background-neutral-hovered)} .btn[disabled]{background-color:var(--ds-background-disabled);color:var(--ds-text-disabled)} a{color:var(--ds-link)} a:active{color:var(--ds-link-pressed)} .lozenge-blue{color:var(--ds-text-accent-blue);background-color:var(--ds-background-accent-blue-subtlest)} .lozenge-gray{color:var(--ds-text-accent-gray);background-color:var(--ds-background-accent-gray-subtlest)} .danger{color:var(--ds-text-danger);background-color:var(--ds-background-danger)} .dangerbold{color:var(--ds-text-inverse);background-color:var(--ds-background-danger-bold)} .warn{color:var(--ds-text-warning);background-color:var(--ds-background-warning)} .warnbold{color:var(--ds-text-warning-inverse);background-color:var(--ds-background-warning-bold)} .ok{color:var(--ds-text-success);background-color:var(--ds-background-success)} .okbold{color:var(--ds-text-inverse);background-color:var(--ds-background-success-bold)} input{background-color:var(--ds-background-input);border-color:var(--ds-border-input);color:var(--ds-text)} :focus{outline-color:var(--ds-border-focused)} hr{border-color:var(--ds-border)} .i{fill:var(--ds-icon)} .ib{fill:var(--ds-icon-brand)} .is{fill:var(--ds-icon-subtle)} .modal{background-color:var(--ds-surface-overlay)} .card{background-color:var(--ds-surface-raised);padding:var(--ds-space-200);border-radius:var(--ds-border-radius-100)} .blanket{background-color:var(--ds-blanket)} .sk{background-color:var(--ds-skeleton)} .sel{color:var(--ds-text-selected)} .brand{color:var(--ds-text-brand)} .tag{background-color:var(--ds-background-accent-blue-subtle);border-color:var(--ds-border-accent-blue)} .c1{fill:var(--ds-chart-categorical-1)} .c2{fill:var(--ds-chart-categorical-2)} .g{gap:var(--ds-space-100) var(--ds-space-050);margin:var(--ds-space-300)} .bb{border-color:var(--ds-border-bold)} .nb{background-color:var(--ds-background-neutral-bold);color:var(--ds-text-inverse)}`
+  const LS = 'html[data-color-mode="light"][data-theme~="light:light"]', DS = 'html[data-color-mode="dark"][data-theme~="dark:dark"]'
+  const B = run("B. Atlassian (light + dark attribute themes)", [{scope:LS,live:true,decls:AL},{scope:DS,live:false,decls:AD},{scope:'html[data-theme~="spacing:spacing"]',live:true,decls:ASP}], acss)
+
+  // ── C. Primer: primitives + functional ──
+  const N = ["#ffffff","#f6f8fa","#eff2f5","#e6eaef","#e0e6eb","#dae0e7","#d1d9e0","#c8d1da","#818b98","#59636e","#454c54","#393f46","#25292e","#1f2328"]
+  const BLU = ["#ddf4ff","#b6e3ff","#80ccff","#54aeff","#218bff","#0969da","#0550ae","#033d8b","#0a3069","#002155"]
+  const GRN = ["#dafbe1","#aceebb","#6fdd8b","#4ac26b","#2da44e","#1a7f37","#116329","#044f1e","#003d16","#002d11"]
+  const RED = ["#ffebe9","#ffcecb","#ffaba8","#ff8182","#fa4549","#cf222e","#a40e26","#82071e","#660018","#4c0014"]
+  const YEL = ["#fff8c5","#fae17d","#eac54f","#d4a72c","#bf8700","#9a6700","#7d4e00","#633c01","#4d2d00","#3b2300"]
+  const PB = [ramp("--base-color-neutral-",N),ramp("--base-color-blue-",BLU),ramp("--base-color-green-",GRN),ramp("--base-color-red-",RED),ramp("--base-color-yellow-",YEL)].join("; ")
+  // as primer/primitives ships it: functional written as literals per theme
+  const PFL = `--fgColor-default: #1f2328; --fgColor-muted: #59636e; --fgColor-onEmphasis: #ffffff; --fgColor-onInverse: #ffffff; --fgColor-white: #ffffff; --fgColor-black: #1f2328; --fgColor-disabled: #818b98; --fgColor-link: #0969da; --fgColor-accent: #0969da; --fgColor-success: #1a7f37; --fgColor-attention: #9a6700; --fgColor-danger: #d1242f; --bgColor-default: #ffffff; --bgColor-muted: #f6f8fa; --bgColor-inset: #f6f8fa; --bgColor-emphasis: #25292e; --bgColor-inverse: #25292e; --bgColor-white: #ffffff; --bgColor-black: #1f2328; --bgColor-disabled: #eff2f5; --bgColor-accent-muted: #ddf4ff; --bgColor-accent-emphasis: #0969da; --bgColor-success-muted: #dafbe1; --bgColor-success-emphasis: #1f883d; --bgColor-attention-muted: #fff8c5; --bgColor-attention-emphasis: #9a6700; --bgColor-danger-muted: #ffebe9; --bgColor-danger-emphasis: #cf222e; --borderColor-default: #d1d9e0; --borderColor-muted: #d1d9e0b3; --borderColor-emphasis: #818b98; --borderColor-accent-emphasis: #0969da; --borderColor-danger-emphasis: #cf222e; --button-primary-fgColor-rest: #ffffff; --button-primary-bgColor-rest: #1f883d; --button-primary-bgColor-hover: #1c8139; --button-default-bgColor-rest: #f6f8fa; --button-default-bgColor-hover: #eff2f5; --control-borderColor-rest: #d1d9e0; --focus-outlineColor: #0969da; --overlay-backdrop-bgColor: #c8d1da66; --shadow-resting-small: 0 1px 1px 0 #1f23280a`
+  const PFD = `--fgColor-default: #f0f6fc; --fgColor-muted: #9198a1; --fgColor-onEmphasis: #ffffff; --fgColor-onInverse: #010409; --fgColor-white: #ffffff; --fgColor-black: #010409; --fgColor-disabled: #656c7699; --fgColor-link: #4493f8; --fgColor-accent: #4493f8; --fgColor-success: #3fb950; --fgColor-attention: #d29922; --fgColor-danger: #f85149; --bgColor-default: #0d1117; --bgColor-muted: #151b23; --bgColor-inset: #010409; --bgColor-emphasis: #3d444d; --bgColor-inverse: #ffffff; --bgColor-white: #ffffff; --bgColor-black: #010409; --bgColor-disabled: #212830; --bgColor-accent-muted: #388bfd1a; --bgColor-accent-emphasis: #1f6feb; --bgColor-success-muted: #2ea04326; --bgColor-success-emphasis: #238636; --bgColor-attention-muted: #bb800926; --bgColor-attention-emphasis: #9e6a03; --bgColor-danger-muted: #f851491a; --bgColor-danger-emphasis: #da3633; --borderColor-default: #3d444d; --borderColor-muted: #3d444db3; --borderColor-emphasis: #656c76; --borderColor-accent-emphasis: #1f6feb; --borderColor-danger-emphasis: #da3633; --button-primary-fgColor-rest: #ffffff; --button-primary-bgColor-rest: #238636; --button-primary-bgColor-hover: #29903b; --button-default-bgColor-rest: #212830; --button-default-bgColor-hover: #262c36; --control-borderColor-rest: #3d444d; --focus-outlineColor: #1f6feb; --overlay-backdrop-bgColor: #21283066`
+  const PSZ = `--base-size-2: 0.125rem; --base-size-4: 0.25rem; --base-size-6: 0.375rem; --base-size-8: 0.5rem; --base-size-12: 0.75rem; --base-size-16: 1rem; --base-size-20: 1.25rem; --base-size-24: 1.5rem; --base-size-32: 2rem; --borderRadius-small: 0.1875rem; --borderRadius-medium: 0.375rem; --borderRadius-large: 0.75rem; --stack-gap-condensed: 0.5rem; --stack-gap-normal: 1rem; --stack-gap-spacious: 1.5rem; --control-medium-paddingInline-normal: 0.75rem; --text-body-size-medium: 0.875rem; --text-body-size-small: 0.75rem; --text-title-size-medium: 1.25rem`
+  const prcss = `body{color:var(--fgColor-default);background-color:var(--bgColor-default)} .color-fg-muted{color:var(--fgColor-muted)} .Box--muted{color:var(--fgColor-muted);background-color:var(--bgColor-muted)} .Label--accent{color:var(--fgColor-accent);background-color:var(--bgColor-accent-muted)} .Label--success{color:var(--fgColor-success);background-color:var(--bgColor-success-muted)} .Label--attention{color:var(--fgColor-attention);background-color:var(--bgColor-attention-muted)} .Label--danger{color:var(--fgColor-danger);background-color:var(--bgColor-danger-muted)} .btn-primary{color:var(--button-primary-fgColor-rest);background-color:var(--button-primary-bgColor-rest)} .btn-primary:hover{background-color:var(--button-primary-bgColor-hover)} .State--closed{color:var(--fgColor-onEmphasis);background-color:var(--bgColor-danger-emphasis)} .State--open{color:var(--fgColor-onEmphasis);background-color:var(--bgColor-success-emphasis)} .btn{background-color:var(--button-default-bgColor-rest);border-color:var(--control-borderColor-rest);padding:var(--base-size-4) var(--base-size-16);border-radius:var(--borderRadius-medium);color:var(--fgColor-default)} .btn:hover{background-color:var(--button-default-bgColor-hover)} .btn:disabled{color:var(--fgColor-disabled);background-color:var(--bgColor-disabled)} .well{background-color:var(--bgColor-inset);border-color:var(--borderColor-muted)} a{color:var(--fgColor-link)} .em{background-color:var(--bgColor-emphasis);color:var(--fgColor-onEmphasis)} .ae{background-color:var(--bgColor-accent-emphasis);color:var(--fgColor-onEmphasis);border-color:var(--borderColor-accent-emphasis)} .att{background-color:var(--bgColor-attention-emphasis);color:var(--fgColor-onEmphasis)} .tip{background-color:var(--bgColor-inverse);color:var(--fgColor-onInverse)} :focus{outline-color:var(--focus-outlineColor)} hr{border-color:var(--borderColor-default)} .bd{border-color:var(--borderColor-emphasis)} .de{border-color:var(--borderColor-danger-emphasis)} .ov{background-color:var(--overlay-backdrop-bgColor)} .st{gap:var(--stack-gap-normal);font-size:var(--text-body-size-medium);padding:var(--base-size-8) var(--control-medium-paddingInline-normal)} .sm{font-size:var(--text-body-size-small);gap:var(--stack-gap-condensed);border-radius:var(--borderRadius-small)} .logo{color:var(--fgColor-white);background-color:var(--bgColor-black)}`
+  const PLs = '[data-color-mode="light"][data-light-theme="light"], [data-color-mode="auto"][data-light-theme="light"]', PDs = '[data-color-mode="dark"][data-dark-theme="dark"], [data-color-mode="auto"][data-light-theme="dark"]'
+  const C1 = run("C1. Primer primitives + functional (functional written as literals, as shipped)", [{scope:":root",decls:PB+"; "+PSZ},{scope:PLs,live:true,decls:PFL},{scope:PDs,live:false,decls:PFD}], prcss, [
+   {kind:"colour",value:"#59636e",rules:9,where:[".note",".meta"],tokens:["--base-color-neutral-9","--fgColor-muted"]},
+   {kind:"colour",value:"#0969da",rules:4,where:[".more"],tokens:["--base-color-blue-5","--fgColor-link","--fgColor-accent","--bgColor-accent-emphasis","--borderColor-accent-emphasis","--focus-outlineColor"]},
+   {kind:"space",value:"8px",rules:14,where:[".d-flex"],tokens:["--base-size-8","--stack-gap-condensed"]},
+   {kind:"colour",value:"#57606a",rules:3,where:[".old"],tokens:[]}])
+  // the same, functional referring to the primitives
+  const al = (s: string) => { const m = new Map<string,string>(); for (const [pre, vs] of [["neutral",N],["blue",BLU],["green",GRN],["red",RED],["yellow",YEL]] as const) vs.forEach((v,i)=>{ if(!m.has(v)) m.set(v,`var(--base-color-${pre}-${i})`) }); return s.replace(/#[0-9a-f]{6}\b(?![0-9a-f])/g, (h) => m.get(h) ?? h) }
+  const C2 = run("C2. Primer, light functional referring to primitives", [{scope:":root",decls:PB+"; "+PSZ},{scope:PLs,live:true,decls:al(PFL)}], prcss)
+
+  // ── D. Chakra v2 ──
+  const CG = ["#F7FAFC","#EDF2F7","#E2E8F0","#CBD5E0","#A0AEC0","#718096","#4A5568","#2D3748","#1A202C","#171923"]
+  const CB = ["#ebf8ff","#bee3f8","#90cdf4","#63b3ed","#4299e1","#3182ce","#2b6cb0","#2c5282","#2a4365","#1A365D"]
+  const CR = ["#FFF5F5","#FED7D7","#FEB2B2","#FC8181","#F56565","#E53E3E","#C53030","#9B2C2C","#822727","#63171B"]
+  const CT = ["#E6FFFA","#B2F5EA","#81E6D9","#4FD1C5","#38B2AC","#319795","#2C7A7B","#285E61","#234E52","#1D4044"]
+  const WA = [0.04,0.06,0.08,0.16,0.24,0.36,0.48,0.64,0.80,0.92]
+  const NUMS = [1,2,3,4,5,6,7,8,9,10,12,14,16,20,24,32]
+  const CH = [ramp("--chakra-colors-gray-",CG,T),ramp("--chakra-colors-blue-",CB,T),ramp("--chakra-colors-red-",CR,T),ramp("--chakra-colors-teal-",CT,T),ramp("--chakra-colors-whiteAlpha-",WA.map(a=>`rgba(255, 255, 255, ${a})`),T),ramp("--chakra-colors-blackAlpha-",WA.map(a=>`rgba(0, 0, 0, ${a})`),T),
+   `--chakra-colors-transparent: transparent; --chakra-colors-current: currentColor; --chakra-colors-black: #000000; --chakra-colors-white: #FFFFFF`,
+   ramp("--chakra-space-",NUMS.map(n=>`${n*0.25}rem`),NUMS), `--chakra-space-px: 1px; --chakra-space-0-5: 0.125rem; --chakra-space-1-5: 0.375rem; --chakra-space-2-5: 0.625rem; --chakra-space-3-5: 0.875rem`,
+   ramp("--chakra-sizes-",NUMS.map(n=>`${n*0.25}rem`),NUMS), `--chakra-sizes-px: 1px; --chakra-sizes-0-5: 0.125rem; --chakra-sizes-1-5: 0.375rem; --chakra-sizes-full: 100%; --chakra-sizes-xs: 20rem; --chakra-sizes-sm: 24rem; --chakra-sizes-md: 28rem; --chakra-sizes-container-sm: 640px; --chakra-sizes-container-md: 768px`,
+   `--chakra-radii-none: 0; --chakra-radii-sm: 0.125rem; --chakra-radii-base: 0.25rem; --chakra-radii-md: 0.375rem; --chakra-radii-lg: 0.5rem; --chakra-radii-full: 9999px; --chakra-fontSizes-xs: 0.75rem; --chakra-fontSizes-sm: 0.875rem; --chakra-fontSizes-md: 1rem; --chakra-fontSizes-lg: 1.125rem; --chakra-fontSizes-xl: 1.25rem; --chakra-fontSizes-2xl: 1.5rem; --chakra-fontSizes-3xl: 1.875rem; --chakra-zIndices-modal: 1400; --chakra-ring-color: rgba(66, 153, 225, 0.6)`].join("; ")
+  const CSL = `--chakra-colors-chakra-body-text: var(--chakra-colors-gray-800); --chakra-colors-chakra-body-bg: var(--chakra-colors-white); --chakra-colors-chakra-border-color: var(--chakra-colors-gray-200); --chakra-colors-chakra-inverse-text: var(--chakra-colors-white); --chakra-colors-chakra-subtle-bg: var(--chakra-colors-gray-100); --chakra-colors-chakra-subtle-text: var(--chakra-colors-gray-600); --chakra-colors-chakra-placeholder-color: var(--chakra-colors-gray-500); --chakra-colors-brand-primary: #3182ce; --chakra-colors-brand-surface: #F7FAFD`
+  const CSD = `--chakra-colors-chakra-body-text: var(--chakra-colors-whiteAlpha-900); --chakra-colors-chakra-body-bg: var(--chakra-colors-gray-800); --chakra-colors-chakra-border-color: var(--chakra-colors-whiteAlpha-300); --chakra-colors-chakra-inverse-text: var(--chakra-colors-gray-800); --chakra-colors-chakra-subtle-bg: var(--chakra-colors-gray-700); --chakra-colors-chakra-subtle-text: var(--chakra-colors-gray-400); --chakra-colors-chakra-placeholder-color: var(--chakra-colors-whiteAlpha-400)`
+  const chcss = `body{color:var(--chakra-colors-chakra-body-text);background:var(--chakra-colors-chakra-body-bg)} *{border-color:var(--chakra-colors-chakra-border-color)} ::placeholder{color:var(--chakra-colors-chakra-placeholder-color)} .css-1{background:var(--chakra-colors-blue-500);color:var(--chakra-colors-white);padding:var(--chakra-space-4);border-radius:var(--chakra-radii-md);font-size:var(--chakra-fontSizes-md)} .css-1:hover{background:var(--chakra-colors-blue-600)} .css-2{color:var(--chakra-colors-gray-500);background:var(--chakra-colors-gray-50);font-size:var(--chakra-fontSizes-sm)} .css-3{background:var(--chakra-colors-red-500);color:var(--chakra-colors-white);width:var(--chakra-sizes-10);height:var(--chakra-sizes-10)} .css-4{color:var(--chakra-colors-teal-500);background:var(--chakra-colors-white)} .css-5{background:var(--chakra-colors-gray-100);gap:var(--chakra-space-2);margin:var(--chakra-space-6)} .css-6{background:var(--chakra-colors-blackAlpha-600)} .css-7{box-shadow:0 0 0 3px var(--chakra-ring-color);max-width:var(--chakra-sizes-container-md)} .css-8{color:var(--chakra-colors-brand-primary);background:var(--chakra-colors-brand-surface)} .css-9{color:var(--chakra-colors-chakra-subtle-text);background:var(--chakra-colors-chakra-subtle-bg);border-radius:var(--chakra-radii-lg)} .css-10{color:var(--chakra-colors-gray-700);z-index:var(--chakra-zIndices-modal);font-size:var(--chakra-fontSizes-2xl)}`
+  const D = run("D. Chakra v2", [{scope:":host, :root, [data-theme]",decls:CH},{scope:".chakra-ui-light :host:not([data-theme]), .chakra-ui-light :root:not([data-theme]), .chakra-ui-light [data-theme]:not([data-theme]), [data-theme=light] :host:not([data-theme]), [data-theme=light] :root:not([data-theme]), [data-theme=light] [data-theme]:not([data-theme]), :host[data-theme=light], :root[data-theme=light], [data-theme][data-theme=light]",live:true,decls:CSL},{scope:".chakra-ui-dark :host:not([data-theme]), .chakra-ui-dark :root:not([data-theme]), .chakra-ui-dark [data-theme]:not([data-theme]), [data-theme=dark] :host:not([data-theme]), [data-theme=dark] :root:not([data-theme]), [data-theme=dark] [data-theme]:not([data-theme]), :host[data-theme=dark], :root[data-theme=dark], [data-theme][data-theme=dark]",live:false,decls:CSD}], chcss)
+
+  // ── E. Mantine v7 ──
+  const MG = ["#f8f9fa","#f1f3f5","#e9ecef","#dee2e6","#ced4da","#adb5bd","#868e96","#495057","#343a40","#212529"]
+  const MB = ["#e7f5ff","#d0ebff","#a5d8ff","#74c0fc","#4dabf7","#339af0","#228be6","#1c7ed6","#1971c2","#1864ab"]
+  const MR = ["#fff5f5","#ffe3e3","#ffc9c9","#ffa8a8","#ff8787","#ff6b6b","#fa5252","#f03e3e","#e03131","#c92a2a"]
+  const MD = ["#C9C9C9","#b8b8b8","#828282","#696969","#424242","#3b3b3b","#2e2e2e","#242424","#1f1f1f","#141414"]
+  const MRoot = [ramp("--mantine-color-gray-",MG),ramp("--mantine-color-blue-",MB),ramp("--mantine-color-red-",MR),ramp("--mantine-color-dark-",MD),`--mantine-color-white: #fff; --mantine-color-black: #000; --mantine-primary-color-filled: var(--mantine-color-blue-filled); --mantine-primary-color-filled-hover: var(--mantine-color-blue-filled-hover); --mantine-primary-color-light: var(--mantine-color-blue-light); --mantine-primary-color-light-hover: var(--mantine-color-blue-light-hover); --mantine-primary-color-light-color: var(--mantine-color-blue-light-color)`,
+   [0,1,2,3,4,5,6,7,8,9].map(i=>`--mantine-primary-color-${i}: var(--mantine-color-blue-${i})`).join("; "),
+   `--mantine-spacing-xs: 0.625rem; --mantine-spacing-sm: 0.75rem; --mantine-spacing-md: 1rem; --mantine-spacing-lg: 1.25rem; --mantine-spacing-xl: 2rem; --mantine-radius-xs: 0.125rem; --mantine-radius-sm: 0.25rem; --mantine-radius-md: 0.5rem; --mantine-radius-default: 0.25rem; --mantine-font-size-xs: 0.75rem; --mantine-font-size-sm: 0.875rem; --mantine-font-size-md: 1rem; --mantine-font-size-lg: 1.125rem; --mantine-h1-font-size: 2.125rem; --mantine-h2-font-size: 1.625rem; --mantine-scale: 1`].join("; ")
+  const ML = `--mantine-color-scheme: light; --mantine-color-bright: var(--mantine-color-black); --mantine-color-text: #000; --mantine-color-body: #fff; --mantine-color-error: var(--mantine-color-red-6); --mantine-color-placeholder: var(--mantine-color-gray-5); --mantine-color-anchor: var(--mantine-color-blue-6); --mantine-color-default: var(--mantine-color-white); --mantine-color-default-hover: var(--mantine-color-gray-0); --mantine-color-default-color: var(--mantine-color-black); --mantine-color-default-border: var(--mantine-color-gray-4); --mantine-color-dimmed: var(--mantine-color-gray-6); --mantine-color-disabled: var(--mantine-color-gray-2); --mantine-color-disabled-color: var(--mantine-color-gray-5); --mantine-color-blue-text: var(--mantine-color-blue-filled); --mantine-color-blue-filled: var(--mantine-color-blue-6); --mantine-color-blue-filled-hover: var(--mantine-color-blue-7); --mantine-color-blue-light: rgba(34, 139, 230, 0.1); --mantine-color-blue-light-hover: rgba(34, 139, 230, 0.12); --mantine-color-blue-light-color: var(--mantine-color-blue-6); --mantine-color-blue-outline: var(--mantine-color-blue-6); --mantine-color-red-text: var(--mantine-color-red-filled); --mantine-color-red-filled: var(--mantine-color-red-6); --mantine-color-red-filled-hover: var(--mantine-color-red-7); --mantine-color-red-light: rgba(250, 82, 82, 0.1); --mantine-color-red-light-color: var(--mantine-color-red-6); --mantine-color-gray-filled: var(--mantine-color-gray-6); --mantine-color-gray-light: rgba(134, 142, 150, 0.1); --mantine-color-gray-light-color: var(--mantine-color-gray-6); --mantine-color-dark-filled: var(--mantine-color-dark-6)`
+  const MDk = `--mantine-color-scheme: dark; --mantine-color-bright: var(--mantine-color-white); --mantine-color-text: var(--mantine-color-dark-0); --mantine-color-body: var(--mantine-color-dark-7); --mantine-color-error: var(--mantine-color-red-8); --mantine-color-placeholder: var(--mantine-color-dark-3); --mantine-color-anchor: var(--mantine-color-blue-4); --mantine-color-default: var(--mantine-color-dark-6); --mantine-color-default-hover: var(--mantine-color-dark-5); --mantine-color-default-color: var(--mantine-color-white); --mantine-color-default-border: var(--mantine-color-dark-4); --mantine-color-dimmed: var(--mantine-color-dark-2); --mantine-color-disabled: var(--mantine-color-dark-6); --mantine-color-disabled-color: var(--mantine-color-dark-3); --mantine-color-blue-text: var(--mantine-color-blue-4); --mantine-color-blue-filled: var(--mantine-color-blue-8); --mantine-color-blue-filled-hover: var(--mantine-color-blue-9); --mantine-color-blue-light: rgba(34, 139, 230, 0.15); --mantine-color-blue-light-hover: rgba(34, 139, 230, 0.2); --mantine-color-blue-light-color: var(--mantine-color-blue-3); --mantine-color-blue-outline: var(--mantine-color-blue-4); --mantine-color-red-text: var(--mantine-color-red-4); --mantine-color-red-filled: var(--mantine-color-red-8); --mantine-color-red-filled-hover: var(--mantine-color-red-9); --mantine-color-red-light: rgba(250, 82, 82, 0.15); --mantine-color-red-light-color: var(--mantine-color-red-3); --mantine-color-gray-filled: var(--mantine-color-gray-8); --mantine-color-gray-light: rgba(134, 142, 150, 0.15); --mantine-color-gray-light-color: var(--mantine-color-gray-3); --mantine-color-dark-filled: var(--mantine-color-dark-8)`
+  const mcss = `body{color:var(--mantine-color-text);background-color:var(--mantine-color-body);font-size:var(--mantine-font-size-md)} .m-btn{background:var(--mantine-primary-color-filled);color:var(--mantine-color-white);padding:var(--mantine-spacing-md);border-radius:var(--mantine-radius-default)} .m-btn:hover{background:var(--mantine-primary-color-filled-hover)} .m-btn[data-variant=light]{background:var(--mantine-primary-color-light);color:var(--mantine-primary-color-light-color)} .m-btn[data-variant=light]:hover{background:var(--mantine-primary-color-light-hover)} .m-btn[data-variant=default]{background:var(--mantine-color-default);color:var(--mantine-color-default-color);border-color:var(--mantine-color-default-border)} .m-btn[data-variant=default]:hover{background:var(--mantine-color-default-hover)} .m-btn:disabled{background:var(--mantine-color-disabled);color:var(--mantine-color-disabled-color)} .m-dim{color:var(--mantine-color-dimmed);background:var(--mantine-color-body);font-size:var(--mantine-font-size-sm)} .m-err{color:var(--mantine-color-error);background:var(--mantine-color-body)} a{color:var(--mantine-color-anchor)} ::placeholder{color:var(--mantine-color-placeholder)} .m-badge-red{background:var(--mantine-color-red-filled);color:var(--mantine-color-white)} .m-badge-red-l{background:var(--mantine-color-red-light);color:var(--mantine-color-red-light-color)} .m-t{color:var(--mantine-color-blue-text)} .m-o{border-color:var(--mantine-color-blue-outline)} .m-g{background:var(--mantine-color-gray-1);gap:var(--mantine-spacing-xs) var(--mantine-spacing-sm);border-radius:var(--mantine-radius-md)} .m-g2{border-color:var(--mantine-color-gray-3);color:var(--mantine-color-gray-7);background:var(--mantine-color-gray-0)} h1{font-size:var(--mantine-h1-font-size);color:var(--mantine-color-bright)} .app-hero{background:var(--mantine-color-blue-6);color:var(--mantine-color-white);margin:var(--mantine-spacing-xl)} .app-pill{background:var(--mantine-primary-color-0);color:var(--mantine-primary-color-9)}`
+  const E = run("E. Mantine v7", [{scope:":root",decls:MRoot},{scope:':root[data-mantine-color-scheme="light"]',live:true,decls:ML},{scope:':root[data-mantine-color-scheme="dark"]',live:false,decls:MDk}], mcss, [
+   {kind:"colour",value:"#228be6",rules:5,where:[".app-link",".app-icon"],tokens:["--mantine-color-blue-6"]},
+   {kind:"space",value:"16px",rules:8,where:[".app-card"],tokens:["--mantine-spacing-md"]},
+   {kind:"radius",value:"4px",rules:6,where:[".app-chip"],tokens:["--mantine-radius-sm","--mantine-radius-default"]}])
+
+  // ── F. Pico (classless) ──
+  const PIL = `--pico-background-color: #fff; --pico-color: #373c44; --pico-text-selection-color: rgba(2, 154, 232, 0.25); --pico-muted-color: #646b79; --pico-muted-border-color: #e7eaf0; --pico-primary: #0172ad; --pico-primary-background: #0172ad; --pico-primary-border: var(--pico-primary-background); --pico-primary-underline: rgba(1, 114, 173, 0.5); --pico-primary-hover: #015887; --pico-primary-hover-background: #02659a; --pico-primary-hover-border: var(--pico-primary-hover-background); --pico-primary-focus: rgba(2, 154, 232, 0.5); --pico-primary-inverse: #fff; --pico-secondary: #5d6b89; --pico-secondary-background: #525f7a; --pico-secondary-border: var(--pico-secondary-background); --pico-secondary-hover: #48536b; --pico-secondary-hover-background: #48536b; --pico-secondary-inverse: #fff; --pico-contrast: #181c25; --pico-contrast-background: #181c25; --pico-contrast-hover: #000; --pico-contrast-hover-background: #000; --pico-contrast-inverse: #fff; --pico-h1-color: #2d3138; --pico-h2-color: #373c44; --pico-h3-color: #424751; --pico-h4-color: #4d535e; --pico-h5-color: #5c6370; --pico-h6-color: #646b79; --pico-mark-background-color: #fde7c0; --pico-mark-color: #0f1114; --pico-ins-color: #1d6a54; --pico-del-color: #883935; --pico-blockquote-border-color: var(--pico-muted-border-color); --pico-blockquote-footer-color: var(--pico-muted-color); --pico-button-box-shadow: 0 0 0 rgba(0, 0, 0, 0); --pico-table-border-color: var(--pico-muted-border-color); --pico-table-row-stripped-background-color: rgba(111, 120, 135, 0.0375); --pico-code-background-color: #f3f5f7; --pico-code-color: #646b79; --pico-code-kbd-background-color: var(--pico-color); --pico-code-kbd-color: var(--pico-background-color); --pico-form-element-background-color: #fbfcfc; --pico-form-element-selected-background-color: #dfe3eb; --pico-form-element-border-color: #cfd5e2; --pico-form-element-color: #23262c; --pico-form-element-placeholder-color: var(--pico-muted-color); --pico-form-element-active-background-color: #fff; --pico-form-element-active-border-color: var(--pico-primary-border); --pico-form-element-focus-color: var(--pico-primary-border); --pico-form-element-disabled-opacity: 0.5; --pico-form-element-invalid-border-color: #b86a6b; --pico-form-element-invalid-active-border-color: #c84f48; --pico-form-element-valid-border-color: #4c9b8a; --pico-form-element-valid-active-border-color: #279977; --pico-switch-background-color: #bfc7d9; --pico-switch-checked-background-color: var(--pico-primary-background); --pico-switch-color: #fff; --pico-range-border-color: #dfe3eb; --pico-range-thumb-color: var(--pico-secondary-background); --pico-card-background-color: var(--pico-background-color); --pico-card-border-color: var(--pico-muted-border-color); --pico-card-sectioning-background-color: #fbfcfc; --pico-dropdown-background-color: #fff; --pico-dropdown-border-color: #eff1f4; --pico-dropdown-color: var(--pico-color); --pico-dropdown-hover-background-color: #eff1f4; --pico-modal-overlay-background-color: rgba(232, 234, 237, 0.75); --pico-progress-background-color: #dfe3eb; --pico-progress-color: var(--pico-primary-background); --pico-tooltip-background-color: var(--pico-contrast-background); --pico-tooltip-color: var(--pico-contrast-inverse)`
+  const PID = `--pico-background-color: #13171f; --pico-color: #c2c7d0; --pico-text-selection-color: rgba(1, 170, 255, 0.1875); --pico-muted-color: #7b8495; --pico-muted-border-color: #202632; --pico-primary: #01aaff; --pico-primary-background: #0172ad; --pico-primary-border: var(--pico-primary-background); --pico-primary-underline: rgba(1, 170, 255, 0.5); --pico-primary-hover: #79c0ff; --pico-primary-hover-background: #017fc0; --pico-primary-hover-border: var(--pico-primary-hover-background); --pico-primary-focus: rgba(1, 170, 255, 0.375); --pico-primary-inverse: #fff; --pico-secondary: #969eaf; --pico-secondary-background: #525f7a; --pico-secondary-border: var(--pico-secondary-background); --pico-secondary-hover: #b3b9c5; --pico-secondary-hover-background: #5d6b89; --pico-secondary-inverse: #fff; --pico-contrast: #dfe3eb; --pico-contrast-background: #eff1f4; --pico-contrast-hover: #fff; --pico-contrast-hover-background: #fff; --pico-contrast-inverse: #000; --pico-h1-color: #f0f1f3; --pico-h2-color: #e0e3e7; --pico-h3-color: #c2c7d0; --pico-h4-color: #b3b9c5; --pico-h5-color: #a4acba; --pico-h6-color: #8891a4; --pico-mark-background-color: #014063; --pico-mark-color: #fff; --pico-ins-color: #62af9a; --pico-del-color: #ce7e7b; --pico-code-background-color: #1a1f28; --pico-code-color: #8891a4; --pico-form-element-background-color: #1c212c; --pico-form-element-selected-background-color: #2a3140; --pico-form-element-border-color: #2a3140; --pico-form-element-color: #e0e3e7; --pico-form-element-active-background-color: #1a1f28; --pico-form-element-invalid-border-color: #964a50; --pico-form-element-invalid-active-border-color: #b7403b; --pico-form-element-valid-border-color: #2a7b6f; --pico-form-element-valid-active-border-color: #16896a; --pico-switch-background-color: #333c4e; --pico-switch-color: #fff; --pico-range-border-color: #202632; --pico-card-background-color: #181c25; --pico-card-sectioning-background-color: #1a1f28; --pico-dropdown-background-color: #181c25; --pico-dropdown-border-color: #202632; --pico-dropdown-hover-background-color: #202632; --pico-modal-overlay-background-color: rgba(8, 9, 10, 0.75); --pico-progress-background-color: #202632`
+  const PIS = `--pico-font-size: 100%; --pico-line-height: 1.5; --pico-border-radius: 0.25rem; --pico-border-width: 0.0625rem; --pico-outline-width: 0.125rem; --pico-spacing: 1rem; --pico-typography-spacing-vertical: 1rem; --pico-block-spacing-vertical: var(--pico-spacing); --pico-block-spacing-horizontal: var(--pico-spacing); --pico-form-element-spacing-vertical: 0.75rem; --pico-form-element-spacing-horizontal: 1rem; --pico-nav-element-spacing-vertical: 1rem; --pico-nav-element-spacing-horizontal: 0.5rem; --pico-transition: 0.2s ease-in-out`
+  const picss = `body{color:var(--pico-color);background-color:var(--pico-background-color);font-size:var(--pico-font-size);line-height:var(--pico-line-height)} a{color:var(--pico-primary);text-decoration-color:var(--pico-primary-underline)} a:hover{color:var(--pico-primary-hover)} button{color:var(--pico-primary-inverse);background-color:var(--pico-primary-background);border-color:var(--pico-primary-border);border-radius:var(--pico-border-radius);padding:var(--pico-form-element-spacing-vertical) var(--pico-form-element-spacing-horizontal);box-shadow:var(--pico-button-box-shadow);transition:var(--pico-transition)} button:hover{background-color:var(--pico-primary-hover-background);border-color:var(--pico-primary-hover-border)} button:focus{box-shadow:0 0 0 var(--pico-outline-width) var(--pico-primary-focus)} .secondary{color:var(--pico-secondary-inverse);background-color:var(--pico-secondary-background);border-color:var(--pico-secondary-border)} .secondary:hover{background-color:var(--pico-secondary-hover-background)} .contrast{color:var(--pico-contrast-inverse);background-color:var(--pico-contrast-background)} .contrast:hover{background-color:var(--pico-contrast-hover-background)} a.secondary{color:var(--pico-secondary)} a.secondary:hover{color:var(--pico-secondary-hover)} a.contrast{color:var(--pico-contrast)} a.contrast:hover{color:var(--pico-contrast-hover)} h1{color:var(--pico-h1-color);margin-bottom:var(--pico-typography-spacing-vertical)} h2{color:var(--pico-h2-color)} h3{color:var(--pico-h3-color)} h4{color:var(--pico-h4-color)} h5{color:var(--pico-h5-color)} h6{color:var(--pico-h6-color)} mark{color:var(--pico-mark-color);background-color:var(--pico-mark-background-color)} ins{color:var(--pico-ins-color)} del{color:var(--pico-del-color)} blockquote{border-color:var(--pico-blockquote-border-color)} blockquote footer{color:var(--pico-blockquote-footer-color)} small{color:var(--pico-muted-color)} hr{border-color:var(--pico-muted-border-color)} ::selection{background-color:var(--pico-text-selection-color)} th,td{border-color:var(--pico-table-border-color)} tr:nth-child(odd){background-color:var(--pico-table-row-stripped-background-color)} code{color:var(--pico-code-color);background-color:var(--pico-code-background-color)} kbd{color:var(--pico-code-kbd-color);background-color:var(--pico-code-kbd-background-color)} input{color:var(--pico-form-element-color);background-color:var(--pico-form-element-background-color);border-color:var(--pico-form-element-border-color)} input:focus{background-color:var(--pico-form-element-active-background-color);border-color:var(--pico-form-element-active-border-color);box-shadow:0 0 0 var(--pico-outline-width) var(--pico-form-element-focus-color)} input::placeholder{color:var(--pico-form-element-placeholder-color)} input:disabled{opacity:var(--pico-form-element-disabled-opacity)} input[aria-invalid=true]{border-color:var(--pico-form-element-invalid-border-color)} input[aria-invalid=true]:focus{border-color:var(--pico-form-element-invalid-active-border-color)} input[aria-invalid=false]{border-color:var(--pico-form-element-valid-border-color)} input[aria-invalid=false]:focus{border-color:var(--pico-form-element-valid-active-border-color)} [type=checkbox][role=switch]{background-color:var(--pico-switch-background-color)} [type=checkbox][role=switch]:checked{background-color:var(--pico-switch-checked-background-color)} [type=checkbox][role=switch]::before{background-color:var(--pico-switch-color)} [type=range]{border-color:var(--pico-range-border-color)} [type=range]::-webkit-slider-thumb{background-color:var(--pico-range-thumb-color)} select option:checked{background-color:var(--pico-form-element-selected-background-color)} article{background-color:var(--pico-card-background-color);border-color:var(--pico-card-border-color);padding:var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal)} article header{background-color:var(--pico-card-sectioning-background-color)} details ul{background-color:var(--pico-dropdown-background-color);border-color:var(--pico-dropdown-border-color);color:var(--pico-dropdown-color)} details li:hover{background-color:var(--pico-dropdown-hover-background-color)} dialog{background-color:var(--pico-modal-overlay-background-color)} progress{background-color:var(--pico-progress-background-color);color:var(--pico-progress-color)} [data-tooltip]::before{color:var(--pico-tooltip-color);background-color:var(--pico-tooltip-background-color)} nav li{padding:var(--pico-nav-element-spacing-vertical) var(--pico-nav-element-spacing-horizontal);border-width:var(--pico-border-width)}`
+  const PLs2 = ':root:not([data-theme=dark]), [data-theme=light]'
+  const F = run("F. Pico (classless)", [{scope:":root",decls:PIS},{scope:PLs2,live:true,decls:PIL},{scope:"@media only screen and (prefers-color-scheme: dark) :root:not([data-theme])",live:false,decls:PID},{scope:"[data-theme=dark]",live:false,decls:PID}], picss, [
+   {kind:"colour",value:"#0172ad",rules:3,where:[".site-nav a",".cta"],tokens:["--pico-primary","--pico-primary-background"]},
+   {kind:"space",value:"16px",rules:7,where:[".hero",".grid"],tokens:["--pico-spacing","--pico-typography-spacing-vertical","--pico-form-element-spacing-horizontal","--pico-nav-element-spacing-vertical"]},
+   {kind:"colour",value:"#646b79",rules:4,where:[".byline"],tokens:["--pico-muted-color","--pico-h6-color","--pico-code-color"]}])
+
+  // ── G. DTCG / Style Dictionary: ref / sys / comp ──
+  const RB = ["#eff6ff","#dbeafe","#bfdbfe","#93c5fd","#60a5fa","#3b82f6","#2563eb","#1d4ed8","#1e40af","#1e3a8a"]
+  const RN = ["#fafafa","#f5f5f5","#e5e5e5","#d4d4d4","#a3a3a3","#737373","#525252","#404040","#262626","#171717"]
+  const RR = ["#fef2f2","#fee2e2","#fecaca","#fca5a5","#f87171","#ef4444","#dc2626","#b91c1c","#991b1b","#7f1d1d"]
+  const REF = [ramp("--ref-color-blue-",RB,T),ramp("--ref-color-neutral-",RN,T),ramp("--ref-color-red-",RR,T),`--ref-color-white: #ffffff; --ref-color-black: #000000; --ref-space-1: 4px; --ref-space-2: 8px; --ref-space-3: 12px; --ref-space-4: 16px; --ref-space-6: 24px; --ref-space-8: 32px; --ref-radius-1: 2px; --ref-radius-2: 4px; --ref-radius-3: 8px; --ref-font-size-1: 12px; --ref-font-size-2: 14px; --ref-font-size-3: 16px; --ref-font-size-4: 20px`].join("; ")
+  const SYS = `--sys-color-primary: var(--ref-color-blue-600); --sys-color-primary-hover: var(--ref-color-blue-700); --sys-color-on-primary: var(--ref-color-white); --sys-color-surface: var(--ref-color-white); --sys-color-surface-variant: var(--ref-color-neutral-100); --sys-color-on-surface: var(--ref-color-neutral-900); --sys-color-on-surface-variant: var(--ref-color-neutral-500); --sys-color-outline: var(--ref-color-neutral-300); --sys-color-error: var(--ref-color-red-600); --sys-color-on-error: var(--ref-color-white); --sys-color-error-container: var(--ref-color-red-100); --sys-color-on-error-container: var(--ref-color-red-900); --sys-color-scrim: rgba(0, 0, 0, 0.4); --sys-space-inset-md: var(--ref-space-4); --sys-space-stack-sm: var(--ref-space-2); --sys-radius-control: var(--ref-radius-2); --sys-font-size-body: var(--ref-font-size-2)`
+  const SYSD = `--sys-color-primary: var(--ref-color-blue-400); --sys-color-primary-hover: var(--ref-color-blue-300); --sys-color-on-primary: var(--ref-color-neutral-900); --sys-color-surface: var(--ref-color-neutral-900); --sys-color-surface-variant: var(--ref-color-neutral-800); --sys-color-on-surface: var(--ref-color-neutral-50); --sys-color-on-surface-variant: var(--ref-color-neutral-400); --sys-color-outline: var(--ref-color-neutral-700); --sys-color-error: var(--ref-color-red-400); --sys-color-on-error: var(--ref-color-neutral-900); --sys-color-error-container: var(--ref-color-red-900)`
+  const COMP = `--comp-button-primary-bg: var(--sys-color-primary); --comp-button-primary-bg-hover: var(--sys-color-primary-hover); --comp-button-primary-fg: var(--sys-color-on-primary); --comp-button-radius: var(--sys-radius-control); --comp-button-padding-x: var(--sys-space-inset-md); --comp-card-bg: var(--sys-color-surface); --comp-card-border: var(--sys-color-outline); --comp-input-border: var(--ref-color-neutral-400); --comp-input-placeholder: #a3a3a3; --comp-alert-error-bg: var(--sys-color-error-container); --comp-alert-error-fg: var(--sys-color-on-error-container); --comp-badge-bg: #2564eb; --comp-tooltip-bg: var(--ref-color-neutral-800)`
+  const gcss = `body{color:var(--sys-color-on-surface);background-color:var(--sys-color-surface);font-size:var(--sys-font-size-body)} .btn{background-color:var(--comp-button-primary-bg);color:var(--comp-button-primary-fg);border-radius:var(--comp-button-radius);padding:var(--sys-space-stack-sm) var(--comp-button-padding-x)} .btn:hover{background-color:var(--comp-button-primary-bg-hover)} .card{background-color:var(--comp-card-bg);border-color:var(--comp-card-border);color:var(--sys-color-on-surface-variant)} input{border-color:var(--comp-input-border)} input::placeholder{color:var(--comp-input-placeholder);background-color:var(--sys-color-surface)} .alert{background-color:var(--comp-alert-error-bg);color:var(--comp-alert-error-fg)} .err{color:var(--sys-color-error);background-color:var(--sys-color-surface)} .errbtn{background-color:var(--sys-color-error);color:var(--sys-color-on-error)} .badge{background-color:var(--comp-badge-bg);color:var(--sys-color-on-primary)} .tip{background-color:var(--comp-tooltip-bg);color:var(--sys-color-surface)} .well{background-color:var(--sys-color-surface-variant);color:var(--sys-color-on-surface-variant)} .scrim{background-color:var(--sys-color-scrim)} .hack{color:var(--ref-color-blue-600);margin:var(--ref-space-6)}`
+  const G1 = run("G1. DTCG ref/sys/comp with references kept, .dark", [{scope:":root",decls:REF+"; "+SYS+"; "+COMP},{scope:".dark",decls:SYSD}], gcss, [
+   {kind:"colour",value:"#2563eb",rules:4,where:[".promo",".nav .active"],tokens:["--ref-color-blue-600"]},
+   {kind:"space",value:"16px",rules:6,where:[".page"],tokens:["--ref-space-4"]}])
+  // flattened: Style Dictionary with outputReferences off
+  const flat = (decls: string, defs: string) => { const m = new Map<string,string>(); for (const d of defs.split(";")) { const i = d.indexOf(":"); if (i>0) m.set(d.slice(0,i).trim(), d.slice(i+1).trim()) } const res = (v: string, n=0): string => n>6? v : v.replace(/var\((--[\w-]+)\)/g, (_, k) => res(m.get(k) ?? `var(${k})`, n+1)); return decls.split(";").map(d => { const i = d.indexOf(":"); return d.slice(0,i)+": "+res(d.slice(i+1).trim()) }).join(";") }
+  const ALL = REF+"; "+SYS+"; "+COMP
+  const G2 = run("G2. DTCG flattened (outputReferences off): every tier written out", [{scope:":root",decls:flat(ALL, ALL)},{scope:".dark",decls:flat(SYSD, REF)}], gcss)
+  return { A, B, C1, C2, D, E, F, G1, G2, LS, DS, PLs, PDs }
+})()
+const tokensOf = (p: Probe) => page(p.sheet, p.css).tokens
+const said = (p: Probe) => { const { tokens, pairs } = page(p.sheet, p.css); return suggest(tokens, p.loose, pairs) }
+// The principle the round holds to: when in doubt a name is a use, not a palette's. A palette
+// taken for uses loses a line; uses taken for a palette make wrong lines under four headings and
+// in stepFor.
+test("the principle: no name of a use is taken for the palette's, and the palettes' own all are", () => {
+  const USES = [
+    "--ds-text", "--ds-text-accent-blue", "--ds-text-accent-gray", "--ds-background-neutral", "--ds-background-accent-blue-subtle", "--ds-icon-accent-blue", "--ds-border-accent-gray", "--ds-link-pressed", "--ds-surface", "--ds-background-brand-bold",
+    "--fgColor-default", "--fgColor-white", "--fgColor-black", "--fgColor-neutral", "--bgColor-white", "--bgColor-black", "--bgColor-neutral-muted", "--borderColor-neutral-emphasis", "--button-primary-bgColor-rest",
+    "--p-color-bg", "--p-color-bg-surface", "--p-color-bg-fill-brand", "--p-color-text", "--p-color-icon-secondary", "--p-color-border",
+    "--cds-background", "--cds-layer-01", "--cds-layer-02", "--cds-layer-03", "--cds-text-primary", "--cds-border-strong-01", "--cds-support-error", "--cds-link-primary", "--cds-icon-primary", "--cds-field-01",
+    "--background", "--foreground", "--primary", "--primary-foreground", "--muted-foreground", "--card", "--ring", "--destructive",
+    "--md-sys-color-primary", "--md-sys-color-on-primary", "--md-sys-color-surface", "--md-sys-color-surface-container-high", "--md-sys-color-outline",
+    "--mantine-color-text", "--mantine-color-body", "--mantine-primary-color-filled",
+    // (…and those of the reviewer's own probes: a use's word before a colour's, a colour's word that is a use's, numbered uses.)
+    "--text-neutral", "--text-white", "--bg-white", "--bg-black", "--icon-gold", "--badge-gold", "--ink", "--neutral", "--level-1", "--level-2", "--level-3",
+    "--elevation-1", "--elevation-2", "--elevation-3", "--elevation-4", "--elevation-5",
+  ]
+  // (Each a colour of its own, and going one way as a ramp's would: only the names tell.)
+  const uses = USES.map((name, i) => col(name, write("hex", { l: 0.96 - (0.8 * i) / USES.length, c: 0.03, h: 250 })))
+  const N12 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], TW = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950], H = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900], N10 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const palette = [
+    ...ramp("--color-red-", TW, 25), ...ramp("--color-neutral-", TW, 0), col("--color-white", "#ffffff"), col("--color-black", "#000000"),
+    ...ramp("--tomato-", N12, 30), ...ramp("--gray-a", N12, 280), ...ramp("--black-a", N12, 0),
+    ...ramp("--gray-", [0, ...N12], 250), ...ramp("--indigo-", [0, ...N12], 270),
+    col("--bs-blue", "#0d6efd"), col("--bs-white", "#fffffe"), col("--bs-gray-dark", "#343a40"), ...ramp("--bs-gray-", [100, 200, 300, 400, 500, 600, 700, 800, 900], 240),
+    ...ramp("--md-ref-palette-primary", [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99, 100].reverse(), 300), ...ramp("--md-ref-palette-neutral-variant", [10, 50, 90].reverse(), 290),
+    ...ramp("--base-color-neutral-", [...N10, 10, 11, 12, 13], 255), ...ramp("--base-color-blue-", N10, 258),
+    ...ramp("--chakra-colors-gray-", H, 245), ...ramp("--chakra-colors-whiteAlpha-", H, 0),
+    ...ramp("--mantine-color-blue-", N10, 252), ...ramp("--mantine-color-dark-", N10, 0), col("--mantine-color-white", "#fefefe"),
+    ...ramp("--ref-color-blue-", H, 262), col("--ref-color-white", "#fdfdfd"), col("--palette-text-500", "#777777"),
+  ]
+  assert.ok(USES.length >= 40 && palette.length >= 40)
+  const names = (ts: Token[]) => ts.map((t) => t.name)
+  // Alone, and beside palettes whose names begin as theirs do.
+  assert.deepEqual([...paletteNames(uses)], [])
+  const both = paletteNames([...palette, ...uses])
+  assert.deepEqual(USES.filter((n) => both.has(n)), [])
+  assert.deepEqual(names(palette).filter((n) => !both.has(n)), [])
+  assert.deepEqual(names(palette).filter((n) => !paletteNames(palette).has(n)), [])
+})
+
+test("i. a use's word before a colour's makes a use: no palette of Atlassian's or Primer's uses, nor of --text-white", () => {
+  // His K4: uses whose last word is a colour's, and no palette on the page. Nothing to say.
+  const k4 = sys([{ scope: ":root", decls: `--text-white: #ffffff; --bg-white: #ffffff; --bg-black: #111111; --text-neutral: #555555; --border-neutral: #555555; --bg-neutral: #f4f4f4; --icon-gold: #b8860b; --badge-gold: #b8860b; --card: #ffffff; --page: #f4f4f4; --body: #555555` }], `body{color:var(--body);background:var(--page)} .c{background:var(--card);color:var(--text-neutral);border-color:var(--border-neutral)} .b{background:var(--bg-black);color:var(--text-white)} .g{fill:var(--icon-gold);background:var(--badge-gold)} .w{background:var(--bg-white)} .n{background:var(--bg-neutral)}`)
+  assert.deepEqual(titles(k4), [])
+  // Atlassian: `--ds-text-accent-blue` is no step to refer --ds-link-pressed to; nothing is "the palette's".
+  const a = tokensOf(R4.B)
+  assert.deepEqual([...paletteNames(a)], [])
+  assert.equal(stepFor(a, parse("#0055CC")!, R4.LS, undefined, "--ds-link-pressed"), undefined)
+  assert.equal(stepFor(a, parse("#44546F")!, R4.LS, undefined, "--ds-icon"), undefined)
+  for (const g of [REFER, SAME, NO_PALETTE, NEAR]) assert.deepEqual(in_(said(R4.B), g), [])
+  // Primer: the primitives are the palette, --fgColor-white and --bgColor-black are uses of it.
+  const p = tokensOf(R4.C1)
+  assert.deepEqual([...paletteNames(p)].filter((n) => !n.startsWith("--base-color-")), [])
+  assert.equal(stepFor(p, parse("#ffffff")!, R4.PLs, undefined, "--bgColor-default")?.name, "--base-color-neutral-0")
+  assert.equal(stepFor(p, parse("#1f2328")!, R4.PLs, undefined, "--fgColor-default")?.name, "--base-color-neutral-13")
+  assert.deepEqual(in_(said(R4.C1), SAME), [])
+  // His a1: --elevation-1 … -5 and --level-1 … -3 are tiers of uses, and --ink alone is a text's colour.
+  const a1 = sys([{ scope: ":root", decls: `--surface-1: #ffffff; --surface-2: #f7f7f7; --surface-3: #efefef; --surface-4: #e5e5e5; --surface-5: #dcdcdc; --elevation-1: #1a1a1a; --elevation-2: #222222; --elevation-3: #2a2a2a; --elevation-4: #323232; --elevation-5: #3a3a3a; --level-1: #111; --level-2: #222; --level-3: #333; --tone-1: #fafafa; --tone-2: #eeeeee; --tone-3: #cccccc; --tone-4: #999999; --tone-5: #555555; --tone-6: #222222; --card: #f7f7f7; --line: #e5e5e5; --nav: #222222; --ink: #222222; --rule: #cccccc` }], `.a{background:var(--card);border-color:var(--line);color:var(--ink)} .n{background:var(--nav);color:var(--surface-1)} .s{background:var(--surface-2)} .e{background:var(--elevation-2)} .t{color:var(--tone-5);border-color:var(--rule)}`)
+  assert.deepEqual(titles(a1), [
+    "--surface-3 (#efefef) is almost --tone-2 (#eeeeee)",
+    // (Two uses a hair apart, not "--level-3 is almost the palette's --elevation-4".)
+    "--elevation-4 (#323232) and --level-3 (#333) are almost the same colour",
+    "4 variables write out #222222, which is --tone-6",
+    "--rule writes out #cccccc, which is --tone-3",
+    "--elevation-*: 3 of 5 unused",
     "No rule uses 3 variables",
+    "2 steps of the palette's scales are not used yet",
+  ])
+  // A tier's word before wins over a use's after it; a use's before it does not lose to it.
+  const fam = (base: string) => ramp(base, [100, 200, 300, 400, 500], 250)
+  assert.equal(paletteNames(fam("--palette-text-")).size, 5)
+  assert.equal(paletteNames(fam("--bg-base-")).size, 0)
+  assert.equal(paletteNames(fam("--text-gray-")).size, 0)
+  // A colour's word that is as often a use's: the palette's as a step, or after another word.
+  const is = (name: string) => paletteNames([col(name, "#123456")]).has(name)
+  assert.deepEqual(["--ink", "--neutral", "--mono", "--color-ink", "--neutral-500", "--bs-white", "--blue-dark", "--darkBlue"].map(is), [false, false, false, true, true, true, true, true])
+})
+
+test("ii. contrast: a variable with no rule in a theme and none of the root's own is not weighed there", () => {
+  const L = ":root:not([data-theme=dark]), [data-theme=light]"
+  const css = `ul{color:var(--menu-fg);background-color:var(--menu-bg)}`
+  const dark = { scope: "[data-theme=dark]", live: false, decls: `--bg: #13171f; --fg: #c2c7d0; --menu-bg: #181c25` }
+  const light = `--bg: #fff; --fg: #373c44; --menu-bg: #fff; --menu-fg: var(--fg)`
+  // His K1: the light values are in a rule that is not the root's own. --menu-fg's light value on the dark ground is a pair no theme has.
+  assert.deepEqual(in_(sys([{ scope: L, live: true, decls: light }, dark], css), LOW), [])
+  // His K2: in the root's own rule it holds in every theme, and follows --fg into the dark one (about 9 to 1).
+  assert.deepEqual(in_(sys([{ scope: ":root", decls: light }, dark], css), LOW), [])
+  // …and where the dark theme does fail, it is said: the alias is followed under the rule weighed.
+  const dim = { ...dark, decls: `--bg: #13171f; --fg: #4a4f58; --menu-bg: #181c25` }
+  assert.deepEqual(titles(in_(sys([{ scope: ":root", decls: light }, dim], css), LOW)), ["--menu-fg on --menu-bg: 2 to 1 in [data-theme=dark], in 1 rule (e.g. ul)"])
+  assert.deepEqual(titles(in_(sys([{ scope: L, live: true, decls: light }, { ...dim, decls: dim.decls + "; --menu-fg: var(--fg)" }], css), LOW)), ["--menu-fg on --menu-bg: 2 to 1 in [data-theme=dark], in 1 rule (e.g. ul)"])
+  // Pico: no "--pico-dropdown-color on --pico-dropdown-background-color: 1.5 to 1" in its dark rules.
+  assert.deepEqual(titles(in_(said(R4.F), LOW)), ["--pico-progress-color on --pico-progress-background-color: 4 to 1, in 1 rule (e.g. progress)"])
+})
+
+test("iii. a hair apart: not a text's colour and a ground's, once for all the rules; same sizes only of one dimension", () => {
+  const ALIKE = "Nearly the same colour", SCALES = "Scales"
+  // Polaris: --p-color-bg-fill-hover (#fafafa) and --p-color-text-critical-on-bg-fill (#fbfbfb) are never one variable.
+  assert.deepEqual(in_(said(R4.A), ALIKE), [])
+  const two = (a: string, b: string) => in_(suggest([col(a, "#fafafa"), col(b, "#fbfbfb")], [], []), ALIKE).length
+  assert.deepEqual([two("--bg-fill-hover", "--text-critical-on-bg-fill"), two("--contrast-background", "--h1-color"), two("--bgColor-muted", "--fgColor-onEmphasis"), two("--surface", "--border")], [0, 0, 0, 0])
+  // Two grounds, two texts, and names that do not say: said as before.
+  assert.deepEqual([two("--bg-fill-hover", "--surface-raised"), two("--text-subtle", "--border-subtle"), two("--panel", "--h1-color"), two("--one", "--two")], [1, 1, 1, 1])
+  // Pico's dark values are in two rules (the media query's and [data-theme=dark]): one line for the two.
+  const D1 = "@media (prefers-color-scheme: dark) :root:not([data-theme])", D2 = "[data-theme=dark]"
+  const both = (name: string, light: string, dark: string) => col(name, light, [at(":root", light), at(D1, dark), at(D2, dark)])
+  const once = in_(suggest([both("--card-bg", "#ffffff", "#eff1f4"), both("--code-bg", "#f5f5f5", "#f0f1f3")], [], []), ALIKE)
+  assert.deepEqual(once.map((s) => s.say), [`in \`${D1}\` and \`${D2}\`, \`--card-bg\` (\`#eff1f4\`) and \`--code-bg\` (\`#f0f1f3\`) are almost the same colour: make them one colour, if the difference is not meant.`])
+  assert.deepEqual(in_(said(R4.F), ALIKE), [])
+  // Scales: heights and widths, spacing and sizes hold the same numbers by design.
+  assert.deepEqual(in_(said(R4.A), SCALES), [])
+  assert.deepEqual(in_(said(R4.D), SCALES), [])
+  const scale = (base: string) => [4, 8, 12, 16].map((px, i) => size(`--${base}-${i + 1}`, px))
+  const same = (...bases: string[]) => in_(suggest(bases.flatMap(scale), [], []), SCALES).map((s) => s.title)
+  assert.deepEqual(same("height", "width"), [])
+  assert.deepEqual(same("space", "size", "radius", "font-size", "border-width"), [])
+  assert.deepEqual(same("gap", "pad"), ["--gap-*, --pad-* hold the same 4 sizes"])
+  // (One that does not say what it measures goes with any; among others that differ, with none.)
+  assert.deepEqual(same("step", "space"), ["--step-*, --space-* hold the same 4 sizes"])
+  assert.deepEqual(same("step", "space", "spacing", "radius"), ["--space-*, --spacing-* hold the same 4 sizes"])
+})
+
+test("iv. not used: one name reads right; what a line says to change or to keep is not told to go", () => {
+  // His b1.
+  const b1 = sys([{ scope: ":root", decls: `--main-color: #333; --text-color: #333; --grey-1: #f5f5f5; --grey-2: #e5e5e5; --grey-3: #cccccc; --grey-4: #999999; --grey-5: #666666; --line: #e5e5e6; --panel: #f5f5f5` }], `.a{color:var(--main-color);background:var(--panel);border-color:var(--line)} .b{color:var(--grey-5)}`, [{ kind: "colour", value: "#333", rules: 5, where: [".x"], tokens: ["--main-color", "--text-color"] }, { kind: "colour", value: "#cccccc", rules: 3, where: [".y"], tokens: ["--grey-3"] }])
+  assert.deepEqual(in_(b1, UNUSED).map((s) => s.say), [
+    "No rule on the page uses `--text-color`: remove it, unless something else (a script, another page) uses it.",
+    "1 step of the palette's scales is not used yet (e.g. `--grey-4`): it may stay.",
+  ])
+  // A three-tier set written flat: no rule uses --sys-color-primary, since nothing refers to anything; it is told to refer, not to go.
+  const flat = said(R4.G2)
+  const refer = in_(flat, REFER)[0]!, idle = in_(flat, UNUSED).flatMap((s) => s.detail.split(" · "))
+  assert.ok(refer.detail.includes("--sys-color-primary"))
+  assert.deepEqual(idle.filter((n) => n.startsWith("--sys-color-") || n.startsWith("--comp-")), [])
+  // A palette's ramp mostly unused is not a line of its own (Chakra had six, Primer three): its steps are in the quiet line.
+  for (const p of [R4.C2, R4.D, R4.E, R4.G1]) assert.deepEqual(in_(said(p), UNUSED).filter((s) => /colou?rs?-.*unused$/.test(s.title)).map((s) => s.title), [])
+})
+
+test("v. many uses that write the palette out: a rule is said once, before all that is under it", () => {
+  const say = in_(said(R4.C1), REFER)[0]!.say
+  assert.match(say, /^35 variables write out a colour the palette has \(in `\[data-color-mode="light"\]\[data-light-theme="light"\], \[data-color-mode="auto"\]\[data-light-theme="light"\]`: `--bgColor-default`, `--bgColor-white`, `--button-primary-fgColor-rest`, `--fgColor-onEmphasis`, `--fgColor-onInverse`, `--fgColor-white` are `--base-color-neutral-0`; `--bgColor-accent-emphasis`, /)
+  assert.equal(say.split(R4.PLs).length - 1, 1)
+  // (Those under no rule to name first, then each rule's.)
+  assert.match(in_(said(R4.G2), REFER)[0]!.say, /^22 variables write out a colour the palette has \(`--comp-button-primary-fg`, `--comp-card-bg` are `--ref-color-white`; .*; in `:root`: `--sys-color-on-error`, `--sys-color-on-primary`, `--sys-color-surface` are `--ref-color-white`; .*; in `\.dark`: `--sys-color-on-error`, /)
+})
+
+test("vi. three tiers in the names: a component's variable that refers to the palette past a semantic one", () => {
+  const TIERS = "Tiers"
+  const ref = `--ref-color-blue-500: #3b82f6; --ref-color-blue-600: #2563eb; --ref-color-blue-700: #1d4ed8; --ref-color-neutral-100: #f5f5f5; --ref-color-neutral-300: #d4d4d4; --ref-color-neutral-900: #171717`
+  const sem = `--sys-color-primary: var(--ref-color-blue-600); --sys-color-outline: var(--ref-color-neutral-300); --sys-color-on-surface: var(--ref-color-neutral-900); --sys-color-surface: var(--ref-color-neutral-100)`
+  const comp = (n: number) => [`--comp-button-bg: var(--ref-color-blue-600)`, `--comp-input-border: var(--ref-color-neutral-300)`, `--comp-card-fg: var(--ref-color-neutral-900)`, `--comp-button-bg-hover: var(--ref-color-blue-700)`, `--comp-card-bg: var(--sys-color-surface)`].slice(5 - n).join("; ")
+  const css = `.b{background:var(--comp-button-bg);color:var(--comp-card-fg);border-color:var(--comp-input-border)} .b:hover{background:var(--comp-button-bg-hover)} .c{background:var(--comp-card-bg);color:var(--sys-color-on-surface);outline-color:var(--sys-color-outline);fill:var(--sys-color-primary);stroke:var(--ref-color-blue-500)}`
+  const all = in_(sys([{ scope: ":root", decls: [ref, sem, comp(5)].join("; ") }], css), TIERS)
+  assert.deepEqual(all.map((s) => s.say), [
+    "3 component variables refer straight to the palette where a semantic variable holds the same reference (`--comp-button-bg` is `var(--ref-color-blue-600)`, as `--sys-color-primary` is; `--comp-card-fg` is `var(--ref-color-neutral-900)`, as `--sys-color-on-surface` is; `--comp-input-border` is `var(--ref-color-neutral-300)`, as `--sys-color-outline` is): make each refer to the semantic variable, if that says what it is for; one that means the palette's value whatever the theme may stay.",
+  ])
+  // Two are as likely meant; and the reviewer's own set has two, neither with a semantic variable of that reference under the root.
+  assert.deepEqual(in_(sys([{ scope: ":root", decls: [ref, sem, comp(4)].join("; ") }], css), TIERS), [])
+  assert.deepEqual(in_(said(R4.G1), TIERS), [])
+  // Not without the tiers in the names.
+  const plainNames = [ref, sem, comp(5)].join("; ").replace(/--ref-color-/g, "--").replace(/--sys-color-/g, "--").replace(/--comp-/g, "--")
+  assert.deepEqual(in_(sys([{ scope: ":root", decls: plainNames }], css), TIERS), [])
+})
+
+// The whole of what is said of each of the seven: every line one a design system's lead would act
+// on or wave through, and nothing said of a palette where the page has only uses.
+test("whole page: Shopify Polaris (uses only, one rule)", () => {
+  assert.deepEqual(titles(said(R4.A)), [
+    "--p-color-icon-secondary on --p-color-bg-surface: 3.4 to 1, in 1 rule (e.g. .ph)",
+    "16px is written out in 12 rules; --p-space-400 says it",
+    "#e3e3e3 is written out in 6 rules; --p-color-border says it",
+    "8px is written out in 4 rules; --p-border-radius-200 says it",
+    "#6d7175 is written out in 5 rules, and no variable says it",
+    "--p-height-*: none of its 4 steps is used",
+    "--p-width-*: none of its 4 steps is used",
+    "--p-border-radius-*: 4 of 6 unused",
+    "--p-font-size-*: 4 of 6 unused",
+    "No rule uses 16 variables",
+  ])
+})
+test("whole page: Atlassian (uses only, a theme an attribute, no rule of the root's own)", () => {
+  // (No palette, so nothing "the palette's"; its pairs all pass, in both themes.)
+  assert.deepEqual(titles(said(R4.B)), ["--ds-space-*: 5 of 9 unused", "No rule uses 9 variables"])
+})
+test("whole page: GitHub Primer, the uses written out as shipped, and referring to the primitives", () => {
+  const light = '[data-color-mode="light"][data-light-theme="light"], [data-color-mode="auto"][data-light-theme="light"]', dark = '[data-color-mode="dark"][data-dark-theme="dark"], [data-color-mode="auto"][data-light-theme="dark"]'
+  assert.deepEqual(titles(said(R4.C1)), [
+    `--fgColor-danger (#d1242f) is almost --base-color-red-5 (#cf222e) in ${light}`,
+    "8px is written out in 14 rules; --base-size-8 says it",
+    "#59636e is written out in 9 rules; --base-color-neutral-9 says it",
+    "#0969da is written out in 4 rules; --base-color-blue-5 says it",
+    "35 variables write out a colour the palette has",
+    "#57606a is written out in 3 rules, and no variable says it",
+    // (The dark theme's colours are not among the primitives given, which are the light ones: said, and hedged.)
+    `4 variables are #010409 in ${dark}, and the palette has no such colour`,
+    `3 variables are #1f6feb in ${dark}, and the palette has no such colour`,
+    `3 variables are #3d444d in ${dark}, and the palette has no such colour`,
+    "--base-size-*: 6 of 9 unused",
+    "No rule uses 4 variables",
+    "38 steps of the palette's scales are not used yet",
+  ])
+  assert.deepEqual(titles(said(R4.C2)), [
+    "--fgColor-danger (#d1242f) is almost --base-color-red-5 (#cf222e)",
+    "--base-size-*: 6 of 9 unused",
+    "No rule uses 6 variables",
+    "38 steps of the palette's scales are not used yet",
+  ])
+})
+test("whole page: Chakra 2", () => {
+  assert.deepEqual(titles(said(R4.D)), [
+    "--chakra-colors-teal-500 on --chakra-colors-white: 3.5 to 1, in 1 rule (e.g. .css-4)",
+    "--chakra-colors-gray-500 on --chakra-colors-gray-50: 3.8 to 1, in 1 rule (e.g. .css-2)",
+    "--chakra-colors-brand-primary on --chakra-colors-brand-surface: 3.8 to 1, in 1 rule (e.g. .css-8)",
+    "--chakra-colors-white on --chakra-colors-blue-500: 4 to 1, in 1 rule (e.g. .css-1)",
+    "--chakra-colors-white on --chakra-colors-red-500: 4.1 to 1, in 1 rule (e.g. .css-3)",
+    "--chakra-colors-brand-surface (#F7FAFD) is almost --chakra-colors-gray-50 (#F7FAFC)",
+    "--chakra-colors-brand-primary writes out #3182ce, which is --chakra-colors-blue-500",
+    // (Not "--chakra-sizes-*, --chakra-space-* hold the same 16 sizes"; and the six colour ramps a step or two of which is used are the last line.)
+    "--chakra-sizes-*: 15 of 16 unused",
+    "--chakra-space-*: 13 of 16 unused",
+    "No rule uses 25 variables",
+    "44 steps of the palette's scales are not used yet",
+  ])
+})
+test("whole page: Mantine 7", () => {
+  assert.deepEqual(titles(said(R4.E)), [
+    "--mantine-color-error on --mantine-color-body: 3.2 to 1, in 1 rule (e.g. .m-err)",
+    "--mantine-color-white on --mantine-color-red-filled: 3.2 to 1, in 1 rule (e.g. .m-badge-red)",
+    "--mantine-color-dimmed on --mantine-color-body: 3.3 to 1, in 1 rule (e.g. .m-dim)",
+    "--mantine-color-white on --mantine-primary-color-filled: 3.5 to 1, in 1 rule (e.g. .m-btn)",
+    "--mantine-color-white on --mantine-color-blue-6: 3.5 to 1, in 1 rule (e.g. .app-hero)",
+    "16px is written out in 8 rules; --mantine-spacing-md says it",
+    "4px is written out in 6 rules; --mantine-radius-sm says it",
+    "#228be6 is written out in 5 rules; --mantine-color-blue-6 says it",
+    '--mantine-color-body writes out #fff in :root[data-mantine-color-scheme="light"], which is --mantine-color-white',
+    '--mantine-color-text writes out #000 in :root[data-mantine-color-scheme="light"], which is --mantine-color-black',
+    "No rule uses 13 variables",
+    "15 steps of the palette's scales are not used yet",
+  ])
+})
+test("whole page: Pico (uses only; the light values in :root:not([data-theme=dark]), the dark ones in two rules)", () => {
+  assert.deepEqual(titles(said(R4.F)), [
+    // (As the page has them now. Under the dark rules --pico-progress-color has no rule in this set, and is not weighed there.)
+    "--pico-progress-color on --pico-progress-background-color: 4 to 1, in 1 rule (e.g. progress)",
+    "16px is written out in 7 rules; --pico-spacing says it",
+    "#646b79 is written out in 4 rules; --pico-muted-color says it",
+    "#0172ad is written out in 3 rules; --pico-primary says it",
+  ])
+})
+test("whole page: a three-tier export (ref, sys, comp), references kept and written flat", () => {
+  assert.deepEqual(titles(said(R4.G1)), [
+    // (The dark theme gives --sys-color-error-container a value and not what stands on it.)
+    "--comp-alert-error-fg on --comp-alert-error-bg: 1 to 1 in .dark, in 1 rule (e.g. .alert)",
+    "--sys-color-surface on --comp-tooltip-bg: 1.1 to 1 in .dark, in 1 rule (e.g. .tip)",
+    "--comp-input-placeholder on --sys-color-surface: 2.5 to 1, in 1 rule (e.g. input::placeholder)",
+    "--sys-color-on-primary on --comp-badge-bg: 3.5 to 1 in .dark, in 1 rule (e.g. .badge)",
+    "--sys-color-on-surface-variant on --sys-color-surface-variant: 4.3 to 1, in 1 rule (e.g. .well)",
+    "--comp-badge-bg (#2564eb) is almost --ref-color-blue-600 (#2563eb)",
+    "16px is written out in 6 rules; --ref-space-4 says it",
+    "#2563eb is written out in 4 rules; --ref-color-blue-600 says it",
+    "--comp-input-placeholder writes out #a3a3a3, which is --ref-color-neutral-400",
+    ".dark declares 11 of the colours and not 2 others",
+    "--ref-font-size-*: 3 of 4 unused",
+    "No rule uses 6 variables",
+    "14 steps of the palette's scales are not used yet",
+  ])
+  assert.deepEqual(titles(said(R4.G2)), [
+    "--sys-color-on-error-container on --sys-color-error-container: 1 to 1 in .dark, by their names",
+    "--sys-color-surface on --comp-tooltip-bg: 1.1 to 1 in .dark, in 1 rule (e.g. .tip)",
+    "--sys-color-on-surface-variant on --comp-card-bg: 2.5 to 1 in .dark, in 1 rule (e.g. .card)",
+    "--comp-input-placeholder on --sys-color-surface: 2.5 to 1, in 1 rule (e.g. input::placeholder)",
+    "--sys-color-on-primary on --comp-badge-bg: 3.5 to 1 in .dark, in 1 rule (e.g. .badge)",
+    "--sys-color-on-surface-variant on --sys-color-surface-variant: 4.3 to 1, in 1 rule (e.g. .well)",
+    "--comp-badge-bg (#2564eb) is almost --ref-color-blue-600 (#2563eb)",
+    "22 variables write out a colour the palette has",
+    "--ref-space-*: 5 of 6 unused",
+    "--ref-font-size-*: none of its 4 steps is used",
+    "--ref-radius-*: none of its 3 steps is used",
+    // (Not --sys-color-primary and the others the line above says to make refer to the palette.)
+    "No rule uses 3 variables",
+    "14 steps of the palette's scales are not used yet",
   ])
 })

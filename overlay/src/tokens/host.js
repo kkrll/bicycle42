@@ -47,7 +47,7 @@ const MAX_ASKED = 20;
 const MAX_TESTS = 2000;
 const MAX_ROUNDS = 4;
 const TEST_MS = 60;
-/** What is written to ask it, where the value has nothing to write another way: no page's value. */
+/** What is written to ask it, where the value has no other way of writing it (see otherwise): no page's value. */
 const ASKED = "b42-in-effect";
 /** How long after the page's stylesheets change they are read again, and how often it is asked
  *  whether a rule a value is set in is still the page's. */
@@ -70,7 +70,7 @@ const T = {
    *  had before any; `forced` the value put on the root element itself, where `:root` did not hold. */
   edits: new Map(),
   /** A style declaration (a rule's, the root element's, the body's) → name → { had, pri, ours,
-   *  said, ok }: what was there before the layer wrote it, and what it reads as since. */
+   *  oursPri, said, ok }: what was there before the layer wrote it, and what it reads as since. */
   written: new Map(),
   walk: null, // what the last look found (walk), and the tokens made of it (list)
 };
@@ -246,6 +246,19 @@ const isA = (r, type) => {
   return typeof C === "function" && r instanceof C;
 };
 const same = (a, b) => short(a).toLowerCase() === short(b).toLowerCase();
+/** The same text, as a value set is told from what a rule writes: `Foo` is not `foo` (an
+ *  animation's name, any name of the page's own, is another in another case). */
+const exact = (a, b) => short(a) === short(b);
+/** …or the same colour written another way (`oklch(.5 .1 20)`, `OKLCH(50% 0.1 20deg)`): what the
+ *  engine reads in both is one colour. (Asked after probing.) */
+function alike(a, b) {
+  if (exact(a, b)) return true;
+  if (a.includes("var(") || b.includes("var(")) return false;
+  const x = lchOf(short(a)), y = x && lchOf(short(b));
+  if (!y) return false;
+  const hue = Math.abs(x[2] - y[2]) % 360;
+  return Math.abs(x[0] - y[0]) < 5e-4 && Math.abs(x[1] - y[1]) < 5e-4 && Math.abs(x[3] - y[3]) < 1e-3 && (x[1] === 0 || Math.min(hue, 360 - hue) < 0.05);
+}
 
 /** The selector a rule's declarations are for: its own, or that of the style rule it is nested
  *  in (`.card { @media (…) { --x: 6px } }`), with a nested `&` put in as far as it reads. "" for
@@ -338,7 +351,7 @@ function walk() {
       media = short(list?.mediaText || "");
     } catch {}
     if (media && media !== "all") c = { ...c, text: `${c.text}@media ${media} `, live: c.live && holds("m", media), media: [...c.media, media] };
-    return s.disabled ? { ...c, live: false, still: false } : c;
+    return s.disabled ? { ...c, live: false, dead: true } : c;
   };
   /** …and an import's: the layer it puts its rules in, what it asks the engine to support. */
   const importIn = (r, c) => {
@@ -393,7 +406,7 @@ function walk() {
         // layers' order are not weighed here: see mark, and reseat.)
         const rank = important ? (c.layered ? 3 : 2) : c.layered ? 0 : 1;
         // (`sel`: what finds the rule's elements, in the document or its shadow root; none inside a scope.)
-        const d = { scope: (c.text + sel).slice(0, 160), value, style, sel: c.scoped ? "" : sel, root: c.root, match: to, cond: c.live, still: c.still, media: c.media, important, rank, live };
+        const d = { scope: (c.text + sel).slice(0, 160), value, style, sel: c.scoped ? "" : sel, root: c.root, match: to, cond: c.live, still: c.still, media: c.media, dead: c.dead, important, rank, live };
         const e = entry(name);
         if (e.decls.length < MAX_KEEP) e.decls.push(d);
         else if (live) e.decls[MAX_KEEP - 1] = d; // (one that may be in effect is kept, whatever is not)
@@ -452,7 +465,7 @@ function walk() {
       }
     }
   };
-  const top = { text: "", live: true, still: true, media: NONE, layered: false, start: "", scoped: false, shadow: "", root: null };
+  const top = { text: "", live: true, still: true, dead: false, media: NONE, layered: false, start: "", scoped: false, shadow: "", root: null };
   sheets([...document.styleSheets, ...(document.adoptedStyleSheets || [])], top);
 
   // Open shadow roots: one host of a tag (a component's stylesheet is the same in each).
@@ -523,19 +536,35 @@ function fresh() {
   ties = [];
 }
 
-/** The value the root element has, written another way: what a rule that uses it comes to is
- *  the same (a colour's name with a capital, a number with a zero after its point), so nothing
- *  of the page's changes while it is asked, and no transition starts. Where the value has no
- *  such way (a string, a hex colour of digits only), a value no page writes. */
+/** The value the root element has, written another way, so that it reads as other text and
+ *  comes to the same in every rule that uses it: nothing of the page's changes while it is asked,
+ *  no transition starts and no animation starts again. (A letter in the other case will not do:
+ *  an animation's name is another name. Nor a zero after a number's point: a whole number is not
+ *  one then.) By what the value has, strings apart:
+ *  a hex colour, its first digit or letter as an escape (`#\31 11`);
+ *  a letter, as an escape (`\66 adeIn`, `\72 ed`, `8\70x`, `\6f klch(…)`, `\75 rl(…)`);
+ *  a number, with its sign written (`+10`), or a zero put after the sign it has (`-05`);
+ *  a string, in the other quotation marks.
+ *  A value no page writes (ASKED) for what is left, which has no other spelling the layer knows
+ *  to be the same: a value that already has an escape outside a string, a string that has a
+ *  quotation mark or an escape in it and nothing beside it, punctuation alone. */
 function otherwise(now) {
-  if (!/["'\\]/.test(now)) {
-    const i = now.search(/[a-z]/i);
-    if (i >= 0) {
-      const c = now[i];
-      return now.slice(0, i) + (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()) + now.slice(i + 1);
-    }
-    const m = /(?<![#\w.])\d+(\.\d+)?(?![\w.])/.exec(now);
-    if (m) return now.slice(0, m.index) + m[0] + (m[1] ? "0" : ".0") + now.slice(m.index + m[0].length);
+  // (A string's own letters are left: masked, each character in its place.)
+  const bare = now.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, (m) => " ".repeat(m.length));
+  if (!bare.includes("\\")) {
+    const esc = (i) => `${now.slice(0, i)}\\${now.charCodeAt(i).toString(16)} ${now.slice(i + 1)}`;
+    let m = /#(?=[0-9a-f])/i.exec(bare);
+    if (m) return esc(m.index + 1);
+    // (Not the `e` of `1e3`, which is the number's.)
+    m = /(?<!\d)[a-z]|(?<=\d)(?:[a-df-z]|e(?![+-]?\d))/i.exec(bare);
+    if (m) return esc(m.index);
+    m = /(?<![\w.#])([+-]?)(?=\.?\d)/.exec(bare);
+    if (m) return `${now.slice(0, m.index)}${m[1] ? `${m[1]}0` : "+"}${now.slice(m.index + m[1].length)}`;
+  }
+  const str = /"([^"'\\]*)"|'([^"'\\]*)'/.exec(now);
+  if (str && bare[str.index] === " ") {
+    const q = str[0][0] === '"' ? "'" : '"';
+    return `${now.slice(0, str.index)}${q}${str[1] ?? str[2]}${q}${now.slice(str.index + str[0].length)}`;
   }
   return ASKED;
 }
@@ -573,7 +602,8 @@ function contest(edits) {
         wrote.push([t, d, had, pri]);
       } catch {}
     }
-    for (const [t, d] of wrote) if (short(cs.getPropertyValue(t.name)) === t.asked) t.won = d;
+    // (An escape may end in a space, and one be next to it: both are read as text is, here.)
+    for (const [t, d] of wrote) if (short(cs.getPropertyValue(t.name)) === short(t.asked)) t.won = d;
     for (const [t, d, had, pri] of wrote) {
       try {
         d.style.setProperty(t.name, had, pri);
@@ -770,12 +800,13 @@ const put = () => {
 function read() {
   unwrite();
   const w = (T.walk = walk());
+  if (T.edits.size) probing();
   for (const [name, ed] of T.edits) {
     const e = w.found.get(name);
     const slots = new Map(), taken = new Set();
     for (const [k, s] of ed.slots) {
       if (k === ROOT) {
-        if (!(e && e.on >= 0 && same(e.listed[e.on].value, s.value))) slots.set(k, s);
+        if (!(e && e.on >= 0 && alike(e.listed[e.on].value, s.value))) slots.set(k, s);
         continue;
       }
       if (!e) continue;
@@ -783,13 +814,13 @@ function read() {
       if (!d) {
         const all = e.decls.filter((x) => x.scope === s.scope);
         const of = all.filter((x) => !taken.has(x));
-        const alike = of.filter((x) => same(x.value, s.orig));
+        const alike = of.filter((x) => exact(x.value, s.orig));
         // (None writes what the edited one wrote, and there are fewer or more of them: its rule
         // went, and the one now in its place is another.)
         if (!alike.length) d = all.length === s.of ? all[s.nth] : null;
         else d = alike.length === 1 || !alike.includes(all[s.nth]) ? alike[0] : all[s.nth];
       }
-      if (!d || taken.has(d) || same(d.value, s.value)) continue;
+      if (!d || taken.has(d) || alike(d.value, s.value)) continue;
       const i = enlist(e, d, { slots });
       if (i < 0 || slots.has(i)) continue;
       taken.add(d);
@@ -803,7 +834,7 @@ function read() {
   list(w);
   snap(w);
   hear(w);
-  tend();
+  watch();
 }
 
 /** What a value set keeps of its rule: to find it again (which of the rules of its scope it is,
@@ -814,15 +845,40 @@ const slotOf = (e, d) => {
 };
 
 let took = 0; // how long the last look took
-function look() {
-  if (!T.want) return;
+/** The rules read, and the view told. `asked`: by the view, which is told all of it; a look of
+ *  the layer's own (the page's stylesheets changed) tells only what is not as it was told, and
+ *  nothing where all is (a page that puts in a <style> a frame changes no variable by it).
+ *  With the view not up and a value set, the rules are read all the same, for the value to be
+ *  written in the rule now in the place of its own: nothing is told, and nothing kept (see forget). */
+function look(asked) {
   clearTimeout(soon);
   soon = 0;
+  if (!T.want && !T.edits.size) return watch();
   const t0 = performance.now();
+  const old = asked ? null : T.walk;
   read();
+  if (old?.tokens.length) keep(T.walk, old.tokens, old.looseOut, old.pairsOut);
   took = performance.now() - t0;
   put();
   quiet();
+  if (!T.want) forget();
+}
+
+/** The tokens just made that came out as the ones that went are the objects that went, and the
+ *  list itself where every one is; the literal values and the pairs too (putView sends what is
+ *  not the object that went). */
+function keep(w, old, loose, pairs) {
+  const was = new Map(old.map((t) => [t.name, t]));
+  let all = old.length === w.tokens.length;
+  const next = w.tokens.map((t, i) => {
+    const o = was.get(t.name);
+    const kept = o && JSON.stringify(o) === JSON.stringify(t) ? o : t;
+    if (kept !== old[i]) all = false;
+    return kept;
+  });
+  w.tokens = all ? old : next;
+  if (JSON.stringify(loose) === JSON.stringify(w.looseOut)) w.looseOut = loose;
+  if (JSON.stringify(pairs) === JSON.stringify(w.pairsOut)) w.pairsOut = pairs;
 }
 
 // ── a page that changes under the view ──────────────────────────────────────────────────────
@@ -837,12 +893,26 @@ function look() {
 // a route puts its own in): the rules are read again, and a value set is written in the rule now
 // in the place of the one it was in. Rules taken out and put in by script say nothing to anyone:
 // it is asked, while a value is set, whether its rule is still the page's.
+// A value set outlasts the view (the page is looked at beside a working agent, the values still
+// on it): while one is set the stylesheets are watched, and its rule asked after, view or none.
 let seen = null, sheets = null, dark = null, due = 0, soon = 0, asking = 0;
 let heard = []; // the media queries listened to
 const THEME = 1, INLINE = 2;
 
 /** What a declaration's conditions come to now (see remark). */
-const condOf = (w, d) => d.still && d.media.every((q) => w.media.get(q)?.on);
+const condOf = (w, d) => !d.dead && d.still && d.media.every((q) => w.media.get(q)?.on);
+/** Whether a declaration's stylesheet is off now, or one that imports it: a script that turns a
+ *  stylesheet on and off (a theme's) tells no one. */
+function deadNow(d) {
+  try {
+    let sheet = d.style.parentRule?.parentStyleSheet;
+    for (let i = 0; sheet && i < 20; i++) {
+      if (sheet.disabled) return true;
+      sheet = sheet.ownerRule?.parentStyleSheet;
+    }
+  } catch {}
+  return false;
+}
 const matchesRoot = (sel) => {
   try {
     return document.documentElement.matches(sel);
@@ -890,7 +960,7 @@ const stale = () => {
     quiet();
   }, 100);
 };
-const schemed = () => T.want && look();
+const schemed = () => T.want && look(true);
 /** The layer's own writes to the root element's style are not the page's changes. */
 const quiet = () => {
   seen?.takeRecords();
@@ -913,11 +983,11 @@ function hear(w) {
  *  not shown is given none); longer after a look that took long, on a page that changes them
  *  all the time. */
 const again = () => {
-  if (!T.want) return;
+  if (!T.want && !T.edits.size) return;
   clearTimeout(soon);
   soon = setTimeout(() => {
     soon = 0;
-    if (T.want) look();
+    look();
   }, Math.max(SWAP_MS, took * 4));
 };
 const isSheet = (n) => n?.nodeType === 1 && (n.localName === "style" || (n.localName === "link" && /\bstylesheet\b/i.test(n.getAttribute("rel") || ""))) && !n.closest("b42-review, b42-marks");
@@ -962,16 +1032,15 @@ function astray() {
   for (const ed of T.edits.values()) for (const [k, s] of ed.slots) if (k !== ROOT && !s.lost && gone(s)) return true;
   return false;
 }
-/** While a value is set and the view is up, it is asked every so often whether its rule is
- *  still there: rules a script takes out and puts in (CSS in JS) are told to no one. */
+/** While a value is set, it is asked every so often whether its rule is still there: rules a
+ *  script takes out and puts in (CSS in JS) are told to no one. */
 function tend() {
-  const on = T.want && T.edits.size > 0;
-  if (!on) {
+  if (!T.edits.size) {
     clearInterval(asking);
     asking = 0;
   } else if (!asking) {
     asking = setInterval(() => {
-      if (!T.want || !astray()) return;
+      if (!astray()) return;
       look();
       // (Not found again and still set: not asked of again, until the rules are next read.)
       for (const ed of T.edits.values()) for (const [k, s] of ed.slots) if (k !== ROOT && gone(s)) s.lost = true;
@@ -979,32 +1048,37 @@ function tend() {
   }
 }
 
-function watch(on) {
-  if (!on) {
+/** What is watched is what there is someone to tell: the page's theme while the view is up, its
+ *  stylesheets while the view is up or a value is set. Asked whenever either changes. */
+function watch() {
+  if (!T.want) {
     seen?.disconnect();
     seen = null;
-    sheets?.disconnect();
-    sheets = null;
-    document.removeEventListener("load", loaded, true);
     dark?.removeEventListener("change", schemed);
     dark = null;
     hear(null);
     clearTimeout(due);
-    clearTimeout(soon);
-    due = soon = 0;
-    tend();
-    return;
+    due = 0;
+  } else if (!seen) {
+    seen = new MutationObserver(stale);
+    seen.observe(document.documentElement, { attributes: true });
+    if (document.body) seen.observe(document.body, { attributes: true });
+    dark = matchMedia("(prefers-color-scheme: dark)");
+    dark.addEventListener("change", schemed);
   }
-  if (seen) return;
-  seen = new MutationObserver(stale);
-  seen.observe(document.documentElement, { attributes: true });
-  if (document.body) seen.observe(document.body, { attributes: true });
-  sheets = new MutationObserver(swapped);
-  if (document.head) sheets.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href", "rel", "media", "disabled"] });
-  if (document.body) sheets.observe(document.body, { childList: true, subtree: true });
-  document.addEventListener("load", loaded, true);
-  dark = matchMedia("(prefers-color-scheme: dark)");
-  dark.addEventListener("change", schemed);
+  if (!T.want && !T.edits.size) {
+    sheets?.disconnect();
+    sheets = null;
+    document.removeEventListener("load", loaded, true);
+    clearTimeout(soon);
+    soon = 0;
+  } else if (!sheets) {
+    sheets = new MutationObserver(swapped);
+    if (document.head) sheets.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href", "rel", "media", "disabled"] });
+    if (document.body) sheets.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("load", loaded, true);
+  }
+  tend();
 }
 
 /** Which declarations hold for the root element as it now is (its selectors, the media queries
@@ -1035,20 +1109,9 @@ function remark(what = THEME) {
   }
   contest(true);
   for (const name of T.edits.keys()) settle(name);
-  const old = w.tokens;
-  const was = new Map(old.map((t) => [t.name, t]));
-  const loose = w.looseOut, pairs = w.pairsOut;
+  const old = w.tokens, loose = w.looseOut, pairs = w.pairsOut;
   list(w);
-  let all = old.length === w.tokens.length;
-  const next = w.tokens.map((t, i) => {
-    const o = was.get(t.name);
-    const kept = o && JSON.stringify(o) === JSON.stringify(t) ? o : t;
-    if (kept !== old[i]) all = false;
-    return kept;
-  });
-  w.tokens = all ? old : next;
-  if (JSON.stringify(loose) === JSON.stringify(w.looseOut)) w.looseOut = loose;
-  if (JSON.stringify(pairs) === JSON.stringify(w.pairsOut)) w.pairsOut = pairs;
+  keep(w, old, loose, pairs);
   snap(w);
 }
 
@@ -1093,18 +1156,19 @@ function putIn(style, name, value, pri) {
   let k = m?.get(name);
   try {
     const cur = style.getPropertyValue(name), curPri = style.getPropertyPriority(name);
-    // (Written by the page since: that is what was there.)
-    if (k && cur !== k.ours) k = null;
+    // (Written by the page since, its value or how important it is: that is what was there.)
+    if (k && (cur !== k.ours || curPri !== k.oursPri)) k = null;
     if (k && k.said === value && curPri === pri) return k.ok;
     if (!k) {
       if (!m) T.written.set(style, (m = new Map()));
-      m.set(name, (k = { had: cur, pri: curPri, ours: cur, said: "", ok: false }));
+      m.set(name, (k = { had: cur, pri: curPri, ours: cur, oursPri: curPri, said: "", ok: false }));
     }
     k.said = value;
     style.setProperty(name, value, pri);
     // (As the engine now reads it, which is not always as it was said: what is looked for when
     // it is taken back.)
     k.ours = style.getPropertyValue(name);
+    k.oursPri = style.getPropertyPriority(name);
     k.ok = !!k.ours && (same(k.ours, value) || k.ours !== cur) && style.getPropertyPriority(name) === pri;
   } catch {
     if (k) k.ok = false;
@@ -1114,7 +1178,7 @@ function putIn(style, name, value, pri) {
 }
 
 /** …and taken back: what was there, as important as it was. (Unless the page has written there
- *  since: then it is the page's.) */
+ *  since, another value or the same one more or less important: then it is the page's.) */
 function takeBack(style, name) {
   const m = T.written.get(style);
   const k = m?.get(name);
@@ -1122,7 +1186,7 @@ function takeBack(style, name) {
   m.delete(name);
   if (!m.size) T.written.delete(style);
   try {
-    if (style.getPropertyValue(name) !== k.ours) return;
+    if (style.getPropertyValue(name) !== k.ours || style.getPropertyPriority(name) !== k.oursPri) return;
     if (k.had) style.setProperty(name, k.had, k.pri);
     else style.removeProperty(name);
   } catch {}
@@ -1257,8 +1321,10 @@ function reseat(name, e, ed, k) {
   const w = T.walk;
   // (Which hold is asked again: the page may have switched its theme this moment.)
   for (const m of w.media.values()) m.on = !!m.mql?.matches;
+  // …and a stylesheet may have been turned on or off by script since.
   for (const d of e.decls) {
     if (d.match == null) continue;
+    d.dead = deadNow(d);
     d.cond = condOf(w, d);
     d.live = d.cond && matchesRoot(d.match);
   }
@@ -1309,7 +1375,7 @@ function setValue(name, value, scope) {
       if (at) {
         const e = T.walk.found.get(name);
         const of = e ? e.decls.filter((x) => x.scope === at.scope) : [];
-        const d = of.length === at.of ? of[at.nth] : of.find((x) => same(x.value, at.orig));
+        const d = of.length === at.of ? of[at.nth] : of.find((x) => exact(x.value, at.orig));
         scope = d ? enlist(e, d, T.edits.get(name)) : -1;
         if (scope < 0) return put(); // (its rule went: the view is told what there is now)
       }
@@ -1354,7 +1420,7 @@ function setValue(name, value, scope) {
   relist(name);
   put();
   quiet();
-  tend();
+  watch();
   // (Asked for while the view is not up: nothing of the page's rules is kept.)
   if (!T.want) forget();
 }
@@ -1387,14 +1453,14 @@ function act(a) {
   switch (a?.type) {
     case "view":
       T.want = true;
-      watch(true);
-      return look();
+      watch();
+      return look(true);
     case "refresh":
-      return look();
+      return look(true);
     case "stop":
       if (!T.want) return;
       T.want = false;
-      watch(false);
+      watch();
       forget();
       return putView("tokens", null);
     case "set":
@@ -1403,8 +1469,8 @@ function act(a) {
       T.edits.clear();
       write();
       restyled();
-      look();
-      tend();
+      look(true);
+      watch();
       return quiet();
   }
 }
@@ -1413,7 +1479,7 @@ onAct("tokens", act);
 onHosted("tokens", () => {
   if (!hosted("tokens")) {
     T.want = false;
-    watch(false);
+    watch();
     forget();
   } else if (!T.want) putView("tokens", null);
 });

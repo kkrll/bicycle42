@@ -1680,10 +1680,12 @@ async function main() {
   // A value is one rule's: the one chosen under "Declared in" is named to the page by its place.
   const sets: Array<{ name: string; value: string; scope?: number }> = []
   const sendToPage = wc.send.bind(wc)
+  /** The last value set, as it was sent: said again with no value, it is taken back from outside the view. */
+  let lastSet: { channel: string; msg: { act?: { value: string } } } | undefined
   wc.send = (channel: string, ...args: unknown[]) => {
     try {
       const msg = JSON.parse(String(args[0])) as { type?: string; panel?: string; act?: { type: string; name: string; value: string; scope?: number } }
-      if (msg.type === "panel" && msg.panel === "tokens" && msg.act?.type === "set") sets.push({ name: msg.act.name, value: msg.act.value, scope: msg.act.scope })
+      if (msg.type === "panel" && msg.panel === "tokens" && msg.act?.type === "set") sets.push({ name: msg.act.name, value: msg.act.value, scope: msg.act.scope }), (lastSet = { channel, msg })
     } catch {}
     sendToPage(channel, ...args)
   }
@@ -1714,6 +1716,34 @@ async function main() {
   await until(() => sets.some((x) => x.value === "" && x.scope === 1), 2000)
   const afterBack = (await ui(`document.activeElement.className + "|" + document.activeElement.getAttribute("aria-checked")`)) as string
   check("…after Put back the keys are on that rule's row, not lost with the button", afterBack === "ds-where-pick|true", afterBack)
+  // A value taken back from outside the view (the page's answer takes Put back away): with the keys
+  // on Put back they stay in the column; with the keys in Find or the message box they stay there.
+  const dsTakenBack = async (value: string, keys: string) => {
+    await dsType(value)
+    if (!(await until(() => ui(`!!document.querySelector(".ds-where .text-btn")`), 3000))) return "no Put back"
+    const on = await ui(`(() => { const el = document.querySelector(${JSON.stringify(keys)}); el?.focus(); return !!el && document.activeElement === el })()`)
+    if (!on) return `no keys on ${keys}`
+    sendToPage(lastSet!.channel, JSON.stringify({ ...lastSet!.msg, act: { ...lastSet!.msg.act, value: "" } }))
+    if (!(await until(() => ui(`!document.querySelector(".ds-where .text-btn")`), 3000))) return "Put back stayed"
+    await sleep(100)
+    return (await ui(`(() => { const a = document.activeElement; return !a || a === document.body ? "body" : (document.querySelector(".ds-detail").contains(a) ? "column:" : "") + (a.getAttribute("aria-label") ?? a.className) })()`)) as string
+  }
+  const backOutside = await dsTakenBack("#123123", ".ds-where .text-btn")
+  check("…a value the page takes back with the keys on Put back leaves them in the column, not on nothing", backOutside.startsWith("column:"), backOutside)
+  const backFind = await dsTakenBack("#123124", ".ds-find input")
+  const hasBox = (await ui(`!!document.querySelector(".composer textarea")`)) as boolean
+  const backBox = hasBox ? await dsTakenBack("#123125", ".composer textarea") : "no message box"
+  check("…and with the keys in Find or the message box they are not taken from there", backFind === "Find a variable" && (!hasBox || !/^(body|column:|no |Put back)/.test(backBox)), `${backFind}; ${backBox}`)
+  // What is typed on after a value was written is not typed over by that value coming back.
+  await ui(`(() => { const el = document.querySelector(".ds-value"); el.focus(); el.value = "#112233"; el.dispatchEvent(new Event("change", { bubbles: true })); el.value = "#445"; el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+  const echoed = (await until(() => ui(`document.querySelector(".ds-where-row.on .ds-where-value")?.textContent === "#112233"`), 3000)) as boolean
+  await sleep(200)
+  const typedOver = (await ui(`(() => { const el = document.querySelector(".ds-value"); return el.value + "|" + (document.activeElement === el) })()`)) as string
+  await dsKey("Escape")
+  const typedGivenUp = (await ui(`document.querySelector(".ds-value").value`)) as string
+  check("…a value written and typed on at once: the value coming back is not said over the typing (Escape says it)", echoed && typedOver === "#445|true" && typedGivenUp === "#112233", `${echoed} ${typedOver} ${typedGivenUp}`)
+  await ui(`document.querySelector(".ds-where .text-btn")?.click()`)
+  await until(() => ui(`!document.querySelector(".ds-where .text-btn")`), 2000)
   // A variable that refers to another: the first value its sliders send makes it a value of its own, and
   // nothing over the sliders comes or goes with it (the hand is on one).
   await ui(`document.querySelector('.ds-swatch[title^="--b42-alias"]').click()`)
@@ -1800,6 +1830,21 @@ async function main() {
   await ui(`document.querySelectorAll(".ds-tabs .device")[1].click()`)
   await dsPress("a name in a suggestion", ".ds-sug .ds-sug-name")
   await dsPress("Close, the suggestions up", ".ds-detail-head .icon-btn")
+  // What is looked for is one tab's: the other starts with Find empty, at once, and its count is
+  // what its list shows ("n of m" while something is looked for among the suggestions).
+  const dsFind = async (text: string) => {
+    await ui(`(() => { const f = document.querySelector(".ds-find input"); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+    await sleep(200)
+  }
+  const dsTabSays = `(() => { const c = document.querySelector(".ds-tabs .device:nth-child(2) .ds-count")?.textContent ?? "0", listed = [...document.querySelectorAll(".ds-list .ds-section-title .ds-count")].reduce((n, e) => n + Number(e.textContent), 0); return document.querySelector(".ds-find input").value + "|" + c + "|" + listed + "|" + !!document.querySelector(".ds-list .ds-empty") })()`
+  await ui(`document.querySelectorAll(".ds-tabs .device")[0].click()`)
+  await dsFind("b42")
+  const sugAfterFind = (await ui(`(() => { document.querySelectorAll(".ds-tabs .device")[1].click(); return ${dsTabSays} })()`)) as string
+  const [sugFind, sugCount, sugListed] = sugAfterFind.split("|")
+  await dsFind("zzqqzz")
+  const sugNone = (await ui(dsTabSays)) as string
+  const varsAfterFind = (await ui(`(() => { document.querySelectorAll(".ds-tabs .device")[0].click(); return document.querySelector(".ds-find input").value + "|" + (document.querySelectorAll(".ds-list [data-token]").length > 0) })()`)) as string
+  check("Find is emptied when the tab changes, at once, and the Suggestions tab counts what its list shows", sugFind === "" && sugCount === sugListed && (sugCount === "0" || sugNone === `zzqqzz|0 of ${sugCount}|0|true`) && varsAfterFind === "|true", `${sugAfterFind}; ${sugNone}; ${varsAfterFind}`)
   await ui(`document.querySelectorAll(".ds-tabs .device")[0].click()`)
   check("no control in the design system's view leaves the keys on nothing: what chooses another variable from the column puts them on its first control", dsLost.length === 0 && dsJumped === "--b42-probe" && dsChanged === "--b42-probe" && dsWalked.length >= 7, `${dsJumped} ${dsChanged}; lost: ${dsLost.join("; ") || "none"}; walked: ${dsWalked.join("; ")}`)
   // A card is one target: its name and value choose as its swatch does, which stays the one control.

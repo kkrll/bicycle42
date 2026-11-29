@@ -80,32 +80,52 @@ const HUE = new RegExp(
 )
 /** What may follow a colour's name and still be that colour: --gray-alpha-400, --gray-a3, --blue-dark. */
 const SHADE = /^(alpha|a|light|lighter|dark|darker)$/i
+/** A colour's name that is as often a use's (--ink is the text's colour, --neutral a button's):
+ *  a colour's only as a step (--neutral-500) or after another word (--color-ink). */
+const WEAK = /^(ink|mono|neutral)$/i
 /** A tier's name for the palette: --md-ref-palette-primary40, --primitive-blue, --core-red-500. */
 const TIER = /^(palette|ref|reference|primitives?|base|core)$/i
+/** A word that says what a colour is for. A name with one is a use, whatever else it says:
+ *  --ds-text-accent-blue and --fgColor-white are a text's colours, not the palette's blue and
+ *  white, and a numbered family of such a name is a tier of uses (Carbon's --cds-layer-01 … -03,
+ *  --surface-1 … -3, --elevation-1 … -5), whatever its colours do. When in doubt a name is a use:
+ *  a palette taken for uses loses a line, uses taken for a palette make wrong ones. */
+const USE = new RegExp(
+  "^(layer|surface|text|border|field|bg|background|fg|foreground|icon|link|focus|overlay|shadow|button|input|card|popover|muted|accent|support|interactive|ui|" +
+    "status|feedback|action|elevation|level|on|sys|semantic|comp|component|chart|" +
+    "badge|nav|menu|tooltip|modal|dialog|sidebar|header|footer|alert|control|heading|body|page|panel|divider|outline|ring)$",
+  "i",
+)
+/** The words of a name: what is between its hyphens, and the words of one written in camelCase
+ *  (--fgColor-muted: fg, Color, muted; --colors-whiteAlpha: colors, white, Alpha). */
+const partsOf = (name: string) => name.split(/[-_]+|(?<=[a-z])(?=[A-Z])/).filter(Boolean)
+const useWord = (w: string) => USE.test(w)
 
-/** The last word of the name is a colour's (a step after it or not). */
+/** The last word of the name is a colour's (a step after it or not), and no word before it says
+ *  a use. */
 function hueName(name: string): boolean {
-  const segs = (STEP.exec(name)?.[1] ?? name).split(/[-_]/).filter(Boolean)
+  const m = STEP.exec(name)
+  const segs = partsOf(m?.[1] ?? name)
   let last = segs.pop()
   if (last && SHADE.test(last) && segs.length) last = segs.pop()
-  return !!last && HUE.test(last)
+  if (!last || !HUE.test(last) || segs.some(useWord)) return false
+  return !WEAK.test(last) || !!m || segs.length > 0
 }
-/** A palette tier is named, and a step or a colour's name comes after it. */
+/** A palette tier is named, and a step or a colour's name comes after it. The tier's word wins
+ *  over a use's after it (--base-color-neutral-0, --palette-text-500), not over one before it
+ *  (--bg-base-100 is a ground). */
 function tierName(name: string): boolean {
-  const segs = name.split(/[-_]/).filter(Boolean)
+  const segs = partsOf(name)
   const at = segs.findIndex((s) => TIER.test(s))
-  return at >= 0 && at < segs.length - 1 && (STEP.test(name) || HUE.test(segs[segs.length - 1]!))
+  return at >= 0 && at < segs.length - 1 && !segs.slice(0, at).some(useWord) && (STEP.test(name) || HUE.test(segs[segs.length - 1]!))
 }
-/** A word that says what a colour is for: a numbered family of such a name is a tier of uses
- *  (Carbon's --cds-layer-01 … -03, --surface-1 … -3), whatever its colours do. */
-const USE = /^(layer|surface|text|border|field|bg|background|fg|foreground|icon|link|focus|overlay|shadow|button|input|card|popover|muted|accent|support|interactive|ui)$/i
 /** The name's words say a colour or a palette tier: a family of it is a palette by its name. */
 const paletteName = (name: string) => hueName(name) || tierName(name)
 /** The name says a use: a word of its base does, or its step is written with a nought before it
  *  (`-01`, `-02`: how tiers of uses are numbered, not ramps). */
 function useName(name: string): boolean {
   const m = STEP.exec(name)
-  return (m ? /^0\d/.test(m[2]!) : false) || (m?.[1] ?? name).split(/[-_]/).some((w) => USE.test(w))
+  return (m ? /^0\d/.test(m[2]!) : false) || partsOf(m?.[1] ?? name).some(useWord)
 }
 /** One ramp of colour: lightness goes one way along the steps (one step may go against it: an
  *  alpha ramp and a dark theme's wobble; of four steps or fewer, none), and the steps that have a
@@ -165,6 +185,8 @@ function palettes(tokens: readonly Token[]): { palette: Set<Token>; named: Set<T
   }
   return { palette, named }
 }
+/** The names of the variables taken for the palette's own (for the tests of the above). */
+export const paletteNames = (tokens: readonly Token[]): Set<string> => new Set([...palettes(tokens).palette].map((t) => t.name))
 
 // ── a rule's place ──────────────────────────────────────────────────────────────────────────────
 // A rule is named as the page side says it: the at-rules it is in, then its selector
@@ -235,9 +257,9 @@ const plain = (scope: string) => {
 // What the page could do with its variables, worked out from what was read and nothing else (no
 // model): a pair of variables that is hard to read, a value written out where a variable says
 // it, a value written out often with no variable, two variables that are one colour or nearly
-// (and two colours a hair apart that are no palette's), a
-// theme that leaves a variable out, variables nothing uses. Each is a line for the agent, sent
-// with the rest when it is picked.
+// (and two colours a hair apart that are no palette's), a theme that leaves a variable out, a
+// component's variable that goes past the semantic tier, variables nothing uses. Each is a line
+// for the agent, sent with the rest when it is picked.
 export type Suggestion = {
   id: string
   /** The heading it is listed under. */
@@ -264,11 +286,12 @@ const G = {
   add: "Written out, and no variable says it",
   lack: "A colour the palette does not have",
   scale: "Scales",
+  tier: "Tiers",
   unused: "Not used",
 } as const
 /** The headings, in the order they are shown: by how safely one can act on what is under them
  *  (a pair that cannot be read and a slip come before a matter of taste, and tidying up last). */
-export const GROUPS: readonly string[] = [G.contrast, G.near, G.alike, G.use, G.refer, G.same, G.theme, G.add, G.lack, G.scale, G.unused]
+export const GROUPS: readonly string[] = [G.contrast, G.near, G.alike, G.use, G.refer, G.same, G.theme, G.add, G.lack, G.scale, G.tier, G.unused]
 
 const WORDS = { colour: "colour", space: "spacing", radius: "radius", text: "text size" } as const
 const code = (s: string) => `\`${s}\``
@@ -314,10 +337,10 @@ const shapeOf = (t: Token) => shapeOfBare(t.bare)
 const refOf = (t: Token) => (t.bare ? `${t.bare.fn}(var(${t.name}))` : `var(${t.name})`)
 /** The words of a name, a step's number left off: --md-ref-palette-primary40 has "primary". */
 const wordsOf = (name: string) => name.toLowerCase().split(/[-_]+/).map((s) => s.replace(/\d+$/, "")).filter(Boolean)
-/** A size a rule writes, in px. */
-const pxOf = (v: string) => {
-  const m = /^(\d*\.?\d+)(px|rem)$/.exec(v.trim())
-  return m ? Number(m[1]) * (m[2] === "px" ? 1 : 16) : NaN
+/** A size as it is written: its number and its unit. */
+const lengthOf = (v: string) => {
+  const m = /^(\d*\.?\d+)(px|rem|em)$/.exec(v.trim())
+  return m ? { n: Number(m[1]), unit: m[2]! } : undefined
 }
 const last = <T>(xs: readonly T[], is: (x: T) => boolean): T | undefined => {
   for (let i = xs.length - 1; i >= 0; i--) if (is(xs[i]!)) return xs[i]
@@ -333,6 +356,35 @@ function fittest<T>(fit: T[], tokenOf: (x: T) => Token, mine: Set<string>): T[] 
   const most = Math.max(...scored.filter((s) => s.n === top).map((s) => tokenOf(s.x).uses))
   const best = scored.filter((s) => s.n === top && tokenOf(s.x).uses === most).map((s) => s.x)
   return best.filter((x, i) => best.findIndex((o) => tokenOf(o) === tokenOf(x)) === i)
+}
+
+/** What a name says its colour is laid as: a ground, or what stands on one (text, an icon, an
+ *  edge). The first such word says it (--text-on-bg-fill is a text); a name that only ends in
+ *  "color" is a text's, as the property is (--h1-color, --muted-color). */
+const GROUND = /^(bg|background|surface|fill|layer|canvas|backdrop)$/i, FORE = /^(text|icon|border|fg|foreground|link|outline|stroke|heading|placeholder|on)$/i
+function roleOf(name: string): "ground" | "fore" | "" {
+  const ws = partsOf(name)
+  for (const w of ws) {
+    if (GROUND.test(w)) return "ground"
+    if (FORE.test(w)) return "fore"
+  }
+  return ws.length > 1 && /^colou?r$/i.test(ws[ws.length - 1]!) ? "fore" : ""
+}
+/** What a scale's name says it measures (none: it does not say). Type's words first (a font's
+ *  size is no size of a box), then the last word that says one: --border-radius is a radius. */
+const DIMS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^(space|spaces|spacing|spacer|gap|gutter|pad|padding|margin|inset)$/i, "space"],
+  [/^(radius|radii|rounded|corner)$/i, "radius"],
+  [/^(width|w)$/i, "width"],
+  [/^(height|h)$/i, "height"],
+  [/^(size|sizes|sizing)$/i, "size"],
+  [/^(border|stroke)$/i, "edge"],
+]
+function dimOf(base: string): string {
+  const ws = partsOf(base)
+  if (ws.some((w) => /^(font|text|type|leading|line|letter|tracking)$/i.test(w))) return "type"
+  for (let i = ws.length - 1; i >= 0; i--) for (const [re, dim] of DIMS) if (re.test(ws[i]!)) return dim
+  return ""
 }
 
 type Item = { weight: number; s: Suggestion }
@@ -378,9 +430,15 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   // Values the rules write out. Where a variable says the value, it is named as a rule would
   // write it: one that holds only a colour's numbers inside its function (`hsl(var(--x))`), and
   // after those that hold the colour whole. Tailwind 4's one `--spacing` says every multiple of
-  // itself, and of a quarter of it: `calc(var(--spacing) * 4)`.
+  // itself, and of a quarter of it: `calc(var(--spacing) * 4)`. Of a value written in the unit
+  // `--spacing` is written in (`1rem` is four of `0.25rem` whatever the root's font size), or
+  // of one in px, by the px `--spacing` comes to on the page. How many of `4px` a `1rem` is, is
+  // not known here (20px at a root of 20px: five, not the four that 16px to a rem would say).
   const spacing = byName.get("--spacing")
-  const unit = spacing && spacing.kind === "size" && !spacing.local && !edited(spacing) && spacing.size && spacing.size > 0 ? spacing.size : 0
+  const unit =
+    spacing && spacing.kind === "size" && !spacing.local && !edited(spacing)
+      ? lengthOf((last(spacing.where, (w) => !!w.on) ?? spacing.where[spacing.where.length - 1])?.value ?? spacing.value)
+      : undefined
   const useLines: Array<Item & { value: string; ref: string }> = []
   const addLines: Array<Item & { value: string; n: number }> = []
   // Names a line tells the agent to use or to refer to: not to be told "not used: remove" below.
@@ -401,9 +459,14 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     let ref = l.tokens[0] ? (first ? refOf(first) : `var(${l.tokens[0]})`) : ""
     // (How it is said in a title: the variable's name, unless more than `var()` is to be written.)
     let says = first?.bare ? ref : (l.tokens[0] ?? "")
-    if (!ref && l.kind === "space" && unit) {
-      const n = pxOf(l.value) / unit
-      if (n > 0 && Number.isInteger(n * 4)) {
+    const len = !ref && l.kind === "space" && unit && unit.n > 0 ? lengthOf(l.value) : undefined
+    // (A value in px beside a `--spacing` in another unit: by what `--spacing` comes to on the
+    // page, in px, which the page's own engine said. Tailwind's is `0.25rem`, the rules' are px.)
+    const per = !len || !unit ? 0 : len.unit === unit.unit ? unit.n : len.unit === "px" && spacing?.size ? spacing.size : 0
+    if (len && per > 0) {
+      // (A quarter, to what a float can say of it: 0.3rem over 0.1rem is three.)
+      const n = Math.round((len.n / per) * 4) / 4
+      if (n > 0 && Math.abs(len.n / per - n) < 1e-6) {
         ref = says = `calc(var(--spacing) * ${n})`
         l.tokens = ["--spacing"]
       }
@@ -553,6 +616,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     const ms = own.map((t) => STEP.exec(t.name))
     if (own.every((t) => inRamp.has(t)) && new Set(ms.map((m) => m![2])).size === 1 && new Set(ms.map((m) => m![1])).size === own.length) continue
     const value = own[0]!.value
+    for (const t of own) pointed.add(t.name)
     sameLines.push({
       weight: sum(own),
       s: {
@@ -622,18 +686,20 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   }
   const inRule = (scope: string) => (scope ? `in ${code(scope)}, ` : "")
   const inTitle = (scope: string) => (scope ? ` in ${scope}` : "")
-  const referLines: Array<Item & { eg: string; to: string }> = []
+  const referLines: Array<Item & { eg: string; to: string; scope: string }> = []
   for (const g of refer.values()) {
     const own = g.steps.map((s) => s.t), one = own.length === 1 ? own[0]! : undefined
     const names = g.uses.map((t) => t.name), n = names.length
     const ref = (t: Token) => (g.wrap ? `${g.wrap}(var(${t.name}))` : `var(${t.name})`)
     const which = one ? one.name : `one of ${some(own.map((t) => t.name), 4)}`
     for (const t of own) pointed.add(t.name)
+    for (const name of names) pointed.add(name)
     referLines.push({
       weight: sum(g.uses) + n,
       // (The whole of it in a few words: which variables, under which rule, are which step.)
-      eg: `${list(names, 6)}${g.scope ? ` in ${code(g.scope)}` : ""} ${n === 1 ? "is" : "are"} ${one ? code(one.name) : `one of ${some(own.map((t) => code(t.name)), 3)}`}`,
+      eg: `${list(names, 6)} ${n === 1 ? "is" : "are"} ${one ? code(one.name) : `one of ${some(own.map((t) => code(t.name)), 3)}`}`,
       to: which,
+      scope: g.scope,
       s: {
         id: `refer ${own.map((t) => t.name).join(" ")}${g.scope ? ` ${g.scope}` : ""}`,
         group: G.refer,
@@ -655,6 +721,11 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
       // those with one step to name first.)
       const egs = [...xs].sort((a, b) => Number(a.to.startsWith("one of ")) - Number(b.to.startsWith("one of ")))
       const more = egs.length - 12
+      // (A rule is said once, before all that is under it, not with each: a theme's selector may
+      // be a hundred letters. Those under no rule to name come first.)
+      const by = new Map<string, string[]>()
+      for (const x of egs.slice(0, 12)) by.set(x.scope, [...(by.get(x.scope) ?? []), x.eg])
+      const said = [...by].sort((a, b) => Number(!!a[0]) - Number(!!b[0])).map(([scope, of]) => `${scope ? `in ${code(scope)}: ` : ""}${of.join("; ")}`)
       return {
         id: "refer *",
         group: G.refer,
@@ -662,7 +733,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
         swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
         title: `${names.length} variables write out a colour the palette has`,
         detail: xs.map((x) => `${x.s.names.join(", ")} → ${x.to}`).join(" · "),
-        say: `${names.length} variables write out a colour the palette has (${egs.slice(0, 12).map((x) => x.eg).join("; ")}${more > 0 ? `; and ${more} more of the same kind` : ""}): make them refer to the palette's variables, unless the build writes the values in on purpose.`,
+        say: `${names.length} variables write out a colour the palette has (${said.join("; ")}${more > 0 ? `; and ${more} more of the same kind` : ""}): make them refer to the palette's variables, unless the build writes the values in on purpose.`,
         names: names.slice(0, 40),
       }
     }),
@@ -697,7 +768,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
       }
     }
     const names = g.uses.map((t) => t.name), n = names.length
-    if (best) pointed.add(best.t.name)
+    if (best) for (const name of [best.t.name, ...names]) pointed.add(name)
     // (A page with no ramp has no palette to speak of: a colour's name alone, --dark-grey, is
     // one more name, and which of the two is the slip is not known. Said as two colours a hair
     // apart, the more used first.)
@@ -745,6 +816,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   for (const g of lacks.values()) {
     const names = g.uses.map((t) => t.name), n = names.length
     if (n < 3) continue
+    for (const name of names) pointed.add(name)
     // (The rule is named when there is one to name; of several, none: the variables say where.)
     const scope = g.scopes.length === 1 ? g.scopes[0]! : ""
     lackLines.push({
@@ -822,6 +894,13 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     const ws = wordsOf(t.name)
     return { rest: ws.filter((w) => !STATE.test(w)).join("-"), states: ws.filter((w) => STATE.test(w)) }
   }
+  // (A text's colour a hair off a ground's is no slip: the two are never one variable.)
+  const sideOf = (ts: Token[]) => {
+    const all = new Set(ts.map((t) => roleOf(t.name)))
+    return all.size === 1 ? [...all][0]! : ""
+  }
+  // (The same two under several rules, a dark theme's and the media query's that says it again, are one line.)
+  const twos = new Map<string, { scopes: string[]; weight: number; line: (scopes: string[]) => Item & { eg: string } }>()
   const byShade = [...shades.values()].sort((a, b) => a.lab.l - b.lab.l)
   for (let i = 0; i < byShade.length; i++) {
     const a = byShade[i]!
@@ -840,30 +919,51 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
           state = sx.states.length >= sy.states.length ? { hi: x, lo: y, word: sx.states[sx.states.length - 1]! } : { hi: y, lo: x, word: sy.states[sy.states.length - 1]! }
         }
       if (state && d >= ALIKE_STATE) continue
+      const sa = sideOf(a.ts), sb = sideOf(b.ts)
+      if (sa && sb && sa !== sb) continue
       if (!a.own && (stepWithin(a, d) || stepWithin(b, d))) continue
       // (The more used first: the one the other is likely a slip of.)
       const [x, y] = sum(a.ts) >= sum(b.ts) ? [a, b] : [b, a]
       const xs = x.ts.map((t) => t.name), ys = y.ts.map((t) => t.name), scope = x.scope || y.scope
       const hi = state && (x.ts.includes(state.hi) ? x : y), lo = state && (hi === x ? y : x)
-      alikeLines.push({
-        weight: sum(a.ts) + sum(b.ts),
-        eg: `${list(xs, 4)} (${code(x.value)}) and ${list(ys, 4)} (${code(y.value)})`,
-        s: {
-          id: `alike ${xs[0]} ${ys[0]}${scope ? ` ${scope}` : ""}`,
-          group: G.alike,
-          short: `${xs[0]} ≈ ${ys[0]}`,
-          swatches: [hexOf(x.lch), hexOf(y.lch)],
-          title: state
-            ? `${state.hi.name} (${hi!.value}) is a hair off ${state.lo.name} (${lo!.value})${inTitle(scope)}`
-            : `${xs.join(", ")} (${x.value}) and ${ys.join(", ")} (${y.value}) are almost the same colour${inTitle(scope)}`,
-          detail: "",
-          say: state
-            ? `${inRule(scope)}${code(state.hi.name)} (${code(hi!.value)}) is a hair off ${code(state.lo.name)} (${code(lo!.value)}): if a ${state.word} colour is meant, it does not show; if not, make them one colour.`
-            : `${inRule(scope)}${list(xs)} (${code(x.value)}) and ${list(ys)} (${code(y.value)}) are almost the same colour: make them one colour, if the difference is not meant.`,
-          names: [...xs, ...ys],
+      const weight = sum(a.ts) + sum(b.ts)
+      const key = `${xs.join(" ")}|${ys.join(" ")}|${x.value}|${y.value}`
+      const was = twos.get(key)
+      if (was) {
+        if (scope && !was.scopes.includes(scope)) was.scopes.push(scope)
+        continue
+      }
+      twos.set(key, {
+        scopes: scope ? [scope] : [],
+        weight,
+        line: (scopes) => {
+          const inAll = scopes.length ? `in ${scopes.map(code).join(" and ")}, ` : "", inAllTitle = scopes.length ? ` in ${scopes.join(" and ")}` : ""
+          return {
+            weight,
+            eg: `${list(xs, 4)} (${code(x.value)}) and ${list(ys, 4)} (${code(y.value)})`,
+            s: {
+              id: `alike ${xs[0]} ${ys[0]}${scopes[0] ? ` ${scopes[0]}` : ""}`,
+              group: G.alike,
+              short: `${xs[0]} ≈ ${ys[0]}`,
+              swatches: [hexOf(x.lch), hexOf(y.lch)],
+              title: state
+                ? `${state.hi.name} (${hi!.value}) is a hair off ${state.lo.name} (${lo!.value})${inAllTitle}`
+                : `${xs.join(", ")} (${x.value}) and ${ys.join(", ")} (${y.value}) are almost the same colour${inAllTitle}`,
+              detail: "",
+              say: state
+                ? `${inAll}${code(state.hi.name)} (${code(hi!.value)}) is a hair off ${code(state.lo.name)} (${code(lo!.value)}): if a ${state.word} colour is meant, it does not show; if not, make them one colour.`
+                : `${inAll}${list(xs)} (${code(x.value)}) and ${list(ys)} (${code(y.value)}) are almost the same colour: make them one colour, if the difference is not meant.`,
+              names: [...xs, ...ys],
+            },
+          }
         },
       })
     }
+  }
+  for (const two of twos.values()) {
+    const l = two.line(two.scopes)
+    for (const n of l.s.names) pointed.add(n)
+    alikeLines.push(l)
   }
   // …and of the colours the rules write out themselves, each in two rules or more: those within a
   // hair of one another (and none further than two from the most written) are one line.
@@ -934,8 +1034,11 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   // is left out: nothing is asked of it.
   // Weighed as the page has them now, and under every rule that gives either a colour (a theme
   // may fail where the root passes): a variable the rule says nothing of has there what the
-  // root's rule says, and one that refers to another has what that one has there. The worst is
-  // said, with its rule. A pair of names that only refer to another pair's is that pair again
+  // root's own rule says, and one that refers to another has what that one has there. A variable
+  // with no rule there and none of the root's own (its light value is in `:root:not(.dark)`, or
+  // in `[data-color-mode=light]`) is not known there, and the pair is not weighed under that
+  // rule: its light value against the other's dark one is a pair no theme has, and a false
+  // alarm under this heading costs more than a missed one. The worst is said, with its rule. A pair of names that only refer to another pair's is that pair again
   // (--color-muted-foreground on --color-muted): said once, by the names the rules use.
   const aliasOf = (w: { value: string }) => {
     const a = aliasName(w.value)
@@ -943,14 +1046,12 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   }
   const colourIn = (t: Token, scope: string, depth = 0): Lch | undefined => {
     if (depth > 3 || t.kind !== "colour" || edited(t)) return undefined
-    const own = last(t.where, (w) => w.scope === scope) ?? last(t.where, (w) => sameRule(w.scope, scope))
-    const w = own ?? last(t.where, (x) => plain(x.scope))
-    // (No rule of the root's: what it comes to, unless it is a component's own and is nothing there.)
-    if (!w) return t.local ? undefined : t.lch
+    const w = last(t.where, (w) => w.scope === scope) ?? last(t.where, (w) => sameRule(w.scope, scope)) ?? last(t.where, (x) => plain(x.scope))
+    if (!w) return undefined
     if (w.lch) return w.lch
+    // (Neither a colour nor one variable's: made of several, and what of them is not worked out.)
     const to = aliasOf(w)
-    if (to) return colourIn(to, scope, depth + 1)
-    return own ? undefined : t.lch
+    return to ? colourIn(to, scope, depth + 1) : undefined
   }
   const scopesOf = (t: Token, into: Set<string>, depth = 0) => {
     for (const w of t.where) {
@@ -1048,6 +1149,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     // oversight is one or two, a quarter of what the theme declares at most.)
     if (!missing.length || missing.length * 4 > has.size) continue
     const names = missing.map((t) => t.name), n = names.length
+    for (const name of names) pointed.add(name)
     add(n, {
       id: `theme ${scope}`,
       group: G.theme,
@@ -1092,7 +1194,16 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     const sizes = [...new Set(px)].sort((a, b) => a - b)
     if (sizes.length >= 3 && sizes.length === px.length) sets.set(sizes.join(" "), [...(sets.get(sizes.join(" ")) ?? []), f])
   }
+  // (Not between scales whose names say they measure different things: heights and widths,
+  // spacing and sizes hold the same numbers by design. One that does not say goes with any, where
+  // the others agree; where they do not, it is left out.)
+  const alikeSets: Family[][] = []
   for (const fs of sets.values()) {
+    const dims = new Set(fs.map((f) => dimOf(f.base)).filter(Boolean))
+    if (dims.size <= 1) alikeSets.push(fs)
+    else for (const dim of dims) alikeSets.push(fs.filter((f) => dimOf(f.base) === dim))
+  }
+  for (const fs of alikeSets) {
     if (fs.length < 2) continue
     const stars = fs.map(starOf)
     add(fs[0]!.tokens.length, {
@@ -1107,17 +1218,64 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     })
   }
 
+  // Three tiers, said in the names (ref or palette, sys or semantic, comp or component): a
+  // component's variable that refers straight to the palette's, where a semantic one holds that
+  // very reference (under the same rule, or the root's own), goes past the tier it is given.
+  // Said of three or more, in one line: one or two are as likely meant.
+  const tierOf = (name: string) => {
+    for (const w of partsOf(name)) {
+      if (/^(ref|reference|palette|primitives?)$/i.test(w)) return "ref"
+      if (/^(sys|system|semantic|alias)$/i.test(w)) return "sys"
+      if (/^(comp|component|components)$/i.test(w)) return "comp"
+    }
+    return ""
+  }
+  const heldBy = new Map<string, Array<{ t: Token; scope: string }>>()
+  for (const t of tokens) {
+    if (edited(t) || tierOf(t.name) !== "sys") continue
+    for (const w of t.where) {
+      const to = aliasName(w.value)
+      if (to && tierOf(to) === "ref") heldBy.set(to, [...(heldBy.get(to) ?? []), { t, scope: w.scope }])
+    }
+  }
+  const past: Array<{ comp: Token; ref: string; sys: Token }> = []
+  for (const t of heldBy.size ? tokens : []) {
+    if (edited(t) || tierOf(t.name) !== "comp" || past.some((x) => x.comp === t)) continue
+    for (const w of t.where) {
+      const to = aliasName(w.value)
+      const held = to && tierOf(to) === "ref" ? heldBy.get(to)?.find((h) => plain(h.scope) || sameRule(h.scope, w.scope)) : undefined
+      if (!to || !held) continue
+      past.push({ comp: t, ref: to, sys: held.t })
+      break
+    }
+  }
+  if (past.length >= 3) {
+    const names = past.map((x) => x.comp.name)
+    for (const x of past) pointed.add(x.comp.name).add(x.sys.name)
+    add(past.length, {
+      id: "tiers",
+      group: G.tier,
+      short: `${past.length} past the semantic tier`,
+      swatches: [],
+      title: `${past.length} component variables refer straight to the palette, past a semantic variable that says the same`,
+      detail: past.map((x) => `${x.comp.name} → ${x.ref} (${x.sys.name})`).join(" · "),
+      say: `${past.length} component variables refer straight to the palette where a semantic variable holds the same reference (${some(past.map((x) => `${code(x.comp.name)} is ${code(`var(${x.ref})`)}, as ${code(x.sys.name)} is`), 8, "; ")}): make each refer to the semantic variable, if that says what it is for; one that means the palette's value whatever the theme may stay.`,
+      names: uniq([...names, ...past.map((x) => x.sys.name)]).slice(0, 40),
+    })
+  }
+
   // Variables no rule uses. A family that goes unused whole, or mostly, is one line (a library
   // imported whole brings hundreds of names: a line for "--tomato-*" says more than forty names
   // and "and 300 more"); many such families are one line again (Open Props brings a dozen
   // scales, each used for a step or two); the rest are one line together. Eight lines at most:
   // the families over that are counted with the rest. (An edited one counts as before: its
   // value is not what this is about.)
-  // A name another line here says to use or to refer to is not idle: "refer to --gray-200" and
-  // "remove --gray-200" are not said together. A step of the palette's ramp that is left over
-  // (its ramp in use otherwise) is not told to go either: a ramp is made whole. Nor is a ramp
-  // said to be mostly unused when a line here points at a step of it: that the uses write its
-  // colours out is why. One quiet line for all such steps.
+  // A name another line here says to use, to refer to, to change or to keep is not idle: "refer
+  // to --gray-200" and "remove --gray-200" are not said together, nor "make --lightgray refer to
+  // --light-grey" and "remove --lightgray" (a set a build wrote flat has every use so). A step of
+  // the palette's ramp that is left over is not told to go either, however many of its ramp are:
+  // a ramp is made whole, and a page uses a few steps of each. One quiet line for all such steps;
+  // a ramp no step of which is used is still said (a library imported whole).
   const idle = (t: Token) => !t.uses && !pointed.has(t.name)
   const declared = tokens.filter((t) => !t.local && t.where.length > 0)
   type Idle = Item & { star: string; un: Token[]; n: number }
@@ -1128,7 +1286,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     if (un.length < 3 || un.length * 2 <= n) continue
     const colour = f.tokens.filter((t) => t.kind === "colour")
     const whole = un.length === n
-    if (!whole && f.tokens.some((t) => pointed.has(t.name)) && f.tokens.every((t) => ofRamp.has(t))) continue
+    if (!whole && f.tokens.every((t) => ofRamp.has(t))) continue
     ;(whole ? wholes : partly).push({
       weight: un.length,
       star,
@@ -1167,7 +1325,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     return s
   }
   for (const x of [...wholes, ...partly]) unOf.set(x.s, x.un)
-  const told = [...fold(wholes, (xs) => several(xs, true)), ...fold(partly, (xs) => several(xs, false))].sort((a, b) => b.weight - a.weight)
+  const told = [...fold(wholes, (xs) => several(xs, true)), ...fold(partly, (xs) => several(xs, false), 3)].sort((a, b) => b.weight - a.weight)
   const inFamily = new Set([...wholes, ...partly].flatMap((x) => x.un))
   const single = declared.filter((t) => idle(t) && !inFamily.has(t))
   let kept = told, unused: Token[] = [], spare: Token[] = []
@@ -1200,7 +1358,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
       swatches: [],
       title: `No rule uses ${unused.length === 1 ? unused[0]!.name : `${unused.length} variables`}`,
       detail: unused.map((t) => t.name).join(" · "),
-      say: `No rule on the page uses ${list(unused.map((t) => t.name), 40)}: remove ${unused.length === 1 ? "it" : "those"} that nothing else (a script, another page) uses either.`,
+      say: `No rule on the page uses ${list(unused.map((t) => t.name), 40)}: remove ${unused.length === 1 ? "it, unless something else (a script, another page) uses it" : "those that nothing else (a script, another page) uses either"}.`,
       names: unused.slice(0, 40).map((t) => t.name),
     })
 
