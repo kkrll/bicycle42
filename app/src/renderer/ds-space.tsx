@@ -119,7 +119,8 @@ function Picker(props: {
     else emitted.delete(value)
     return true
   }
-  let held = false, late = false
+  let held = false, late = false, settle = 0
+  onCleanup(() => clearTimeout(settle))
   /** The sliders were moved since the colour was read. */
   let touched = false
   const read = () => {
@@ -180,6 +181,20 @@ function Picker(props: {
     // (With values still on their way back, what is here now is an older one of this picker's
     // own: the last will come, and is the one to go by.)
     if (late && !emitted.size && (props.value !== last || !own())) read()
+    // (Values written in one frame go as one, and one that ends where it began brings nothing
+    // back: what is still counted a moment after the hand has left will not come. Then what the
+    // page says is gone by.)
+    else if (emitted.size) {
+      clearTimeout(settle)
+      settle = window.setTimeout(() => {
+        if (held || !emitted.size) return
+        emitted.clear()
+        if (props.value !== last || !own()) {
+          last = ""
+          read()
+        }
+      }, 600)
+    }
     late = false
   }
   onMount(() => {
