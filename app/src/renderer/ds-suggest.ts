@@ -439,7 +439,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
     spacing && spacing.kind === "size" && !spacing.local && !edited(spacing)
       ? lengthOf((last(spacing.where, (w) => !!w.on) ?? spacing.where[spacing.where.length - 1])?.value ?? spacing.value)
       : undefined
-  const useLines: Array<Item & { value: string; ref: string }> = []
+  const useLines: Array<Item & { value: string; ref: string; alts: string[] }> = []
   const addLines: Array<Item & { value: string; n: number }> = []
   // Names a line tells the agent to use or to refer to: not to be told "not used: remove" below.
   const pointed = new Set<string>()
@@ -484,6 +484,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
         weight: l.rules,
         value: l.value,
         ref,
+        alts: l.tokens.slice(1, 3),
         s: {
           id: `use ${l.kind} ${l.value}`,
           group: G.use,
@@ -520,7 +521,9 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
       swatches: xs.flatMap((x) => x.s.swatches).slice(0, 4),
       title: `${xs.length} values are written out where a variable says them`,
       detail: xs.map((x) => `${x.value} → ${x.ref}`).join(" · "),
-      say: `${xs.length} values are written out literally where a variable says them (${some(xs.map((x) => `${code(x.value)} in ${rules(x.weight)}: ${code(x.ref)}`), 12, "; ")}): use the variables there.`,
+      // (As each line of its own says it: the first variable named is the most likely, not the
+      // only one; which fits is by what the rule is for, and that is not read from a value.)
+      say: `${xs.length} values are written out literally where a variable says them (${some(xs.map((x) => `${code(x.value)} in ${rules(x.weight)}: ${code(x.ref)}${x.alts.length ? ` or ${x.alts.map(code).join(", ")}` : ""}`), 12, "; ")}): use a variable there${xs.some((x) => x.alts.length) ? ", of those named for a value the one that fits what the rule is for" : ""}.`,
       names: uniq(xs.flatMap((x) => x.s.names)).slice(0, 40),
     })),
     ...fold(addLines, (xs) => ({

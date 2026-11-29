@@ -424,7 +424,7 @@ function walk() {
       }
     }
     // (`if(style(--x: a): …)`: a query as a container's.)
-    if (text.includes("style(")) for (const m of text.matchAll(/\bstyle\(([^;]*)/gi)) query(m[1]);
+    if (/style\(/i.test(text)) for (const m of text.matchAll(/\bstyle\(([^;]*)/gi)) query(m[1]);
     if (!text.includes("var(")) return;
     const names = new Set();
     for (const m of text.matchAll(USES)) names.add(m[1]);
@@ -724,6 +724,8 @@ function enlist(e, d, ed) {
 /** The elements of one shadow root a selector of its stylesheet's is for: its host, for `:host`
  *  and for `:host(…)` where the host is that (what comes after is not weighed). */
 function elsIn(sr, sel, max) {
+  // (A rule inside an @scope has no selector kept to ask with: none are told, and none is asked.)
+  if (!sel) return [];
   if (!/^:host\b/.test(sel)) return [...sr.querySelectorAll(sel)].slice(0, max);
   if (sel.startsWith(":host(") && !sel.includes(",")) {
     let depth = 0, i = 5;

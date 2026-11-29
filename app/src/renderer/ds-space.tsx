@@ -110,7 +110,15 @@ function Picker(props: {
   // nothing is read while a slider is held.
   let last = "", lastId = "", seen: string | undefined
   let root!: HTMLDivElement
-  const emitted = new Set<string>()
+  // (Counted, not only kept: a drag out and back writes the same text twice, and each comes back.)
+  const emitted = new Map<string, number>()
+  const took = (value: string) => {
+    const n = emitted.get(value)
+    if (!n) return false
+    if (n > 1) emitted.set(value, n - 1)
+    else emitted.delete(value)
+    return true
+  }
   let held = false, late = false
   /** The sliders were moved since the colour was read. */
   let touched = false
@@ -152,8 +160,13 @@ function Picker(props: {
           emitted.clear()
           return read()
         }
-        if (value === last) return void emitted.clear()
-        if (emitted.delete(value)) return
+        if (value === last) {
+          emitted.clear()
+          // (Its last word back, and the sliders elsewhere: they were read from an older one.)
+          if (!held && !own()) read()
+          return
+        }
+        if (took(value)) return
         if (held) return void (late = true)
         last = ""
         emitted.clear()
@@ -164,7 +177,9 @@ function Picker(props: {
   const release = () => {
     if (!held) return
     held = false
-    if (late && (props.value !== last || !own())) read()
+    // (With values still on their way back, what is here now is an older one of this picker's
+    // own: the last will come, and is the one to go by.)
+    if (late && !emitted.size && (props.value !== last || !own())) read()
     late = false
   }
   onMount(() => {
@@ -181,7 +196,7 @@ function Picker(props: {
     const text = said()
     if (text === props.value && !emitted.size) return
     last = text
-    emitted.add(text)
+    emitted.set(text, (emitted.get(text) ?? 0) + 1)
     props.onSet(text)
   }
   const change = (part: Partial<Oklch>) => {
@@ -710,8 +725,11 @@ export function DsSpace() {
     const w = where === "root" ? undefined : t.where[where]
     const was = where === "root" ? t.was : (w?.was ?? w?.value)
     if (was === undefined || (where === "root" ? t.set === undefined : false)) return false
-    const flat = (x: string) => x.replace(/\s+/g, " ").trim()
+    // (Space within quotes is the string's own; and a letter's case may be what is meant: a
+    // name written `RED` is another animation's than `red`, whatever colour both read as.)
+    const flat = (x: string) => (/["']/.test(x) ? x.trim() : x.replace(/\s+/g, " ").trim())
     if (flat(was) === flat(value)) return true
+    if (flat(was).toLowerCase() === flat(value).toLowerCase()) return false
     if (t.kind !== "colour" || notationOf(was) !== notationOf(value)) return false
     const a = lchOfText(t, was), b = lchOfText(t, value)
     return !!a && !!b && Math.abs(a[0] - b[0]) < 5e-5 && Math.abs(a[1] - b[1]) < 5e-5 && Math.abs(a[3] - b[3]) < 5e-4 && (a[1] < 2e-4 || Math.abs(((a[2] - b[2] + 540) % 360) - 180) < 5e-3)

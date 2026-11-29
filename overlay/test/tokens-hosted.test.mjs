@@ -1014,6 +1014,27 @@ test("a component with its stylesheet in each of its elements: a value set is in
   await page.close();
 });
 
+test("a component's rule inside an @scope: a value set there is set without an error, and a style() query in capitals is one too", async () => {
+  const CSS = `@scope (.a) { .inner { --x: 8px; padding: var(--x); } }`;
+  const card = (id) => `<x-box id="${id}"><template shadowrootmode="open"><style>${CSS}</style><div class="a"><p class="inner">c</p></div></template></x-box>`;
+  const { page, f, errors } = await open(`:root { --z: foo; } html { --z: foo; } .q { transition: color 1s; color: if(STYLE(--z: foo): red; else: blue); }`, { body: card("a") + card("b") + `<p class="q">q</p>` });
+  const pad = (id) => f.evaluate((id) => getComputedStyle(document.querySelector(id).shadowRoot.querySelector(".inner")).paddingTop, id);
+  const t = await token(page, "--x");
+  assert.ok(t, "the scoped rule's variable is listed");
+  await act(page, { type: "set", name: "--x", value: "20px", scope: 0 });
+  assert.equal(await pad("#a"), "20px");
+  await act(page, { type: "set", name: "--x", value: "", scope: 0 });
+  assert.equal(await pad("#a"), "8px");
+  await f.evaluate(() => {
+    window.__ev = [];
+    for (const n of ["transitionrun", "transitionstart", "transitioncancel"]) document.addEventListener(n, (e) => window.__ev.push(e.type), true);
+  });
+  for (let i = 0; i < 3; i++) await act(page, { type: "refresh" });
+  assert.deepEqual(await f.evaluate(() => window.__ev), []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a variable a style() query asks the value of is not asked which of its rules is in effect: nothing the query styles starts or stops", async () => {
   const { page, f, errors } = await open(`:root { --x: foo; --z: var(--x); } html { --x: foo; } .card { color: blue; transition: color 1s; } @container style(--z: foo) { .card { color: red; } }`);
   assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector(".card")).color), "rgb(255, 0, 0)");
