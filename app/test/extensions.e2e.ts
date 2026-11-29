@@ -72,6 +72,8 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (!(await chrome.permissions.contains({ origins: ["<all_urls>"], permissions: ["scripting", "clipboardWrite"] }))) return console.log("no permission")
   const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: async (code) => {
     window.focus()
+    // As Figma's does: the write comes after the capture, later than Chromium lets a page write for after a click.
+    await new Promise((r) => setTimeout(r, 5600))
     try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob(["<b data-figma='" + code + "'>" + document.title + "</b>"], { type: "text/html" }) })]); return "written" } catch (e) { return String(e) }
   }, args: [code] })
   console.log("stand-in figma: " + r.result)
@@ -212,8 +214,8 @@ async function main() {
     const closed = await until(() => BrowserWindow.getAllWindows().length === before, 8000)
     check("…the redirect to its chromiumapp.org address reaches the worker, which closes the tab", closed, `${BrowserWindow.getAllWindows().length} windows`)
     await extensions.press("figma")
-    const html = await until(clipboardHtml, 6000)
-    check("signed in, it copies from the page itself (the clipboard write allowed)", html.includes(`data-figma="${code}"`) || html.includes(`data-figma='${code}'`), html.slice(0, 80) || logs.filter((l) => l.includes("figma")).slice(-3).join(" | "))
+    const html = await until(clipboardHtml, 12000)
+    check("signed in, it copies from the page itself, long after the press (the write stood in for)", html.includes(`data-figma="${code}"`) || html.includes(`data-figma='${code}'`), html.slice(0, 80) || logs.filter((l) => l.includes("figma")).slice(-3).join(" | "))
   }
 
   extensions.dispose()

@@ -863,6 +863,17 @@
   font-size: var(--text-control);
 }
 
+/* It lies where the window's bar does: macOS draws the traffic lights over its left end, and
+   the window is moved by it (styles.css, .topbar.mac). */
+.lightbox-head.mac {
+  padding-left: 76px;
+  -webkit-app-region: drag;
+}
+
+.lightbox-head.mac button {
+  -webkit-app-region: no-drag;
+}
+
 .lightbox-name {
   flex: 1;
   min-width: 0;

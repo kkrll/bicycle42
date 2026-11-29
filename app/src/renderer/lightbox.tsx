@@ -3,7 +3,7 @@
 //
 // It covers the panel, not the window: the page is a native view that paints over everything on
 // its side of the window, so anything drawn there would sit under it.
-import { setPageCovered } from "./store"
+import { mac, setPageCovered } from "./store"
 import { Show, createSignal } from "solid-js"
 import { render } from "solid-js/web"
 import type { ChatImage } from "../shared/types"
@@ -45,7 +45,7 @@ function mount(): HTMLDialogElement {
         <Show when={images()[index()]}>
           {(img) => (
             <>
-              <div class="lightbox-head">
+              <div class="lightbox-head" classList={{ mac: mac() }}>
                 <span class="lightbox-name" title={img().name}>
                   {img().name}
                 </span>

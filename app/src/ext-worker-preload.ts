@@ -88,6 +88,75 @@ contextBridge.executeInMainWorld({
       return send(...a)
     }
 
+    // Figma's writes the clipboard from the page itself, in its script's world there
+    // (navigator.clipboard.write). Chromium lets a page do that for five seconds after a click;
+    // later than that (a capture of a real page takes longer) it asks for the whole clipboard,
+    // reading too, which the page's session refuses (page.ts) and the extension keeps quiet
+    // about. Chrome exempts an extension that holds "clipboardWrite"; Electron does not. So each
+    // script the extension puts on a page is preceded by one that, where the page's own write is
+    // refused, sends the HTML here instead, and main writes it. The page must have the focus, as
+    // Chrome asks too. The message is taken here and never shown to the extension's listeners.
+    const COPY = "b42-clipboard"
+    const isCopy = (m: unknown): m is { html: string } => !!m && typeof m === "object" && (m as { target?: unknown }).target === COPY && typeof (m as { html?: unknown }).html === "string"
+    const onMessage = runtime.onMessage as { addListener(f: Listener): void; removeListener(f: Listener): void; hasListener(f: Listener): boolean } | undefined
+    if (onMessage?.addListener) {
+      const add = onMessage.addListener.bind(onMessage)
+      const remove = onMessage.removeListener.bind(onMessage)
+      const has = onMessage.hasListener.bind(onMessage)
+      const theirs = new Map<Listener, Listener>()
+      add((m, _sender, respond) => {
+        if (!isCopy(m)) return undefined
+        b.call("clipboard.html", m.html).then(
+          () => (respond as Listener)({ status: "success" }),
+          (e) => (respond as Listener)({ status: "error", error: String(e) }),
+        )
+        return true
+      })
+      onMessage.addListener = (f) => {
+        if (theirs.has(f)) return
+        const g: Listener = (m, ...rest) => (isCopy(m) ? undefined : f(m, ...rest))
+        theirs.set(f, g)
+        add(g)
+      }
+      onMessage.removeListener = (f) => {
+        const g = theirs.get(f)
+        if (g) remove(g)
+        theirs.delete(f)
+      }
+      onMessage.hasListener = (f) => theirs.has(f) && has(theirs.get(f)!)
+    }
+    const scripting = c.scripting as { executeScript?: (p: Record<string, unknown>, ...rest: unknown[]) => Promise<unknown> } | undefined
+    if (scripting?.executeScript) {
+      const run = scripting.executeScript.bind(scripting)
+      /** Runs in the extension's world on the page: nothing from outside it is in reach. */
+      const standIn = (target: string) => {
+        const clip = navigator.clipboard as (Clipboard & { __b42?: boolean }) | undefined
+        if (!clip || clip.__b42) return
+        const write = clip.write.bind(clip)
+        clip.__b42 = true
+        clip.write = async (items: ClipboardItem[]) => {
+          try {
+            return await write(items)
+          } catch (e) {
+            const item = items?.[0]
+            if ((e as { name?: string } | undefined)?.name !== "NotAllowedError" || !document.hasFocus() || !item?.types.includes("text/html")) throw e
+            const html = await (await item.getType("text/html")).text()
+            const answer = (await (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } }).chrome.runtime.sendMessage({ target, html })) as { status?: string } | undefined
+            if (answer?.status !== "success") throw e
+          }
+        }
+      }
+      scripting.executeScript = async (p, ...rest) => {
+        if (p && typeof p === "object" && p.target && p.world !== "MAIN")
+          try {
+            await run({ target: p.target, func: standIn, args: [COPY], injectImmediately: true })
+          } catch (e) {
+            b.log(`the clipboard's stand-in was not put on the page: ${e}`)
+          }
+        return run(p, ...rest)
+      }
+    }
+
     // The events main fires: each listened to here, and still handed on to Electron's own.
     const fired: Record<string, Ev> = {}
     for (const p of ["action.onClicked", "commands.onCommand", "tabs.onUpdated", "tabs.onRemoved", "contextMenus.onClicked"]) {
