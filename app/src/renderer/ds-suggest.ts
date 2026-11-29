@@ -445,13 +445,17 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   const pointed = new Set<string>()
   // The colours the rules write out, to tell those a hair apart.
   const lits: Array<{ value: string; lch: Lch; lab: Lab; rules: number; ref: string }> = []
+  const pal = paletteNames(tokens)
   for (const read of loose) {
     // (A variable being edited says another value by the moment: not what to point a rule at.)
     const named = read.tokens.filter((n) => !off.has(n))
     if (read.tokens.length && !named.length) continue
     // (The engine says a rule's `#111827` as rgb(17, 24, 39): said here as the hex it most likely was.)
     const c = read.kind === "colour" && read.lch && /^rgba?\(/.test(read.value) ? read.lch : null
-    const whole = named.filter((n) => !byName.get(n)?.bare)
+    // (A use's name before a palette's: `--text-muted` says what the rule means, `--gray-500`
+    // only what it is; each kind in the order given, the most used first.)
+    const tier = (n: string) => (pal.has(n) ? 1 : 0)
+    const whole = named.filter((n) => !byName.get(n)?.bare).sort((x, y) => tier(x) - tier(y))
     const l = { ...read, tokens: [...whole, ...named.filter((n) => byName.get(n)?.bare)], value: c ? hexOf(c) : read.value }
     const eg = l.where.length ? `e.g. ${l.where.map(code).join(", ")}` : ""
     const swatches = l.kind === "colour" ? [l.value] : []
@@ -1107,7 +1111,7 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
         swatches: w.scope ? [hexOf(w.a), hexOf(w.b)] : [cssOf(fg), cssOf(bg)],
         title: `${fgName} on ${bgName}: ${ratio(r)} to 1${inTitle(w.scope)}, ${where}`,
         detail: p ? p.where.join(" · ") : "",
-        say: `${code(fgName)} on ${code(bgName)} has a contrast of ${ratio(r)} to 1${w.scope ? ` in ${code(w.scope)}` : ""}${too} (${p ? `${rules(p.rules)} use them together${p.where.length ? `, e.g. ${p.where.slice(0, 3).map(code).join(", ")}` : ""}` : "paired by their names"}): bring it to 4.5 for body text, or to 3 if it is only large text or a control's edge; if it is neither (a disabled state, decoration), leave it.`,
+        say: `${code(fgName)} on ${code(bgName)} has a contrast of ${ratio(r)} to 1${w.scope ? ` in ${code(w.scope)}` : ""}${too} (${p ? `${rules(p.rules)} ${p.rules === 1 ? "uses" : "use"} them together${p.where.length ? `, e.g. ${p.where.slice(0, 3).map(code).join(", ")}` : ""}` : "paired by their names"}): bring it to 4.5 for body text, or to 3 if it is only large text or a control's edge; if it is neither (a disabled state, decoration), leave it.`,
         names: [fgName, bgName],
       },
     }

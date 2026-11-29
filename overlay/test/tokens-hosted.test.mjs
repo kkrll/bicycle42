@@ -206,7 +206,7 @@ test("rules found where they are: nested in an at-rule, in a layer, a scope, a s
   await act(page, { type: "refresh" });
   assert.deepEqual((await token(page, "--inline")).where, [{ scope: "<html style>", value: "3px", on: true, set: "7px", was: "3px" }]);
   await act(page, { type: "reset" });
-  assert.equal(await f.evaluate(() => document.documentElement.getAttribute("style")), "--inline: 3px;");
+  assert.equal(await f.evaluate(() => document.documentElement.getAttribute("style")), "--inline: 3px");
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -954,6 +954,134 @@ test("a value set that differs from the rule's by its case only is a value set: 
   });
   await act(page, { type: "reset" });
   assert.equal(await text(), "--x: EDIT; --y: EDIT !important");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a component with its stylesheet in each of its elements: a value set is in every one's rule, in one put in later too, and put back in each; `:host([tone])` where it is that; an element whose rule is another is left, and the value said to be held", async () => {
+  const CSS = `:host { --pad: 8px; display: block; padding: var(--pad); } :host([tone="warn"]) { --ink: red; } p { color: var(--ink, black); margin: 0; }`;
+  const card = (attrs, css = CSS) => `<x-card ${attrs}><template shadowrootmode="open"><style>${css}</style><p>c</p></template></x-card>`;
+  const { page, f, errors } = await open(`:root { --y: 1px; }`, { body: card('id="a"') + card('id="b" tone="warn"') + card('id="c"') });
+  const each = (name) => f.evaluate((n) => [...document.querySelectorAll("x-card")].map((el) => getComputedStyle(el).getPropertyValue(n).trim()).join(" "), name);
+  const pads = () => f.evaluate(() => [...document.querySelectorAll("x-card")].map((el) => getComputedStyle(el).paddingTop).join(" "));
+  const sheets = () => f.evaluate(() => [...document.querySelectorAll("x-card")].map((el) => [...el.shadowRoot.styleSheets[0].cssRules].map((r) => r.cssText).join("\n")));
+  const add = (id, css) => f.evaluate(([id, css]) => {
+    const el = document.createElement("x-card");
+    el.id = id;
+    el.attachShadow({ mode: "open" }).innerHTML = `<style>${css}</style><p>c</p>`;
+    document.body.appendChild(el);
+  }, [id, css]);
+  const untouched = await sheets();
+  assert.deepEqual(wheres(await token(page, "--pad")), ["<x-card> :host = 8px"]);
+
+  await act(page, { type: "set", name: "--pad", value: "24px", scope: 0 });
+  assert.equal(await pads(), "24px 24px 24px");
+  let t = await token(page, "--pad");
+  assert.deepEqual([t.where[0].set, t.held], ["24px", undefined]);
+  // A rule for some of them: on those, and not held for the first not being one.
+  t = await token(page, "--ink");
+  assert.deepEqual([t.where[0].scope, t.value], ['<x-card> :host([tone="warn"])', "red"]);
+  await act(page, { type: "set", name: "--ink", value: "blue", scope: 0 });
+  assert.equal(await each("--ink"), " blue ");
+  assert.equal((await token(page, "--ink")).held, undefined);
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector("#b").shadowRoot.querySelector("p")).color), "rgb(0, 0, 255)");
+  // The rules read again: still in each.
+  await act(page, { type: "refresh" });
+  assert.deepEqual([await pads(), await each("--ink")], ["24px 24px 24px", " blue "]);
+  // One put in while the values are set has them, with nothing asked.
+  await add("d", CSS);
+  await f.evaluate(() => document.querySelector("#d").setAttribute("tone", "warn"));
+  await until(page, () => getComputedStyle(document.getElementById("page").contentDocument.querySelector("#d")).paddingTop === "24px");
+  assert.deepEqual([await pads(), await each("--ink")], ["24px 24px 24px 24px", " blue  blue"]);
+  assert.equal((await token(page, "--pad")).held, undefined);
+  // One whose rule writes another value is left as it is, and that is said.
+  await add("e", CSS.replace("8px", "4px"));
+  await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--pad").held);
+  assert.equal(await pads(), "24px 24px 24px 24px 4px");
+  await act(page, { type: "set", name: "--pad", value: "30px", scope: 0 });
+  assert.equal(await pads(), "30px 30px 30px 30px 4px");
+  assert.equal((await token(page, "--pad")).held, true);
+  await f.evaluate(() => document.querySelector("#e").remove());
+  await until(page, () => !window.__harness.view("tokens").tokens.find((t) => t.name === "--pad").held);
+
+  // Put back: every rule as the page wrote it.
+  await act(page, { type: "set", name: "--ink", value: "", scope: 0 });
+  assert.equal(await each("--ink"), " red  red");
+  await act(page, { type: "reset" });
+  assert.equal(await pads(), "8px 8px 8px 8px");
+  assert.deepEqual(await sheets(), [...untouched, untouched[0]]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a variable a style() query asks the value of is not asked which of its rules is in effect: nothing the query styles starts or stops", async () => {
+  const { page, f, errors } = await open(`:root { --x: foo; --z: var(--x); } html { --x: foo; } .card { color: blue; transition: color 1s; } @container style(--z: foo) { .card { color: red; } }`);
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector(".card")).color), "rgb(255, 0, 0)");
+  await f.evaluate(() => {
+    window.__ev = [];
+    for (const k of ["transitionrun", "transitionstart", "transitioncancel", "transitionend"]) document.addEventListener(k, (e) => window.__ev.push(`${k}:${e.propertyName}`), true);
+  });
+  for (let i = 0; i < 3; i++) await act(page, { type: "refresh" });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await f.evaluate(() => window.__ev), []);
+  assert.equal((await token(page, "--x")).where.filter((w) => w.on).length, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a value set that is another case of a colour's name is still set when the rules are read again", async () => {
+  const { page, f, errors } = await open(`@keyframes red { to { opacity: 0.5; } } @keyframes RED { to { opacity: 0.7; } } :root { --x: red; } .card { animation: var(--x) 30s infinite; }`);
+  await act(page, { type: "set", name: "--x", value: "RED" });
+  await act(page, { type: "refresh" });
+  assert.deepEqual([await computed(f, "--x"), wheres(await token(page, "--x"))], ["RED", [":root = red [on] [set RED]"]]);
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector(".card")).animationName), "RED");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("which of two rules is in effect: a file's url is not written another way to ask (any other spelling is another picture); a value with env() in it is what it comes to", async () => {
+  let { page, f, errors } = await open(`:root { --img: url(a.png); } html { --img: url(a.png); } .card { background-image: var(--img); transition: background-image 1s; }`);
+  await f.evaluate(() => {
+    window.__ev = [];
+    window.__seen = [];
+    for (const k of ["transitionrun", "transitionstart", "transitioncancel", "transitionend"]) document.addEventListener(k, (e) => window.__ev.push(`${k}:${e.propertyName}`), true);
+    // (What the rule is written to, to ask.)
+    const style = document.querySelector("style").sheet.cssRules[0].style, set = style.setProperty;
+    style.setProperty = function (n, v, p) {
+      window.__seen.push(v);
+      return set.call(this, n, v, p);
+    };
+  });
+  for (let i = 0; i < 3; i++) await act(page, { type: "refresh" });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await f.evaluate(() => [window.__ev, [...new Set(window.__seen)]]), [[], []]);
+  assert.equal((await token(page, "--img")).where.filter((w) => w.on).length, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  ({ page, f, errors } = await open(`html.dark { --x: max(env(safe-area-inset-left), 12px); } :root { --x: env(safe-area-inset-left); }`, { html: 'class="dark"' }));
+  assert.deepEqual((await token(page, "--x")).where.map((w) => !!w.on), [true, false]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("values set in the root element's own style and the body's, put back: both style attributes are as they were, to the letter", async () => {
+  const { page, f, errors } = await open(`:root { --y: 1px; }`, { html: 'style="--inline:3px"' });
+  const attrs = () => f.evaluate(() => [document.documentElement.getAttribute("style"), document.body.getAttribute("style")]);
+  await f.evaluate(() => document.body.setAttribute("style", "--b:1px ;color:red"));
+  await act(page, { type: "refresh" });
+  await act(page, { type: "set", name: "--inline", value: "7px" });
+  await act(page, { type: "set", name: "--b", value: "2px", scope: 0 });
+  assert.deepEqual([await computed(f, "--inline"), await f.evaluate(() => getComputedStyle(document.body).getPropertyValue("--b"))], ["7px", "2px"]);
+  await act(page, { type: "refresh" });
+  await act(page, { type: "set", name: "--inline", value: "" });
+  await act(page, { type: "reset" });
+  assert.deepEqual(await attrs(), ["--inline:3px", "--b:1px ;color:red"]);
+  // …but not over what the page has written there meanwhile.
+  await act(page, { type: "set", name: "--inline", value: "7px" });
+  await f.evaluate(() => (document.documentElement.style.color = "red"));
+  await act(page, { type: "reset" });
+  assert.equal((await attrs())[0], "--inline: 3px; color: red;");
   assert.deepEqual(errors, []);
   await page.close();
 });

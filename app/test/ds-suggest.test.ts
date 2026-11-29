@@ -215,8 +215,8 @@ test("the order: by heading as GROUPS has them, and under a heading the heaviest
   assert.deepEqual(groups, [...groups].sort((a, b) => GROUPS.indexOf(a) - GROUPS.indexOf(b)))
   // The most rules first; the engine's rgb() said as the hex; the first variable as given, the others named.
   const use = in_(all, "Written out where a variable says it")
-  assert.deepEqual(use.map((s) => s.short), ["#f3f4f6 → --gray-100", "#3b82f6 → --blue-500"])
-  assert.match(use[1]!.say, /use `var\(--blue-500\)` there \(or `--accent`, whichever fits what it is for\)\.$/)
+  assert.deepEqual(use.map((s) => s.short), ["#f3f4f6 → --gray-100", "#3b82f6 → --accent"])
+  assert.match(use[1]!.say, /use `var\(--accent\)` there \(or `--blue-500`, whichever fits what it is for\)\.$/)
   assert.deepEqual(in_(all, "Written out, and no variable says it").map((s) => s.short), ["#ff00ff: a new variable", "6px: onto the scale"])
   assert.match(in_(all, "A hair off a palette colour")[0]!.say, /^`--almost` \(`#3b82f7`\) is almost `--blue-500` \(`#3b82f6`\): use the palette's colour if the difference is not meant\.$/)
   assert.deepEqual(in_(all, NO_PALETTE)[0]!.names, ["--one", "--two", "--three"])
@@ -628,7 +628,7 @@ test("6. contrast: under every theme's rule, the worst said with its rule; a pai
   const [c, ...rest] = in_(stack_C(), LOW)
   assert.deepEqual(rest, [])
   assert.equal(c!.title, "--muted on --bg: 1.8 to 1 in .dark, in 1 rule (e.g. .hint)")
-  assert.match(c!.say, /^`--muted` on `--bg` has a contrast of 1\.8 to 1 in `\.dark` \(1 rule use them together, e\.g\. `\.hint`\): /)
+  assert.match(c!.say, /^`--muted` on `--bg` has a contrast of 1\.8 to 1 in `\.dark` \(1 rule uses them together, e\.g\. `\.hint`\): /)
   // --color-muted-foreground on --color-muted only refer to --muted-foreground on --muted.
   assert.deepEqual(in_(stack_1(), LOW).map((s) => s.short), ["--muted-foreground on --muted: 4.3"])
   // …and are the names said when the rules use them.
@@ -1316,8 +1316,8 @@ test("whole page: GitHub Primer, the uses written out as shipped, and referring 
   assert.deepEqual(titles(said(R4.C1)), [
     `--fgColor-danger (#d1242f) is almost --base-color-red-5 (#cf222e) in ${light}`,
     "8px is written out in 14 rules; --base-size-8 says it",
-    "#59636e is written out in 9 rules; --base-color-neutral-9 says it",
-    "#0969da is written out in 4 rules; --base-color-blue-5 says it",
+    "#59636e is written out in 9 rules; --fgColor-muted says it",
+    "#0969da is written out in 4 rules; --fgColor-link says it",
     "35 variables write out a colour the palette has",
     "#57606a is written out in 3 rules, and no variable says it",
     // (The dark theme's colours are not among the primitives given, which are the light ones: said, and hedged.)

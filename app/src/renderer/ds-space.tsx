@@ -701,7 +701,23 @@ export function DsSpace() {
   // A value set: the page's at the next frame (a slider says sixty a second, the page one).
   const waiting = new Map<string, TokensAct>()
   let frame = 0
+  /** A value that is what the rule already writes (a step up and one down, the old value typed
+   *  again, a slider brought back): no change, and nothing to tell. The same text, or for a
+   *  colour the same colour in the same notation (`oklch(0.570 0.190 145)` for `oklch(0.57 0.19 145)`). */
+  const noChange = (name: string, value: string, where: At) => {
+    const t = byName().get(name)
+    if (!t || !value) return false
+    const w = where === "root" ? undefined : t.where[where]
+    const was = where === "root" ? t.was : (w?.was ?? w?.value)
+    if (was === undefined || (where === "root" ? t.set === undefined : false)) return false
+    const flat = (x: string) => x.replace(/\s+/g, " ").trim()
+    if (flat(was) === flat(value)) return true
+    if (t.kind !== "colour" || notationOf(was) !== notationOf(value)) return false
+    const a = lchOfText(t, was), b = lchOfText(t, value)
+    return !!a && !!b && Math.abs(a[0] - b[0]) < 5e-5 && Math.abs(a[1] - b[1]) < 5e-5 && Math.abs(a[3] - b[3]) < 5e-4 && (a[1] < 2e-4 || Math.abs(((a[2] - b[2] + 540) % 360) - 180) < 5e-3)
+  }
   const set = (name: string, value: string, where: At) => {
+    if (noChange(name, value, where)) value = ""
     waiting.set(`${name}\n${where}`, { type: "set", name, value, ...(where === "root" ? {} : { scope: where }) })
     frame ||= requestAnimationFrame(() => {
       frame = 0
@@ -718,7 +734,7 @@ export function DsSpace() {
     // (Gone through as it is kept, when anything read has changed: see `lines`.)
     read()
     for (const t of unwrap(view())?.tokens ?? []) {
-      t.where.forEach((w, i) => w.set !== undefined && out.push({ key: `${t.name}\n${i}`, t, at: i, scope: w.scope, from: w.was ?? w.value, to: w.set }))
+      t.where.forEach((w, i) => w.set !== undefined && w.set !== (w.was ?? w.value) && out.push({ key: `${t.name}\n${i}`, t, at: i, scope: w.scope, from: w.was ?? w.value, to: w.set }))
       if (t.set !== undefined) out.push({ key: `${t.name}\nroot`, t, at: "root", from: t.was ?? "", to: t.set })
     }
     return out

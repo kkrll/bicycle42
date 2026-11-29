@@ -58,6 +58,8 @@ const MAX_ELEMENTS = 20000;
 /** Elements whose style attribute is read for the variables it uses. */
 const MAX_INLINE = 3000;
 const MAX_PAIRS = 200;
+/** The other elements of a component's tag whose own stylesheet a value set is written in too. */
+const MAX_PEERS = 500;
 /** The slot of a value set where no rule is named: the root element's own rule. */
 const ROOT = "root";
 
@@ -72,6 +74,10 @@ const T = {
   /** A style declaration (a rule's, the root element's, the body's) → name → { had, pri, ours,
    *  oursPri, said, ok }: what was there before the layer wrote it, and what it reads as since. */
   written: new Map(),
+  /** The root element's own style, or the body's, while the layer has a value in it → { had,
+   *  ours, page }: the style attribute's text before, as the layer last left it, and whether the
+   *  page has written it since. */
+  attrs: new Map(),
   walk: null, // what the last look found (walk), and the tokens made of it (list)
 };
 
@@ -311,6 +317,10 @@ function walk() {
     }
     return ok;
   };
+  const queried = new Set(); // the variables a style() query asks the value of
+  const query = (text) => {
+    for (const m of text.matchAll(/--[a-zA-Z0-9_-]+/g)) queried.add(m[0]);
+  };
   const held = new Map(); // a condition → whether it holds now
   const asked = new Map(); // a media query → the engine's own word on it, which changes as the window does
   const media = new Map(); // …those a variable's declaration is inside: query → { mql, on }
@@ -337,6 +347,7 @@ function walk() {
     if (r.type === CSSRule.MEDIA_RULE) return { ...c, text: `${c.text}@media ${cond} `, live: c.live && holds("m", cond), media: [...c.media, cond] };
     if (r.type === CSSRule.SUPPORTS_RULE) return { ...c, text: `${c.text}@supports ${cond} `, live: c.live && holds("s", cond), still: c.still && holds("s", cond) };
     // (The root element is in no container, and is never what is starting.)
+    if (isA(r, "CSSContainerRule") && /style\(/i.test(cond)) query(cond);
     if (isA(r, "CSSContainerRule")) return { ...c, text: `${c.text}@container ${cond} `, live: false, still: false };
     if (isA(r, "CSSStartingStyleRule")) return { ...c, text: `${c.text}@starting-style `, live: false, still: false };
     if (isA(r, "CSSLayerBlockRule")) return { ...c, text: `${c.text}@layer ${r.name ? `${r.name} ` : ""}`, layered: true };
@@ -412,6 +423,8 @@ function walk() {
         else if (live) e.decls[MAX_KEEP - 1] = d; // (one that may be in effect is kept, whatever is not)
       }
     }
+    // (`if(style(--x: a): …)`: a query as a container's.)
+    if (text.includes("style(")) for (const m of text.matchAll(/\bstyle\(([^;]*)/gi)) query(m[1]);
     if (!text.includes("var(")) return;
     const names = new Set();
     for (const m of text.matchAll(USES)) names.add(m[1]);
@@ -506,6 +519,22 @@ function walk() {
   // The rules listed for each, and which of them is in effect on the root element.
   const cs = getComputedStyle(rootEl);
   fresh();
+  // A variable a style() query asks the value of is not asked which of its declarations is in
+  // effect by writing it another way (see contest): to the query, another spelling is another
+  // value, and what it styles would change and change back. Nor is one it is made of.
+  const those = [...queried];
+  for (let i = 0; i < those.length && i < MAX; i++) {
+    const e = found.get(those[i]);
+    if (!e) continue;
+    e.queried = true;
+    for (const d of e.decls) {
+      for (const m of d.value.matchAll(USES)) {
+        if (queried.has(m[1])) continue;
+        queried.add(m[1]);
+        those.push(m[1]);
+      }
+    }
+  }
   for (const [name, e] of found) {
     e.listed = e.decls.slice(0, MAX_WHERE);
     e.on = enlist(e, mark(name, e, cs, null), null);
@@ -515,6 +544,8 @@ function walk() {
 }
 
 const NONE = [];
+/** A value with something in it the engine puts in where it is used: what it comes to is asked. */
+const SUBST = /\b(var|env|attr|if)\(/i;
 
 /** The value set for a declaration, if one is. */
 function setOf(ed, d) {
@@ -542,25 +573,35 @@ function fresh() {
  *  an animation's name is another name. Nor a zero after a number's point: a whole number is not
  *  one then.) By what the value has, strings apart:
  *  a hex colour, its first digit or letter as an escape (`#\31 11`);
- *  a letter, as an escape (`\66 adeIn`, `\72 ed`, `8\70x`, `\6f klch(…)`, `\75 rl(…)`);
+ *  a letter, as an escape (`\66 adeIn`, `\72 ed`, `8\70x`, `\6f klch(…)`), a url's own apart;
  *  a number, with its sign written (`+10`), or a zero put after the sign it has (`-05`);
- *  a string, in the other quotation marks.
+ *  a string, in the other quotation marks; a url with none, in quotation marks.
  *  A value no page writes (ASKED) for what is left, which has no other spelling the layer knows
  *  to be the same: a value that already has an escape outside a string, a string that has a
- *  quotation mark or an escape in it and nothing beside it, punctuation alone. */
+ *  quotation mark or an escape in it and nothing beside it, punctuation alone. Null for a value
+ *  that is not to be written another way at all (a url of a file's): it keeps the first guess. */
 function otherwise(now) {
   // (A string's own letters are left: masked, each character in its place.)
   const bare = now.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, (m) => " ".repeat(m.length));
+  // A url is asked nothing, unless it is the data itself: written any other way (an escape,
+  // quotation marks, a space) it is to the engine another picture, not yet loaded, and a
+  // transition of the background it is starts. (Measured: `url(a.png)` as `url("a.png")`.)
+  for (const m of bare.matchAll(/\burl\(/gi)) if (!/^\s*["']?data:/i.test(now.slice(m.index + 4))) return null;
+  // (Nor is a url's name or its address written another way: `\75 rl(…)` is no url.)
+  const free = bare.replace(/\burl\([^)]*\)?/gi, (m) => " ".repeat(m.length));
   if (!bare.includes("\\")) {
     const esc = (i) => `${now.slice(0, i)}\\${now.charCodeAt(i).toString(16)} ${now.slice(i + 1)}`;
-    let m = /#(?=[0-9a-f])/i.exec(bare);
+    let m = /#(?=[0-9a-f])/i.exec(free);
     if (m) return esc(m.index + 1);
     // (Not the `e` of `1e3`, which is the number's.)
-    m = /(?<!\d)[a-z]|(?<=\d)(?:[a-df-z]|e(?![+-]?\d))/i.exec(bare);
+    m = /(?<!\d)[a-z]|(?<=\d)(?:[a-df-z]|e(?![+-]?\d))/i.exec(free);
     if (m) return esc(m.index);
-    m = /(?<![\w.#])([+-]?)(?=\.?\d)/.exec(bare);
+    m = /(?<![\w.#])([+-]?)(?=\.?\d)/.exec(free);
     if (m) return `${now.slice(0, m.index)}${m[1] ? `${m[1]}0` : "+"}${now.slice(m.index + m[1].length)}`;
   }
+  // A url with no quotation marks, given them (the data's: see above).
+  const url = /\burl\(\s*([^"'()\\\s]+)\s*\)/i.exec(bare);
+  if (url) return `${now.slice(0, url.index)}url("${url[1]}")${now.slice(url.index + url[0].length)}`;
   const str = /"([^"'\\]*)"|'([^"'\\]*)'/.exec(now);
   if (str && bare[str.index] === " ") {
     const q = str[0][0] === '"' ? "'" : '"';
@@ -584,7 +625,7 @@ function contest(edits) {
     asked: otherwise(t.now),
     order: t.fits.filter((d) => !d.inline).sort((a, b) => b.rank - a.rank || t.e.decls.indexOf(b) - t.e.decls.indexOf(a)),
     won: undefined,
-  }));
+  })).filter((t) => t.asked !== null);
   const done = [];
   for (let r = 0; left.length; r++) {
     // (Out of rounds, or of time: the last one left of two is taken to be it, unasked.)
@@ -649,7 +690,7 @@ function mark(name, e, cs, ed) {
     const said = setOf(ed, d)?.value ?? d.value;
     let to = said;
     if (strict) to = comesTo(name, said);
-    else if (said.includes("var(")) {
+    else if (SUBST.test(said)) {
       to = comes.get(said);
       if (to === undefined) comes.set(said, (to = comesTo(name, said)));
     }
@@ -660,7 +701,8 @@ function mark(name, e, cs, ed) {
   if (fits.length < 2) return best || on;
   if (e.tie && fits.includes(e.tie)) return e.tie;
   // (A registered one takes only its own syntax: left to the first guess, and asked on a set.)
-  if (!strict) ties.push({ name, e, fits, now });
+  // …and so is one a style() query asks the value of (see walk).
+  if (!strict && !e.queried) ties.push({ name, e, fits, now });
   return best;
 }
 
@@ -679,12 +721,164 @@ function enlist(e, d, ed) {
   return -1;
 }
 
+/** The elements of one shadow root a selector of its stylesheet's is for: its host, for `:host`
+ *  and for `:host(…)` where the host is that (what comes after is not weighed). */
+function elsIn(sr, sel, max) {
+  if (!/^:host\b/.test(sel)) return [...sr.querySelectorAll(sel)].slice(0, max);
+  if (sel.startsWith(":host(") && !sel.includes(",")) {
+    let depth = 0, i = 5;
+    for (; i < sel.length; i++) {
+      if (sel[i] === "(") depth++;
+      else if (sel[i] === ")" && !--depth) break;
+    }
+    try {
+      if (!sr.host.matches(sel.slice(6, i))) return [];
+    } catch {}
+  }
+  return [sr.host];
+}
+
+// A component whose stylesheet is in each of its elements (a <style> in the shadow root, not one
+// adopted by them all) has as many rules as elements: a value set in the rule that was read (the
+// first element's) is written in the same rule of each of the others, and put back there as in
+// the first. The same rule: in the stylesheet of the same place in the shadow root, at the same
+// place in it, of the same selector and conditions, and writing what the first one wrote (an
+// element whose stylesheet is another is left as it is, and the value said to be held).
+const chainOf = (rule) => {
+  let s = "";
+  for (let r = rule; r; r = r.parentRule) s += `${r.constructor.name}|${r.selectorText || ""}|${r.conditionText || ""}|${r.name || ""}\n`;
+  return s;
+};
+/** Where a declaration's rule is in its shadow root: null for one that is in none, or in a
+ *  stylesheet the elements share (adopted) or import. */
+function placeOf(d) {
+  if (!d.root || d.inline) return null;
+  try {
+    const path = [];
+    let rule = d.style.parentRule;
+    for (let i = 0; rule && i < 20; i++) {
+      const up = rule.parentRule || rule.parentStyleSheet;
+      const at = up ? Array.prototype.indexOf.call(up.cssRules, rule) : -1;
+      if (at < 0) return null;
+      path.unshift(at);
+      if (!rule.parentRule) break;
+      rule = rule.parentRule;
+    }
+    const sheet = rule?.parentStyleSheet;
+    if (!sheet?.ownerNode || sheet.ownerRule) return null;
+    const at = Array.prototype.indexOf.call(d.root.styleSheets, sheet);
+    return at < 0 ? null : { tag: d.root.host.localName, sheet: at, path, chain: chainOf(d.style.parentRule) };
+  } catch {
+    return null;
+  }
+}
+/** The rule at that place in another element's shadow root; null where it is not the same rule. */
+function ruleAt(sr, place) {
+  try {
+    let r = sr.styleSheets[place.sheet];
+    if (!r?.ownerNode) return null;
+    for (const i of place.path) if (!(r = r.cssRules?.[i])) return null;
+    return r.style && chainOf(r) === place.chain ? r : null;
+  } catch {
+    return null;
+  }
+}
+const shown = (el, name) => short(getComputedStyle(el).getPropertyValue(name));
+
+/** The other elements' rules a value set is written in too (see above), asked for with `ask`;
+ *  and of every element the rule is for, whether it had the rule's value before it was written
+ *  (`should`: those are the ones to show the value set). `apart`: an element the rule is for whose
+ *  own rule is another; `over`: more elements than are written. */
+function instances(name, s, d, pri, ask) {
+  const first = d.root.host;
+  const hosts = document.getElementsByTagName(s.place.tag);
+  const seen = new Set([first]), peers = [], fresh = [];
+  const should = (s.should ||= new Map());
+  for (const el of should.keys()) if (!el.isConnected) should.delete(el);
+  s.over = s.apart = false;
+  const note = (sr) => {
+    const els = elsIn(sr, d.sel, 2);
+    for (const el of els) if (!should.has(el)) fresh.push(el);
+    return els.length;
+  };
+  note(d.root);
+  for (let i = 0; i < hosts.length; i++) {
+    const host = hosts[i], sr = host.shadowRoot;
+    if (host === first || !sr) continue;
+    if (seen.size > MAX_PEERS) {
+      s.over = true;
+      break;
+    }
+    seen.add(host);
+    const rule = ruleAt(sr, s.place);
+    let ok = false;
+    if (rule) {
+      try {
+        // (What the page wrote there: under the layer's own value, where that is still on it.)
+        const k = T.written.get(rule.style)?.get(name);
+        const cur = rule.style.getPropertyValue(name), curPri = rule.style.getPropertyPriority(name);
+        const ours = k && cur === k.ours && curPri === k.oursPri;
+        ok = exact(ours ? k.had : cur, s.orig) && (ours ? k.pri : curPri) === pri;
+      } catch {}
+    }
+    if (!ok) {
+      let own = 0;
+      try {
+        own = elsIn(sr, d.sel, 1).length;
+      } catch {}
+      if (own) s.apart = true;
+      continue;
+    }
+    ask(rule.style, name, [s.value, pri, null]);
+    peers.push(rule.style);
+    try {
+      note(sr);
+    } catch {}
+  }
+  if (fresh.length) {
+    const was = SUBST.test(s.orig) ? comesTo(name, s.orig) : short(s.orig);
+    for (const el of fresh) should.set(el, shown(el, name) === was);
+  }
+  s.hosts = seen;
+  s.peers = peers;
+}
+
+/** Whether the elements a value is written for are no longer those it was written for: one of
+ *  the tag came or went, or one's stylesheet was replaced. */
+function moved() {
+  for (const [name, ed] of T.edits) {
+    for (const [k, s] of ed.slots) {
+      if (k === ROOT || !s.place || !s.hosts) continue;
+      let n = 0;
+      const hosts = document.getElementsByTagName(s.place.tag);
+      for (let i = 0; i < hosts.length && n <= MAX_PEERS; i++) {
+        if (!hosts[i].shadowRoot) continue;
+        if (!s.hosts.has(hosts[i])) return true;
+        n++;
+      }
+      if (n !== s.hosts.size) return true;
+      for (const style of s.peers) if (!style.parentRule?.parentStyleSheet?.ownerNode?.isConnected) return true;
+    }
+  }
+  return false;
+}
+
 /** The elements a declaration's rule is for (a few of them): to ask what they show. */
 function elsFor(d, max) {
   if (d.inline) return [d.inline];
   if (!d.sel) return [];
   try {
-    if (d.root) return /^:host\b/.test(d.sel) ? [d.root.host] : [...d.root.querySelectorAll(d.sel)].slice(0, max);
+    if (d.root) {
+      // (The first element of the tag, then the others: `:host([tone="warn"])` may be none of the first's.)
+      const out = elsIn(d.root, d.sel, max);
+      if (out.length >= max || !d.root.host.isConnected) return out;
+      const hosts = document.getElementsByTagName(d.root.host.localName);
+      for (let i = 0; i < hosts.length && i < MAX_PEERS && out.length < max; i++) {
+        const sr = hosts[i].shadowRoot;
+        if (sr && sr !== d.root) out.push(...elsIn(sr, d.sel, max - out.length));
+      }
+      return out;
+    }
     if (max === 1) {
       const el = document.querySelector(d.sel);
       return el && !el.closest("b42-review") ? [el] : [];
@@ -803,27 +997,27 @@ function read() {
   if (T.edits.size) probing();
   for (const [name, ed] of T.edits) {
     const e = w.found.get(name);
-    const slots = new Map(), taken = new Set();
+    const slots = new Map(), used = new Set();
     for (const [k, s] of ed.slots) {
       if (k === ROOT) {
-        if (!(e && e.on >= 0 && alike(e.listed[e.on].value, s.value))) slots.set(k, s);
+        if (!(e && e.on >= 0 && taken(e.listed[e.on].value, ed.base, s.value))) slots.set(k, s);
         continue;
       }
       if (!e) continue;
       let d = e.decls.find((x) => x.style === s.style);
       if (!d) {
         const all = e.decls.filter((x) => x.scope === s.scope);
-        const of = all.filter((x) => !taken.has(x));
+        const of = all.filter((x) => !used.has(x));
         const alike = of.filter((x) => exact(x.value, s.orig));
         // (None writes what the edited one wrote, and there are fewer or more of them: its rule
         // went, and the one now in its place is another.)
         if (!alike.length) d = all.length === s.of ? all[s.nth] : null;
         else d = alike.length === 1 || !alike.includes(all[s.nth]) ? alike[0] : all[s.nth];
       }
-      if (!d || taken.has(d) || alike(d.value, s.value)) continue;
+      if (!d || used.has(d) || taken(d.value, s.orig, s.value)) continue;
       const i = enlist(e, d, { slots });
       if (i < 0 || slots.has(i)) continue;
-      taken.add(d);
+      used.add(d);
       slots.set(i, { value: s.value, ...slotOf(e, d) });
     }
     ed.slots = slots;
@@ -837,11 +1031,17 @@ function read() {
   watch();
 }
 
+/** Whether the page's code has taken a value set: its rule now writes that very text; or it no
+ *  longer writes what it did (`was`) and what it writes is the same colour, written another way.
+ *  A rule that still writes what it did has taken nothing, whatever colour both come to: `RED`
+ *  set over `red` is another animation's name, and is still set. */
+const taken = (said, was, value) => exact(said, value) || (!exact(said, was) && alike(said, value));
+
 /** What a value set keeps of its rule: to find it again (which of the rules of its scope it is,
  *  and of how many), and to tell whether it is still the page's (the shadow root it is in). */
 const slotOf = (e, d) => {
   const of = e.decls.filter((x) => x.scope === d.scope);
-  return { scope: d.scope, style: d.style, orig: d.value, nth: of.indexOf(d), of: of.length, root: d.root };
+  return { scope: d.scope, style: d.style, orig: d.value, nth: of.indexOf(d), of: of.length, root: d.root, place: placeOf(d) };
 };
 
 let took = 0; // how long the last look took
@@ -1040,7 +1240,19 @@ function tend() {
     asking = 0;
   } else if (!asking) {
     asking = setInterval(() => {
-      if (!astray()) return;
+      if (!astray()) {
+        // An element of a component came or went: the value is written in the new one's rule.
+        if (!moved()) return;
+        if (!T.walk) return look();
+        write();
+        for (const name of T.edits.keys()) {
+          settle(name);
+          relist(name);
+        }
+        restyled();
+        put();
+        return quiet();
+      }
       look();
       // (Not found again and still set: not asked of again, until the rules are next read.)
       for (const ed of T.edits.values()) for (const [k, s] of ed.slots) if (k !== ROOT && gone(s)) s.lost = true;
@@ -1160,15 +1372,23 @@ function putIn(style, name, value, pri) {
     if (k && (cur !== k.ours || curPri !== k.oursPri)) k = null;
     if (k && k.said === value && curPri === pri) return k.ok;
     if (!k) {
-      if (!m) T.written.set(style, (m = new Map()));
+      if (!m) {
+        T.written.set(style, (m = new Map()));
+        const el = ownerOf(style);
+        if (el) T.attrs.set(style, { had: el.getAttribute("style"), ours: el.getAttribute("style"), page: false });
+      }
       m.set(name, (k = { had: cur, pri: curPri, ours: cur, oursPri: curPri, said: "", ok: false }));
     }
     k.said = value;
+    const a = T.attrs.get(style), el = a && ownerOf(style);
+    // (Written by the page since the layer last did: no longer the layer's to put back whole.)
+    if (a && el?.getAttribute("style") !== a.ours) a.page = true;
     style.setProperty(name, value, pri);
     // (As the engine now reads it, which is not always as it was said: what is looked for when
     // it is taken back.)
     k.ours = style.getPropertyValue(name);
     k.oursPri = style.getPropertyPriority(name);
+    if (a) a.ours = el?.getAttribute("style") ?? null;
     k.ok = !!k.ours && (same(k.ours, value) || k.ours !== cur) && style.getPropertyPriority(name) === pri;
   } catch {
     if (k) k.ok = false;
@@ -1185,12 +1405,27 @@ function takeBack(style, name) {
   if (!k) return;
   m.delete(name);
   if (!m.size) T.written.delete(style);
+  // An element's own style: its attribute as it was before the layer first wrote there, to the
+  // letter (the engine writes a style its own way: `--x:1px` comes back as `--x: 1px;`), once the
+  // last of the layer's values is out of it and nothing else in it has changed since.
+  const a = T.attrs.get(style), el = a && ownerOf(style);
+  if (a && el?.getAttribute("style") !== a.ours) a.page = true;
   try {
     if (style.getPropertyValue(name) !== k.ours || style.getPropertyPriority(name) !== k.oursPri) return;
     if (k.had) style.setProperty(name, k.had, k.pri);
     else style.removeProperty(name);
-  } catch {}
+  } catch {
+  } finally {
+    if (a && m.size) a.ours = el?.getAttribute("style") ?? null;
+    else if (a) {
+      T.attrs.delete(style);
+      if (el && !a.page) a.had === null ? el.removeAttribute("style") : el.setAttribute("style", a.had);
+    }
+  }
 }
+
+/** The element a style is the own style of, of the two the layer writes: the root element, the body. */
+const ownerOf = (style) => (style === document.documentElement.style ? document.documentElement : style === document.body?.style ? document.body : null);
 
 /** Everything of the layer's out of the page's rules, the values set kept: before a walk. */
 function unwrite() {
@@ -1209,7 +1444,11 @@ function write() {
     const e = T.walk?.found.get(name);
     for (const [k, s] of ed.slots) {
       if (k === ROOT) rules.push(`:root{${name}:${s.value} !important}`);
-      else if (e?.listed[k]) ask(s.style, name, [s.value, e.listed[k].important ? "important" : "", s]);
+      else if (e?.listed[k]) {
+        const pri = e.listed[k].important ? "important" : "";
+        ask(s.style, name, [s.value, pri, s]);
+        if (s.place && e.listed[k].root) instances(name, s, e.listed[k], pri, ask);
+      }
     }
     if (ed.forced !== undefined) ask(document.documentElement.style, name, [ed.forced, "important", null]);
   }
@@ -1265,13 +1504,21 @@ function shows(name, e, ed, value) {
 /** Whether a rule's own elements show the value set in it: one of the first few it is for
  *  does. True where it cannot be told (a rule whose conditions do not hold now or with no
  *  element, a value with a `var()` in it, which an element may read its own way). */
-function follows(name, e, d, value) {
+function follows(name, e, d, value, s) {
   if (!d.cond || value.includes("var(") || (e.registered && e.registered.syntax !== "*")) return true;
-  const els = elsFor(d, MAX_ASKED);
+  // (A component's own rule, written in each of its elements: every one that had the rule's
+  // value is to show the one set, not one of them.)
+  const all = s?.should;
+  const els = all ? [...all.keys()].filter((el) => el.isConnected) : elsFor(d, MAX_ASKED);
   // (On the root element another declaration is in effect, and is marked: nothing is held.)
   if (!els.length || els.includes(document.documentElement)) return true;
   const want = comesTo(name, value);
-  return els.some((el) => short(getComputedStyle(el).getPropertyValue(name)) === want);
+  let some = false;
+  for (const el of els) {
+    if (shown(el, name) === want) some = true;
+    else if (all?.get(el)) return false;
+  }
+  return some;
 }
 
 /** After a write: does each value set show where it is for? One for no rule, on the root
@@ -1305,7 +1552,7 @@ function settle(name) {
   for (const [k, s] of ed.slots) {
     const d = k === ROOT ? null : e?.listed[k];
     if (!d) continue;
-    if (s.failed || !(k === e.on ? r || shows(name, e, ed, s.value) : follows(name, e, d, s.value))) held = true;
+    if (s.failed || s.over || s.apart || !(k === e.on ? r || shows(name, e, ed, s.value) : follows(name, e, d, s.value, s))) held = true;
   }
   if (held) ed.held = true;
   else delete ed.held;
