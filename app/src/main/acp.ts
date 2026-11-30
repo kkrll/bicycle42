@@ -142,6 +142,9 @@ export const timing = {
   /** How long the model list waits for what the agent says of its models (OpenCode's CLI); it
    *  is read again when that comes later. */
   facts: 4_000,
+  /** How long an agent that spoke unasked (no message of ours under way) stays quiet before what
+   *  it said is taken as ended. */
+  unasked: 2_000,
 }
 
 const VERSION = "0.1.0"
@@ -226,6 +229,8 @@ type Conv = {
   /** A stop or a failure: what is queued waits until something is sent again. */
   parked: boolean
   turn?: Turn
+  /** The agent spoke with no message of ours under way: when its words are taken as ended. */
+  unasked?: ReturnType<typeof setTimeout>
   /** Tool calls by id, merged as their updates come: the part is built from the whole. */
   tools: Map<string, { item: string; raw: Raw }>
   options: Raw[]
@@ -1031,6 +1036,27 @@ export function createAcp(opts: AcpOptions): Acp {
     // A conversation not opened here (another client's, or a subagent's): nothing shows it.
     if (!c) return
     apply(c, u, !c.replay)
+    // Claude Code speaks unasked too (a background command it started has stopped): no prompt of
+    // ours is under way, so no `finish` ever comes, and the turn would show as live for good
+    // (caret, spinner and clock running).
+    if (!c.replay && !c.running && c.turn) settleUnasked(c)
+  }
+
+  /** The agent said something with no message of ours under way: end that turn as `finish`
+   *  would, once it is over. */
+  function settleUnasked(c: Conv) {
+    // Over once the agent has been quiet a while: words in several chunks stay one item.
+    clearTimeout(c.unasked)
+    c.unasked = setTimeout(() => endUnasked(c), timing.unasked).unref()
+  }
+  /** Ends the unasked turn now: its quiet ran out, or a message of ours is about to take its place. */
+  function endUnasked(c: Conv) {
+    clearTimeout(c.unasked)
+    c.unasked = undefined
+    if (c.running || !c.turn) return
+    const item = c.items.find((i) => i.id === c.turn!.assistant)
+    if (item?.kind === "assistant") upsert(c, { ...item, done: true, ended: Date.now() }, true)
+    c.turn = undefined
   }
 
   /** Makes sure the conversation is loaded in the agent's process, its history read into the
@@ -1202,6 +1228,8 @@ export function createAcp(opts: AcpOptions): Acp {
   function take(c: Conv, p: Proc, q: Queued): void {
     const k = kept(c.id)!
     const now = Date.now()
+    // What the agent said unasked ends before ours starts: `c.turn` is replaced below.
+    if (c.unasked) endUnasked(c)
     c.running = { id: q.id, gen: p.gen }
     k.sent.push({ id: q.id, key: textKey(q.text), time: now })
     if (k.sent.length > SENT_KEPT) k.sent.splice(0, k.sent.length - SENT_KEPT)

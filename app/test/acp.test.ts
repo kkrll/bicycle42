@@ -130,6 +130,37 @@ test("streaming: a turn's words, thinking and tools show as they come, and the r
   assert.deepEqual((await backend.transcript(s.id)).items, items)
 })
 
+test("unasked: what the agent says with no message under way ends once it is quiet, or when a message of ours starts", async (t) => {
+  const was = timing.unasked
+  timing.unasked = 30
+  t.after(() => void (timing.unasked = was))
+  const { backend, fake, events, items } = setup()
+  let say: ((u: Record<string, unknown> & { sessionUpdate: string }) => Promise<void>) | undefined
+  fake.onPrompt = async (turn) => {
+    say = turn.say
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `re ${turn.text}` } })
+  }
+  const s = await backend.createSession({ directory: "/repo" })
+  await backend.prompt(s.id, { id: "msg_1", text: "one" })
+  await until(() => of(events, "run").some((e) => e.status === "succeeded"))
+  const text = (i?: ChatItem) => (i?.kind === "assistant" ? i.parts.map((p) => (p.kind === "tool" ? "" : p.text)).join("") : undefined)
+
+  // Claude Code saying a background command stopped: two chunks, one item, ended once quiet.
+  await say!({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Server " }, messageId: "bg1" })
+  await say!({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "stopped." }, messageId: "bg1" })
+  await until(() => items.at(-1)?.kind === "assistant" && (items.at(-1) as { done: boolean }).done)
+  assert.equal(text(items.at(-1)), "Server stopped.")
+  assert.equal(items.filter((i) => i.kind === "assistant").length, 2)
+
+  // Unasked again, and a message of ours at once: the unasked one ends, ours gets its own reply.
+  await say!({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Vite stopped." }, messageId: "bg2" })
+  await backend.prompt(s.id, { id: "msg_2", text: "two" })
+  await until(() => of(events, "run").filter((e) => e.status === "succeeded").length === 2)
+  const replies = items.filter((i) => i.kind === "assistant")
+  assert.deepEqual(replies.map(text), ["re one", "Server stopped.", "Vite stopped.", "re two"])
+  assert.ok(replies.every((i) => i.kind === "assistant" && i.done))
+})
+
 test("transcript after the agent is started again: session/load's replay gives the same items, ids and keys as the stream", async () => {
   const dir = tmp()
   const fake = fakeAgent()
