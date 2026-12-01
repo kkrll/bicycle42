@@ -6,6 +6,7 @@
  * Sizes come from the design system's scale only: micro 10 · control 12 · ui 14 · lead 16.
  */
 @import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist/wght-italic.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "@kkrll/design/tokens.css";
 @import "@kkrll/design/base.css";
@@ -31,6 +32,11 @@
 
   --font-sans: "Geist Variable", var(--font-sans-stack);
   --font-mono: "JetBrains Mono Variable", var(--font-mono-stack);
+  /* Two weights (Geist is variable): strong for titles (a card's, a dock's, a dialog's, the
+     agent's name, a tool's verb, bold in what is said), normal for the rest. A
+     chosen row or button says so by its fill or its check, not by its weight. */
+  --weight-normal: 400;
+  --weight-strong: 550;
 
   /* Secondary text. The ramp's -07/-05/-03 steps are not text colours in dark mode, so quiet
      text is mixed from the two ends instead: 6.1:1 on paper, 8.4:1 on near-black, and no less
@@ -129,6 +135,9 @@ body {
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
   letter-spacing: 0;
+  /* JetBrains Mono's code ligatures draw "</" or "=>" as one glyph: in code that is read and
+     copied, each character stays its own. */
+  font-variant-ligatures: no-contextual;
   /* An app window, not a document: text is selectable only where it is content. */
   user-select: none;
   cursor: default;
@@ -310,7 +319,7 @@ pre,
   border-radius: var(--radius);
   border: 1px solid var(--background-05);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   white-space: nowrap;
 }
 
@@ -345,11 +354,17 @@ pre,
   padding: 0 6px;
   border-radius: var(--radius);
   font-size: var(--text-control);
-  font-weight: 500;
-  text-decoration: underline;
+  font-weight: var(--weight-normal);
+  color: var(--muted);
   text-decoration-color: var(--background-03);
   text-underline-offset: 3px;
   white-space: nowrap;
+}
+
+/* Quiet words until the pointer or the keys are on them: then the ink, underlined. */
+.text-btn:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--foreground);
+  text-decoration-line: underline;
 }
 
 .text-btn:hover {
@@ -454,7 +469,7 @@ textarea::placeholder {
 
 .label {
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -627,7 +642,7 @@ details[open] > summary > .caret {
 .wordmark {
   padding: 0 4px;
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   color: var(--muted);
 }
 
@@ -681,7 +696,7 @@ details[open] > summary > .caret {
   padding: 0 8px;
   border-radius: var(--radius);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   white-space: nowrap;
   color: var(--muted);
 }
@@ -739,7 +754,7 @@ details[open] > summary > .caret {
   gap: 6px;
   padding: 0 8px 0 6px;
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -813,25 +828,9 @@ details[open] > summary > .caret {
   padding: 0 10px 0 8px;
   border-radius: calc(var(--radius) - 2px);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   white-space: nowrap;
   color: var(--muted);
-}
-
-/* The chosen mode's words are bolder; each keeps the width of its bold words either way, so
-   choosing one moves nothing in the bar. */
-.mode-label {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.mode-label::after {
-  content: attr(data-label);
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-weight: 600;
 }
 
 /* Hover belongs to the ones not chosen: on the chosen one, the accent stays as it is. */
@@ -844,7 +843,6 @@ details[open] > summary > .caret {
 .mode[aria-checked="true"] {
   background: var(--accent);
   color: var(--background);
-  font-weight: 600;
 }
 
 /* On an accent fill, an accent ring reads as its border: the ring there is the ink's. */
@@ -898,7 +896,7 @@ details[open] > summary > .caret {
   background: var(--foreground);
   color: var(--background);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   white-space: nowrap;
   pointer-events: none;
   animation: hint-in var(--duration-micro) var(--ease-micro);
@@ -970,8 +968,9 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
-/* The sheet of keys (keys-sheet.tsx): a key column and a words column, in groups. */
-.keys-sheet {
+/* The sheet of keys (keys-sheet.tsx): a key column and a words column, in groups. (.dialog's own
+   width comes later: this one is named with it to win.) */
+.dialog.keys-sheet {
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   overflow-y: auto;
@@ -984,16 +983,23 @@ details[open] > summary > .caret {
 .keys-group h3 {
   margin-bottom: 4px;
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
   color: var(--muted);
+}
+
+/* A row a key, 28px apart (22 and the gap); a description that wraps keeps the gap to the next
+   row. Keys and words on one baseline. */
+.keys-group dl {
+  display: grid;
+  row-gap: 6px;
 }
 
 .keys-row {
   display: grid;
   grid-template-columns: 208px 1fr;
   gap: 12px;
-  align-items: center;
-  min-height: 28px;
+  align-items: baseline;
+  min-height: 22px;
   font-size: var(--text-control);
 }
 
@@ -1052,7 +1058,7 @@ details[open] > summary > .caret {
   padding: 0 8px;
   border-radius: var(--radius);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1097,7 +1103,6 @@ details[open] > summary > .caret {
 
 .count[data-status="failed"] {
   color: var(--ink-bad);
-  font-weight: 600;
 }
 
 .count[data-status="done"],
@@ -1155,11 +1160,6 @@ details[open] > summary > .caret {
 .download-progress {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-
-.download-site,
-.download-file {
-  font-weight: 500;
 }
 
 .work {
@@ -1544,7 +1544,7 @@ details[open] > summary > .caret {
 .chat-empty-lead {
   margin-bottom: 4px;
   font-size: var(--text-ui);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--foreground);
 }
 
@@ -1580,7 +1580,6 @@ details[open] > summary > .caret {
 
 .setup-steps li[data-state="current"] {
   color: var(--foreground);
-  font-weight: 600;
 }
 
 .step-mark {
@@ -1592,7 +1591,7 @@ details[open] > summary > .caret {
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--background-05);
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1768,7 +1767,7 @@ details[open] > summary > .caret {
 
 .section-name {
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* Whole parts or nothing: parts that do not fit wrap onto a second line, which is clipped. */
@@ -1805,7 +1804,7 @@ details[open] > summary > .caret {
    at the header's end, before Clear done: the counts coming and going with the list (folded,
    the toggle says them) never move it. Where there is no room it is the counts that give way,
    whole parts at a time ("· 8 left" first, panel.tsx): the button is never cut to a fragment.
-   A button, so it looks like Clear done (.text-btn): underlined words. */
+   A button, so it looks like Clear done (.text-btn): quiet words, underlined under the pointer. */
 .lost-btn {
   flex: none;
   margin-left: auto;
@@ -1889,7 +1888,7 @@ details[open] > summary > .caret {
   max-width: 50%;
   /* (The row's 4 and its own: the mark on --edge-a.) */
   padding: 0 4px 0 calc(var(--edge-a) - 4px);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .place-mark {
@@ -1925,7 +1924,7 @@ details[open] > summary > .caret {
 
 .place-word {
   flex: none;
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -2027,10 +2026,6 @@ details[open] > summary > .caret {
   outline-offset: -2px;
 }
 
-.agent-pop-row[aria-checked="true"] {
-  font-weight: 600;
-}
-
 .agent-pop-row > .icon,
 .agent-pop-row > .mark {
   flex: none;
@@ -2089,7 +2084,7 @@ details[open] > summary > .caret {
   padding: 0;
   /* A section's name as every pane writes one: in sentence case, the size of the controls. */
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2163,21 +2158,18 @@ button.note-group-name:hover {
   color: var(--muted);
 }
 
-/* Importance by colour, and weight for the one that needs the reviewer: failed is red and
-   strong, waiting on the reviewer's answer is strong, working is plain text, everything else
-   is quiet. */
+/* Importance by colour alone: failed is red, waiting on the reviewer's answer and working are
+   in the ink, everything else is quiet. */
 .note-status[data-status="working"] {
   color: var(--foreground);
 }
 
 .note-status[data-status="asks"] {
   color: var(--foreground);
-  font-weight: 600;
 }
 
 .note-status[data-status="failed"] {
   color: var(--ink-bad);
-  font-weight: 600;
 }
 
 .note-lost {
@@ -2325,7 +2317,7 @@ button.note-group-name:hover {
   margin: 0;
   font-size: var(--text-lead);
   line-height: var(--text-lead--line-height);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .folder-head {
@@ -2340,7 +2332,7 @@ button.note-group-name:hover {
 
 .folder-lead strong {
   font-family: var(--font-mono);
-  font-weight: 500;
+  font-weight: var(--weight-strong);
   color: var(--foreground);
 }
 
@@ -2388,7 +2380,7 @@ button.note-group-name:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--weight-normal);
 }
 
 .row-sub {
@@ -2579,7 +2571,6 @@ button.note-group-name:hover {
 
 .crumb[aria-current] {
   color: var(--foreground);
-  font-weight: 600;
 }
 
 .folder-actions {
@@ -2620,7 +2611,7 @@ button.note-group-name:hover {
   margin-right: auto;
   border-radius: var(--radius);
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .convo-current:not(:disabled):hover,
@@ -2681,10 +2672,6 @@ button.note-group-name:hover {
 .menu button:hover,
 .menu button:focus-visible {
   background: var(--surface);
-}
-
-.menu button[aria-checked="true"] {
-  font-weight: 600;
 }
 
 .menu button[aria-checked="true"] .dot:not(.busy) {
@@ -2950,7 +2937,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   user-select: none;
 }
@@ -2969,7 +2956,7 @@ kbd {
   border-radius: 14px;
   background: var(--background);
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   animation: fadeIn var(--duration-enter) var(--ease-entrance);
 }
 
@@ -3004,7 +2991,7 @@ kbd {
 
 .turn-took {
   flex: none;
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3112,7 +3099,7 @@ details[open] > summary > .caret {
 
 .tool-verb {
   flex: none;
-  font-weight: 500;
+  font-weight: var(--weight-strong);
   text-transform: capitalize;
 }
 
@@ -3126,7 +3113,7 @@ details[open] > summary > .caret {
 }
 
 .thinking > summary > span:first-of-type {
-  font-weight: 500;
+  font-weight: var(--weight-strong);
   color: var(--muted);
 }
 
@@ -3305,7 +3292,7 @@ details[open] > summary > .caret {
   margin-top: 4px;
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .md :is(h1, h2) {
@@ -3355,6 +3342,10 @@ details[open] > summary > .caret {
   padding-left: 10px;
   border-left: 2px solid var(--background-05);
   color: var(--muted);
+}
+
+.md :is(strong, b, th) {
+  font-weight: var(--weight-strong);
 }
 
 .md a,
@@ -3419,7 +3410,7 @@ details[open] > summary > .caret {
 }
 
 .ask-verb {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .ask-title code {
@@ -3465,7 +3456,7 @@ details[open] > summary > .caret {
   padding: 0;
   margin-bottom: 4px;
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .field-optional,
@@ -3592,7 +3583,6 @@ details[open] > summary > .caret {
   border-bottom-color: var(--background);
   border-radius: 6px 6px 0 0;
   background: var(--background);
-  font-family: var(--font-mono);
   font-size: var(--text-control);
 }
 
@@ -3759,7 +3749,7 @@ details[open] > summary > .caret {
   font-size: var(--text-display);
   line-height: var(--text-display--line-height);
   letter-spacing: var(--text-display--letter-spacing);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .connect-lead {
@@ -3831,7 +3821,7 @@ details[open] > summary > .caret {
 }
 
 .connect-form h3 {
-  font-weight: 500;
+  font-weight: var(--weight-normal);
 }
 
 .agent-list {
@@ -3870,7 +3860,7 @@ details[open] > summary > .caret {
 }
 
 .agent-name {
-  font-weight: 500;
+  font-weight: var(--weight-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4041,7 +4031,7 @@ details[open] > summary > .caret {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .server-name > .text-btn {
@@ -4073,7 +4063,7 @@ details[open] > summary > .caret {
   border-radius: var(--radius);
   list-style: none;
   font-size: var(--text-control);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   cursor: pointer;
 }
@@ -4152,7 +4142,7 @@ details[open] > summary > .caret {
 .dialog-head h2 {
   font-size: var(--text-lead);
   line-height: var(--text-lead--line-height);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .dialog-status {
@@ -4160,6 +4150,8 @@ details[open] > summary > .caret {
   align-items: baseline;
   gap: 8px;
   margin-bottom: 16px;
+  /* The size of the preferences' switches beside and under it. */
+  font-size: var(--text-control);
   color: var(--muted);
   overflow-wrap: anywhere;
 }

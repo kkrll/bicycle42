@@ -273,7 +273,7 @@ function ModeSwitch(props: { disabled: boolean; stacked: boolean; ref: (el: HTML
             {...hinted(() => ({ text: m.what, keys: [m.keys?.(), m.more?.()].filter((k): k is string => !!k) }))}
           >
             <Icon name={m.icon} />
-            <span class="mode-label" data-label={m.label}>
+            <span class="mode-label">
               {m.label}
             </span>
           </button>

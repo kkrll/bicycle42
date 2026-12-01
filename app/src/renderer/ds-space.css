@@ -45,8 +45,8 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: var(--text-ui);
-  font-weight: 600;
+  font-size: var(--text-control);
+  font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 
@@ -129,16 +129,9 @@
   align-items: baseline;
   gap: 8px;
   margin: 20px 0 10px;
-  font-size: var(--text-micro);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-control);
+  font-weight: var(--weight-normal);
   color: var(--muted);
-}
-
-.ds-section-title .ds-count {
-  font-size: var(--text-micro);
-  letter-spacing: 0;
 }
 
 /* ── colours ───────────────────────────────────────────────────────────────────────────────── */
@@ -467,7 +460,7 @@
   flex: 1;
   min-width: 0;
   font-size: var(--text-ui);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -485,10 +478,8 @@
 .ds-field-name {
   display: block;
   margin: 16px 0 6px;
-  font-size: var(--text-micro);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-control);
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -509,9 +500,6 @@
   text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-size: var(--text-control);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 /* The page's own rule holds the variable: what was set does not show. Said under the field. */
@@ -651,9 +639,8 @@
 .ds-where-live {
   margin-left: 8px;
   font-family: var(--font-sans, inherit);
-  font-size: var(--text-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-control);
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -724,8 +711,7 @@
   border-radius: var(--radius);
   box-shadow: inset 0 0 0 1px var(--rule);
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  letter-spacing: 0.06em;
+  font-size: var(--text-control);
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -776,11 +762,10 @@
     inset 0 0 0 4px var(--background);
 }
 
+/* "Was", or the notation it is written in: words, in the ink the half's colour is read with. */
 .ds-big-label {
-  font-size: var(--text-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.6;
+  font-family: var(--font-sans);
+  font-size: var(--text-control);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -908,7 +893,7 @@
   height: 20px;
   border-radius: 4px;
   font-size: var(--text-micro);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
 }
 
 .ds-contrast span:not(:first-child) {
@@ -939,7 +924,7 @@
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 12%, transparent);
   font-size: var(--text-micro);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
 }
 
 .ds-pair-words {
@@ -959,7 +944,6 @@
 
 .ds-pair.low .ds-pair-ratio {
   color: var(--ink-bad);
-  font-weight: 600;
 }
 
 /* ── suggestions: under their headings, a line each: what it is about drawn before the words,
@@ -1015,7 +999,7 @@
   width: 40px;
   font-size: var(--text-control);
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .ds-sug-title {

@@ -62,7 +62,7 @@
 
 .cd-title {
   flex: none;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .cd-path {
@@ -93,7 +93,7 @@
   height: 20px;
   padding: 0 8px;
   border-radius: calc(var(--radius) - 2px);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -242,11 +242,6 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* (On light paper the tint is near the hover's grey: the name says it too.) */
-.cd-trow.on .cd-tt {
-  font-weight: 600;
-}
-
 /* Edited in this batch: a small dot. Hidden by it: struck through, still selectable. */
 .cd-trow.ed::after {
   content: "";
@@ -299,7 +294,6 @@
 .cd-tx {
   margin-left: 8px;
   font-family: var(--font-sans);
-  font-style: italic;
   color: var(--muted);
 }
 
@@ -380,17 +374,20 @@
   field-sizing: fixed;
 }
 
+/* A group's name, as every pane writes one (.note-group-name); what it is for after a dot. */
 .cd-sec {
   display: block;
   margin: 12px 0 4px;
-  font-weight: 600;
+  font-weight: var(--weight-normal);
+  color: var(--muted);
 }
 
 .cd-sec i {
-  margin-left: 6px;
   font-style: normal;
-  font-weight: 400;
-  color: var(--muted);
+}
+
+.cd-sec i::before {
+  content: "· ";
 }
 
 /* ── the fields ───────────────────────────────────────────────────────────────────────────── */
@@ -441,7 +438,6 @@
 .cd-css::placeholder {
   color: var(--muted);
   font-family: var(--font-sans);
-  font-style: italic;
 }
 
 .cd-ed {
@@ -556,7 +552,7 @@
 .cd-crow.mine .cd-cp,
 .cd-crow.mine .cd-cval {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* The page's variable the value is: a click writes it. */
@@ -943,7 +939,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: var(--weight-normal);
   line-height: 28px;
 }
 

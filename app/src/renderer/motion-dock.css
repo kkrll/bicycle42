@@ -144,7 +144,7 @@
   margin: 20px 12px 6px;
   color: var(--muted);
   font-size: var(--text-control);
-  font-weight: 600;
+  font-weight: var(--weight-normal);
 }
 
 .mdock-grp:first-child {
@@ -200,7 +200,6 @@
 .mdock-row.on .mdock-nm,
 .mdock-row.on .mdock-kind {
   color: var(--accent);
-  font-weight: 600;
 }
 
 .mdock .mdock-more-btn[hidden],
@@ -759,7 +758,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: var(--weight-strong);
 }
 
 .mdock-name {
@@ -768,7 +767,7 @@
   margin-left: -6px;
   padding: 0 6px;
   background: transparent;
-  font-weight: 500;
+  font-weight: var(--weight-strong);
 }
 
 .mdock-tl.timed .mdock-gnote {
@@ -800,7 +799,7 @@
 
 .mdock-shared b {
   color: var(--foreground);
-  font: 500 var(--text-control) var(--font-mono);
+  font: var(--weight-normal) var(--text-control) var(--font-mono);
 }
 
 .mdock-lane {
@@ -933,7 +932,7 @@
   justify-content: space-between;
   gap: 24px;
   color: var(--muted);
-  font: 400 11px/1 var(--font-mono);
+  font: var(--weight-normal) var(--text-control) / 1 var(--font-mono);
   pointer-events: none;
 }
 
@@ -967,7 +966,7 @@
 }
 
 .mdock-score-hd b {
-  font-weight: 500;
+  font-weight: var(--weight-normal);
 }
 
 .mdock-score-ax {
@@ -976,7 +975,7 @@
   justify-content: space-between;
   padding: 0 2px;
   color: var(--muted);
-  font: 400 11px/1 var(--font-mono);
+  font: var(--weight-normal) var(--text-control) / 1 var(--font-mono);
   cursor: default;
 }
 
@@ -1040,7 +1039,7 @@
 .mdock-score-row i b {
   padding: 0 6px;
   color: var(--muted);
-  font: 400 11px/1 var(--font-mono);
+  font: var(--weight-normal) var(--text-control) / 1 var(--font-mono);
   white-space: nowrap;
 }
 
@@ -1052,7 +1051,7 @@
   border-radius: 4px;
   background: linear-gradient(to right, color-mix(in srgb, var(--accent) 35%, transparent) calc(100% * var(--w)), color-mix(in srgb, var(--foreground) 8%, transparent) 0);
   color: var(--muted);
-  font: 400 11px/1 var(--font-mono);
+  font: var(--weight-normal) var(--text-control) / 1 var(--font-mono);
   white-space: nowrap;
 }
 
@@ -1134,7 +1133,7 @@
   border-radius: 4px;
   background: var(--accent);
   color: var(--background);
-  font: 600 var(--text-micro) / 15px var(--font-mono);
+  font: var(--weight-strong) var(--text-micro) / 15px var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1312,7 +1311,6 @@
   box-shadow: none;
   background: var(--accent);
   color: var(--background);
-  font-weight: 600;
 }
 
 .mdock-chip:disabled {

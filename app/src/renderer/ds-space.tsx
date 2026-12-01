@@ -279,13 +279,14 @@ function Picker(props: {
               root.querySelector<HTMLElement>('input[type="range"]')?.focus()
             }}
           >
-            <span class="ds-big-label">was</span>
+            <span class="ds-big-label">Was</span>
             <span class="ds-big-value">{props.was}</span>
           </button>
         </Show>
         <div class="ds-big-half" style={{ background: now(), color: inkOn(mine()) }}>
           <span class="ds-big-label" title={gamut() || undefined}>
-            {props.bare?.fn ?? notation()}
+            {/* (A notation's name in capitals, as on its chip: HEX, OKLCH.) */}
+            {(props.bare?.fn ?? notation()).toUpperCase()}
             {out() ? " · outside sRGB" : ""}
           </span>
           <span class="ds-big-value">{said()}</span>
