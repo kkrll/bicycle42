@@ -59,7 +59,7 @@ export const M = {
   lanes: [], // the properties, in the order their lanes were first drawn
   // "Only this", as the reviewer chose it (on unless switched off; kept over a reload). Whether the
   // stage is up now is staged(): it is not while a trigger is recorded or review is off.
-  isolate: stagePref(), rate: 1, loop: false, loopAt: 0, pos: 0,
+  isolate: stagePref(), reading: false, rate: 1, loop: false, loopAt: 0, pos: 0,
   stageBg: "", // the stage's backdrop as chosen ("light" or "dark"; "": the page's own), and which of the two is shown
   stageLook: "light",
   stageCss: "", // where the isolated element is put and what is behind it, as rules (stage.js)
@@ -303,7 +303,8 @@ function rulesText() {
   // Everything else hidden, and the element shown by a rule that is not !important: an animation
   // of its own visibility (a preview's keyframes, a transition's `visibility 0s 300ms` on the way
   // out) comes after it in the cascade, as it would not after an !important one.
-  if (staged()) out.push(`body *:not(${M.selRs}, ${M.selRs} *) { visibility: hidden !important; }`, `${M.selRs}${BOOST} { visibility: visible; }`, M.stageCss);
+  // (Not while what the page says is read: open.js asPage.)
+  if (staged() && !M.reading) out.push(`body *:not(${M.selRs}, ${M.selRs} *) { visibility: hidden !important; }`, `${M.selRs}${BOOST} { visibility: visible; }`, M.stageCss);
   return out.join("\n");
 }
 export function apply() {

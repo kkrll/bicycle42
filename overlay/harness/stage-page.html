@@ -19,6 +19,8 @@
   /* a menu that is display:none itself until it is open */
   .menu { display: none; opacity: 0; transition: opacity 0.25s ease; background: #fff; border: 1px solid #ddd; padding: 8px; width: 160px; }
   .menu.open { display: block; opacity: 1; }
+  /* faded out for good, and nothing on the page changes that: no frame shows it */
+  .ghost { opacity: 0; transition: opacity 0.2s; padding: 8px; }
   /* a box whose visibility a preview animates */
   .vis { display: inline-block; padding: 10px; background: #bbf7d0; transition: opacity 0.3s; }
   /* a drawer off the view, slid in by a class */
@@ -26,6 +28,6 @@
   .drawer.open { transform: none; }
 </style></head><body>
   <nav><span class="dot"></span><button class="btn">Buy</button><div class="gone">Gone</div><span class="host">Help <span class="wrap"><span class="tip">Tooltip</span></span></span></nav>
-  <main><div class="menu">Menu item</div><div class="vis">Toggled</div></main>
+  <main><div class="menu">Menu item</div><div class="vis">Toggled</div><div class="ghost">Ghost</div></main>
   <aside class="drawer">Drawer content</aside>
 </body></html>

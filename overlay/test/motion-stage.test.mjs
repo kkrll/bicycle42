@@ -152,9 +152,40 @@ test("stage: a parent the page has as display:none is shown, and the dock says s
   await page.close();
 });
 
-test("stage: an element nothing shows says so in the middle of the view, and why", async () => {
+test("stage: a menu that jumps in from display:none is shown at its end, and the dock says it jumps", async () => {
   const { page, f, errors, v } = await open();
   await act(page, { type: "row", id: rowId(v, "Menu item") });
+  const w = await view(page, "v.open && v.open.kind === 'transition' && v.msg !== ''");
+  assert.match(w.msg, /from display:none it jumps in/);
+  await frames(f);
+  const b = await box(f, ".menu");
+  assert.ok(b.w > 0 && b.h > 0 && Math.abs(b.cx - b.vw / 2) <= 4 && Math.abs(b.cy - b.vh / 2) <= 4, JSON.stringify(b));
+  assert.deepEqual(await marks(f), { chip: true, none: "" });
+  assert.equal(await f.evaluate(() => document.querySelector(".menu").className), "menu", "the page's class is not left on");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("stage: a drawer off the view is framed with the whole of its slide in view", async () => {
+  const { page, f, errors, v } = await open();
+  await act(page, { type: "row", id: rowId(v, "Drawer content") });
+  await view(page, "v.open && v.open.kind === 'transition'");
+  await frames(f);
+  const ends = [];
+  for (const pos of [0, 1]) {
+    await act(page, { type: "seek", p: pos });
+    await frames(f);
+    ends.push(await box(f, ".drawer"));
+  }
+  for (const b of ends) assert.ok(b.x >= -1 && b.x + b.w <= b.vw + 1 && b.w > 0, `in view at both ends: ${JSON.stringify(ends)}`);
+  assert.ok(Math.abs(ends[0].x - ends[1].x) > 50, `it slides: ${JSON.stringify(ends)}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("stage: an element nothing shows says so in the middle of the view, and why", async () => {
+  const { page, f, errors, v } = await open();
+  await act(page, { type: "row", id: rowId(v, "Ghost") });
   await view(page, "v.open && v.open.kind === 'transition'");
   await f.waitForFunction(() => {
     const n = document.querySelector("b42-review").shadowRoot.querySelector(".m-none");
@@ -162,7 +193,7 @@ test("stage: an element nothing shows says so in the middle of the view, and why
   });
   const m = await marks(f);
   assert.match(m.none, /^The element is not visible/);
-  assert.match(m.none, /display:none until \.open/);
+  assert.match(m.none, /opacity 0/);
   await shot(page, "stage-not-visible");
   // another element that is seen: the words go
   await act(page, { type: "row", id: rowId(v, "Buy") });

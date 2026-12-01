@@ -2,7 +2,7 @@
 // object for it, played, paused and stopped at a frame.
 
 import { adopt, BOOST } from "../page.js";
-import { apply, clamp, fromApi, kfIs, M, mq, openScr, ours, parseKf, pathOf, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, toApi, trCss, trDirty } from "./model.js";
+import { apply, clamp, fromApi, kfIs, M, mq, openScr, ours, parseKf, pathOf, r1, readList, scan, scriptDirty, serialize, splitTop, staged, svOf, toApi, trCss, trDirty } from "./model.js";
 import { commit, nameProblem, snapshot } from "./edit.js";
 import { draw, flash } from "./draw.js";
 import { kick } from "../render.js";
@@ -189,6 +189,8 @@ export function openTransition(el) {
   setState(firstState(), el);
   show({ kind: "transition", rs, name: "transition" });
   park(1);
+  restage(); // (show() staged it before there was a preview: its box is the preview's, at both ends)
+  if (M.ro.jumps) flash(M.ro.jumps === "none" ? "No transition runs: from display:none it jumps in (it needs @starting-style). Shown at its end" : "No transition runs: it jumps to its end, shown here");
 }
 /** How long, how late and how eased each property an element transitions is, as its computed
  *  style says: with a state's rules on, that state's (the way in), else the element's own (the
@@ -318,7 +320,11 @@ function ends(el, state, read) {
   // rules, so what is read of it with the state on is the way in.)
   const hold = at ? `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }` : `${rs}${BOOST}${BOOST} { transition-property: none !important; }`;
   let from = null, to = null, undo = null;
+  const all = new CSSStyleSheet();
   try {
+    all.replaceSync(HOLD);
+    adopt(all, true);
+    lift(false);
     probe.replaceSync(hold);
     adopt(probe, true);
     from = read(); // (with the transition off: where it is, not where it is on its way from)
@@ -337,6 +343,10 @@ function ends(el, state, read) {
   adopt(probe, false);
   getComputedStyle(el).opacity;
   from = from ?? read();
+  lift(true);
+  getComputedStyle(el).opacity;
+  document.getAnimations();
+  adopt(all, false);
   return { from, to: to ?? from };
 }
 /** Every property of the element, as it is. */
@@ -662,6 +672,14 @@ const STEP = 16, MOST = 180; // a reading every 16ms, and at most this many
 const SHOWS = ["display", "visibility", "content-visibility"]; // whether it is there, which a transition may switch
 const camel = (p) => (p.startsWith("--") ? p : p === "float" ? "cssFloat" : p.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
 const HOLD = `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }`;
+/** The stage's rules off (`on` false) or back: what the page says of the element is read without
+ *  them (they show it and hide the rest, its own visibility with it). Only while HOLD is on, so
+ *  that nothing on the page runs a transition for what they change. */
+function lift(on) {
+  if (on ? !M.reading : M.reading || !staged()) return;
+  M.reading = !on;
+  apply();
+}
 /** The open state put on the page for real, its own transition timing with it. Gives back what
  *  takes it off again. */
 function stateOn(el, state, probe) {
@@ -687,11 +705,13 @@ function preview(el) {
     document.getAnimations(); // (the whole page's styles, worked out now)
   };
   const groups = new Map(); // what it moves: an element, or one of its ::before and ::after
-  let undo = null, ts = /** @type {any[]} */ ([]), n = 0, span = 0, enter = null;
+  let undo = null, ts = /** @type {any[]} */ ([]), n = 0, span = 0, enter = null, end = null;
+  ro.jumps = false;
   try {
     // What runs now ends where it is going, so that the state goes on from the element at rest.
     hold.replaceSync(HOLD);
     adopt(hold, true);
+    lift(false);
     settle();
     adopt(hold, false);
     settle();
@@ -702,6 +722,13 @@ function preview(el) {
     enter = itemsOf(getComputedStyle(el));
     ts = document.getAnimations().filter((a) => a instanceof CSSTransition && !before.has(a) && a.effect && /** @type {any} */ (a.effect).target);
     for (const a of ts) a.pause();
+    // No transition runs for the element itself (from display:none without @starting-style, a
+    // transition of nothing that changes): the page jumps to its end, which is shown as it is.
+    if (!ts.some((a) => a.effect.target === el && !a.effect.pseudoElement)) {
+      const cs = getComputedStyle(el), props = new Set([...SHOWS, ...Object.keys((ro.vals && ro.vals.to) || {})]);
+      end = {};
+      for (const p of props) end[p] = cs.getPropertyValue(p);
+    }
     span = Math.max(0, ...ts.map((a) => {
       const t = a.effect.getComputedTiming();
       return (+t.delay || 0) + (+t.activeDuration || 0);
@@ -736,6 +763,7 @@ function preview(el) {
   } catch {}
   if (undo) undo();
   adopt(probe, false);
+  lift(true);
   settle();
   adopt(hold, false);
   settle();
@@ -743,9 +771,23 @@ function preview(el) {
     ro.items = enter;
     ro.orig = JSON.stringify(enter);
   }
-  if (!n) return;
   const anims = [];
-  for (const g of groups.values()) {
+  // The end it jumps to, held over the whole of the way in (or a moment), when it differs from now.
+  const rest = end && getComputedStyle(el), wasNone = !!rest && rest.display === "none"; // (live: read before ours goes on)
+  if (end && Object.keys(end).some((p) => end[p] !== rest.getPropertyValue(p))) {
+    const total = Math.max(span, ...ro.items.map((x) => (+x.delay || 0) + (+x.duration || 0)), 1);
+    const k = Object.fromEntries(Object.entries(end).filter(([, v]) => v).map(([p, v]) => [camel(p), v]));
+    try {
+      const a = el.animate([k, k], { duration: total, fill: "both" });
+      a.pause();
+      ours.add(a);
+      anims.push(a);
+      ro.jumps = wasNone ? "none" : "end";
+      span = Math.max(span, total);
+    } catch {}
+  }
+  if (!n && !anims.length) return;
+  for (const g of n ? groups.values() : []) {
     const rest = getComputedStyle(g.el, g.pseudo || null), hid = rest.display === "none"; // (read now: it is live, and ours goes on next)
     // (Whether it is there only when a frame says otherwise than the page does now.)
     const keep = [...g.props].filter((p) => g.moved.has(p) || g.frames.some((f) => f[p] !== rest.getPropertyValue(p)));

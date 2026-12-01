@@ -81,7 +81,8 @@ function facts(el, a, b) {
   }
   const kind = (b || a || {}).kind;
   if (KINDS.includes(kind)) out.push({ prop: "context", range: kind });
-  const r = el.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+  // (Its laid-out size: a box measured on screen is the stage's, enlarged with the body.)
+  const r = el.getBoundingClientRect(), w = Math.round(el.offsetWidth || r.width), h = Math.round(el.offsetHeight || r.height);
   out.push({ prop: "size", range: `${w} × ${h}px${el.width !== w || el.height !== h ? `, drawn at ${el.width} × ${el.height}` : ""}` });
   return out;
 }
