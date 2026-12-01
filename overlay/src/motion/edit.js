@@ -6,7 +6,7 @@ import { kick } from "../render.js";
 import { treeVersion } from "../mount.js";
 import { draftChanged } from "../draft.js";
 import { apiName, apply, DIRECTION, editKf, FILL, frames, HOW, kfDirty, M, MAX_KF, mq, name, openKf, openScr, openUse, parseKf, pathOf, playsDirty, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, trCss, trDirty, useDirty } from "./model.js";
-import { animOf, applyScript, layout, openCss, openScript, openTransition, resetScript, seek, syncTransition, useKf, useOf } from "./open.js";
+import { animOf, applyScript, layout, relayout, openCss, openScript, openTransition, resetScript, seek, syncTransition, useKf, useOf } from "./open.js";
 import { draw, drawList, flash } from "./draw.js";
 import { near, nearAgain, nearDue } from "./near.js";
 import { openFrames } from "./frames.js";
@@ -244,7 +244,7 @@ function setStateValue(v, done) {
   if (v === was) delete vals[prop];
   if (Object.keys(vals).length) M.sv.set(id, { rs: o.rs, label: st.label, state: st.trigger ? triggerWords(st.trigger, st.off) : st.label, sel: mine ? mine.sel : st.sel, vals });
   else M.sv.delete(id);
-  layout();
+  relayout();
   apply();
   if (done) commit();
   return true;
@@ -346,7 +346,7 @@ function setTransition(what, v, done) {
   for (const x of mine.items) x[what] = what === "delay" ? x.delay + val - first : val;
   ro.items = mine.items;
   if (!trDirty(mine)) M.tr.delete(rs);
-  layout();
+  relayout();
   apply();
   if (done) commit();
   return true;

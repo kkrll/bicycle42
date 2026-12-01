@@ -31,8 +31,11 @@ const CSS = `
   .pv-vis { opacity: 0.2; visibility: hidden; transition: opacity 300ms linear, visibility 0s 300ms; } .pv-vis.on { opacity: 1; visibility: visible; }
   .pv-pop { display: none; transition: opacity 300ms linear, display 300ms allow-discrete; } .pv-pop.on { display: block; }
   @starting-style { .pv-pop.on { opacity: 0; } }
-  .pv-none { transition: opacity 200ms; }`;
-const ELS = ["rot", "in", "vis", "pop", "none"];
+  .pv-none { transition: opacity 200ms; }
+  .pv-jump { display: none; transition: opacity 200ms; } .pv-jump.on { display: block; opacity: 1; }
+  .pv-busy { transition: opacity 5s linear; } .pv-busy.go { opacity: 0; }
+  .pv-ghost { opacity: 0; animation: pv-turn 1s linear infinite; } @keyframes pv-turn { to { rotate: 1turn; } }`;
+const ELS = ["rot", "in", "vis", "pop", "none", "jump", "busy", "ghost"];
 
 async function open() {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
@@ -81,7 +84,7 @@ async function openPv(page, v, k) {
   const row = v.rows.find((r) => r.kind === "transition" && r.text.includes(`Preview ${k}`)) || v.rows.find((r) => r.kind === "transition" && r.text === `.pv-${k}`);
   assert.ok(row, v.rows.map((r) => `${r.kind}:${r.text}`).join(" | "));
   await act(page, { type: "row", id: row.id });
-  return (await view(page, "v.open && v.open.kind === 'transition'")).open;
+  return (await view(page, `v.open && v.open.kind === 'transition' && v.rows.some((r) => r.id === ${JSON.stringify(row.id)} && r.on)`)).open;
 }
 const style = (f, k, prop) => f.evaluate(([k, p]) => getComputedStyle(document.querySelector(`.pv-${k}`)).getPropertyValue(p), [k, prop]);
 const angle = (m) => {
@@ -191,6 +194,48 @@ test("the copy is ours: the page's list never has it, the page hears the transit
   await frames(f);
   assert.equal(await f.evaluate(() => document.querySelector(".pv-rot").getAnimations().filter((a) => !(a instanceof CSSTransition)).length), 0);
   assert.equal(await style(f, "rot", "transform"), "none");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the page's own transition running elsewhere goes on while one is opened and closed", async () => {
+  const { page, f, errors, v } = await open();
+  await f.evaluate(() => document.querySelector(".pv-busy").classList.add("go"));
+  await frames(f, 6);
+  const before = await f.evaluate(() => document.querySelector(".pv-busy").getAnimations()[0]?.currentTime ?? null);
+  assert.ok(before !== null, "the page's transition runs");
+  await openPv(page, v, "rot");
+  await act(page, { type: "seek", p: 0.5 });
+  await f.evaluate(() => window.__b42.receive({ type: "mode", mode: "preview" }));
+  await frames(f, 4);
+  const after = await f.evaluate(() => {
+    const el = document.querySelector(".pv-busy"), a = el.getAnimations()[0];
+    return { t: a ? a.currentTime : null, op: +getComputedStyle(el).opacity };
+  });
+  assert.ok(after.t !== null && after.t > before && after.op > 0.5, JSON.stringify({ before, after }));
+  assert.ok(!(await f.evaluate(() => window.__heard.join(" "))).includes("transitioncancel pv pv-busy"));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a state that only jumps (display:none, no @starting-style) changes something: Play on page stays, its lane is at its end from the start", async () => {
+  const { page, errors, v } = await open();
+  const o = await openPv(page, v, "jump");
+  assert.equal(o.still, false);
+  const w = await view(page, "v.open && v.msg !== ''");
+  assert.match(w.msg, /jumps in/);
+  const op = o.lanes.find((l) => l.prop === "opacity");
+  assert.ok(op && op.keys.length === 1 && op.keys[0].at === 0 && op.keys[0].value === "1", `at its end from the start: ${JSON.stringify(o.lanes)}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("an element at opacity 0 that only turns is not in view", async () => {
+  const { page, errors } = await open();
+  const v = await view(page, "v.rows.some((r) => r.text === 'pv-turn' || /Preview ghost/.test(r.text))");
+  const rows = v.rows.map((r) => ("group" in r ? `#${r.group}` : r.text));
+  const here = rows.indexOf("#In view") < 0 ? [] : rows.slice(1, rows.findIndex((x, i) => i > 0 && x.startsWith("#")));
+  assert.ok(!here.some((t) => /Preview ghost/.test(t)), rows.join(" | "));
   assert.deepEqual(errors, []);
   await page.close();
 });

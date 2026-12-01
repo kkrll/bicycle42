@@ -284,7 +284,7 @@ export function addRecorded(changes, runs, after = "") {
   return label;
 }
 /** The open state's two ends are the same. */
-export const still = () => !!M.ro && !!M.ro.vals && laid().every((x) => M.ro.vals.from[x.prop] === M.ro.vals.to[x.prop]);
+export const still = () => !!M.ro && !!M.ro.vals && !M.ro.jumps && laid().every((x) => M.ro.vals.from[x.prop] === M.ro.vals.to[x.prop]);
 /** The state the open transition is looked at in: both ends of each property are read, now and
  *  with the state's declarations applied at once. */
 export function setState(label, el = openEl()) {
@@ -318,11 +318,12 @@ function ends(el, state, read) {
   // (What a trigger changes is not only the element: nothing anywhere may move.)
   // (Held by its properties only: how long, how late and how eased still come from the state's
   // rules, so what is read of it with the state on is the way in.)
-  const hold = at ? `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }` : `${rs}${BOOST}${BOOST} { transition-property: none !important; }`;
+  const held = holdCss(el, at);
+  const hold = at ? held : `${rs}${BOOST}${BOOST} { transition-property: none !important; }`;
   let from = null, to = null, undo = null;
   const all = new CSSStyleSheet();
   try {
-    all.replaceSync(HOLD);
+    all.replaceSync(held);
     adopt(all, true);
     lift(false);
     probe.replaceSync(hold);
@@ -371,11 +372,35 @@ export function laid() {
 }
 /** The open transition's lanes, from how long and how late each property is; and what is played
  *  of it, made again (preview): every edit passes here. */
+let later = 0, soon = false;
+/** layout() for an edit: while edits come one after another (a drag), what is shown is the
+ *  preview read before them, read again once they stop for a moment. */
+export function relayout() {
+  soon = true;
+  try {
+    layout();
+  } finally {
+    soon = false;
+  }
+}
 export function layout(el = openEl()) {
   const ro = M.ro;
   if (!ro || !ro.vals) return;
   const was = ro.anim ? M.pos : 1;
-  preview(el);
+  if (soon && shown && shown.ro === ro) {
+    clearTimeout(later);
+    later = setTimeout(() => {
+      later = 0;
+      if (M.ro === ro && M.open && M.open.kind === "transition") {
+        layout(openEl());
+        draw();
+      }
+    }, 160);
+  } else {
+    clearTimeout(later);
+    later = 0;
+    preview(el);
+  }
   const list = laid(), { from, to } = ro.vals, mine = ro.state && M.sv.get(`${el ? pathOf(el) : M.open ? M.open.rs : ""}|${ro.state.label}`);
   const total = Math.max(1, ro.span || 0, ...list.map((x) => x.delay + x.duration));
   const fr = new Map(), laneEase = {};
@@ -383,10 +408,12 @@ export function layout(el = openEl()) {
   // Nothing changes it: no end is made up, only its timing is shown.
   if (ro.state && !still())
     for (const x of list) {
-      // (One that takes no time waits, then steps: from the start, to where its wait ends.)
-      put(r1(clamp((x.duration ? x.delay : 0) / total, 0, 1) * 100), x.prop, from[x.prop] ?? "");
-      put(r1(clamp((x.delay + x.duration) / total, 0, 1) * 100), x.prop, (mine && mine.vals[x.prop] ? mine.vals[x.prop].to : to[x.prop]) ?? "");
-      laneEase[x.prop] = x.duration ? x.easing : "steps(1, end)";
+      // (One that takes no time waits, then steps: from the start, to where its wait ends. One the
+      // page jumps, as it runs no transition, steps at once.)
+      const jump = !!ro.jumps || !x.duration;
+      put(r1(clamp((jump ? 0 : x.delay) / total, 0, 1) * 100), x.prop, from[x.prop] ?? "");
+      put(r1(clamp((ro.jumps ? 0 : x.delay + x.duration) / total, 0, 1) * 100), x.prop, (mine && mine.vals[x.prop] ? mine.vals[x.prop].to : to[x.prop]) ?? "");
+      laneEase[x.prop] = jump ? "steps(1, end)" : x.easing;
     }
   park(was);
   ro.frames = [...fr.values()].sort((a, b) => a.at - b.at);
@@ -654,9 +681,9 @@ export function unpreview() {
   shown = null;
   s.ro.anim = null;
   // (Held meanwhile: the page would otherwise run a transition from the frame it was stopped at.)
-  const hold = new CSSStyleSheet();
+  const hold = new CSSStyleSheet(), at = s.anims[0] && s.anims[0].effect ? /** @type {any} */ (s.anims[0].effect).target : null;
   try {
-    hold.replaceSync(HOLD);
+    hold.replaceSync(holdCss(at));
     adopt(hold, true);
   } catch {}
   for (const a of s.anims) {
@@ -672,6 +699,21 @@ const STEP = 16, MOST = 180; // a reading every 16ms, and at most this many
 const SHOWS = ["display", "visibility", "content-visibility"]; // whether it is there, which a transition may switch
 const camel = (p) => (p.startsWith("--") ? p : p === "float" ? "cssFloat" : p.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
 const HOLD = `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }`;
+/** HOLD, but not over a transition the page is running now elsewhere (outside `el` and `at`):
+ *  `transition-property: none` would cancel it, and it would jump to its end. */
+function holdCss(el, at = null) {
+  const away = new Set();
+  for (const a of document.getAnimations()) {
+    const t = a instanceof CSSTransition && a.playState === "running" && !ours.has(a) && a.effect ? /** @type {any} */ (a.effect).target : null;
+    if (!t || (el && el.contains(t)) || (at && at.contains(t))) continue;
+    try {
+      away.add(pathOf(t));
+    } catch {}
+  }
+  if (!away.size) return HOLD;
+  const not = `:not(${[...away].join(", ")})`;
+  return `*${BOOST}${not}, *${BOOST}${not}::before, *${BOOST}${not}::after { transition-property: none !important; }`;
+}
 /** The stage's rules off (`on` false) or back: what the page says of the element is read without
  *  them (they show it and hide the rest, its own visibility with it). Only while HOLD is on, so
  *  that nothing on the page runs a transition for what they change. */
@@ -705,11 +747,12 @@ function preview(el) {
     document.getAnimations(); // (the whole page's styles, worked out now)
   };
   const groups = new Map(); // what it moves: an element, or one of its ::before and ::after
-  let undo = null, ts = /** @type {any[]} */ ([]), n = 0, span = 0, enter = null, end = null;
+  let undo = null, ts = /** @type {any[]} */ ([]), n = 0, span = 0, enter = null, end = null, held = HOLD;
   ro.jumps = false;
   try {
     // What runs now ends where it is going, so that the state goes on from the element at rest.
-    hold.replaceSync(HOLD);
+    held = holdCss(el, wornBy(st) ? mq(wornBy(st).on || pathOf(el)) : null);
+    hold.replaceSync(held);
     adopt(hold, true);
     lift(false);
     settle();
@@ -740,7 +783,8 @@ function preview(el) {
       g.props.add(a.transitionProperty);
       g.moved.add(a.transitionProperty);
     }
-    n = span > 0 ? clamp(Math.ceil(span / STEP), 2, MOST) : 0;
+    // (A large group is read less often: every reading works out the whole page's styles again.)
+    n = span > 0 ? clamp(Math.ceil(span / STEP), 2, groups.size > 24 ? 12 : MOST) : 0;
     for (let i = 0; n && i <= n; i++) {
       for (const a of ts) a.currentTime = (i / n) * span;
       for (const g of groups.values()) {
@@ -757,7 +801,7 @@ function preview(el) {
   }
   // Back as it was with the transitions held, and only then allowed again (as in ends()).
   try {
-    hold.replaceSync(HOLD);
+    hold.replaceSync(held);
     adopt(hold, true);
     settle();
   } catch {}

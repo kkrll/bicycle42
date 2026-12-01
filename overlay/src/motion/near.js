@@ -11,7 +11,7 @@
 // nothing then, and the order stays until the stage is left. In view is seen (look): an element
 // at opacity 0, hidden, or of no size is not in view wherever its box is.
 
-import { M, staged } from "./model.js";
+import { M, ours, staged } from "./model.js";
 import { drawList } from "./draw.js";
 
 /** The element's box was in the view when it was measured. */
@@ -57,7 +57,9 @@ export function look(el) {
     const o = +cs.opacity;
     if (o >= 1) continue;
     if (p !== el && o <= 0.1) faded.push(p);
-    if (!p.getAnimations().some((a) => a.playState === "running")) opacity *= o;
+    // (Fading in now: an animation of its opacity running is seen, whatever it reads at this frame.)
+    const fading = p.getAnimations().some((a) => a.playState === "running" && !ours.has(a) && (a instanceof CSSTransition ? a.transitionProperty === "opacity" : a.effect && typeof a.effect.getKeyframes === "function" && a.effect.getKeyframes().some((k) => "opacity" in k)));
+    if (!fading) opacity *= o;
   }
   const box = r.width > 0 && r.height > 0, vis = getComputedStyle(el).visibility === "visible";
   const seen = box && vis && opacity > 0.01;
