@@ -998,6 +998,24 @@ re-read from a new process against the stream. It spends the agent's tokens; not
   with a Play that starts them all again; a script's animation is written out as its animate() call under "Code" (the second tab,
   which was "CSS"), and how it plays and its keyframes
   may be changed as a rule's are, in the animation itself (`updateTiming`, `setKeyframes`; left unsent it is put back as the browser gave it, and sent, when its note is done).
+  A transition opened plays as an animation does: the state is put on the page for real once, its transitions are paused and read
+  every 16 ms, and what was read is a paused animation of ours (`preview()` in `open.js`; kept out of the list by `ours` in
+  `model.js`), scrubbed, played, looped and slowed as a CSS animation is, opened at its end (the state on, where a modal, a toast
+  or a drawer is seen). The motion is the browser's own, so `height: auto`, a turn past 180°, a delayed `visibility` step,
+  `display: none` and `@starting-style` look as they do on the page; the page hears the transition start once per open (and per
+  edit), never while it is scrubbed. Its lanes are timed by the way in (the state's own `transition`), and a lane that only
+  waits is a step. A state that changes the element but runs no transition (from `display: none` without `@starting-style`)
+  is shown at its end and said to jump; with no state that changes it, the dock says so, shows its timing only, and offers
+  Record. "Play on page" switches the state for real, so the page's children and scripts react. What the page says of the
+  element is read with the stage's rules lifted (under a hold, so nothing else runs a transition for it).
+  "Only this" is on unless the reviewer switches it off, and stays as chosen (over a reload too); while a trigger is recorded,
+  or review is off, the stage is down and comes back after (`staged()` in `model.js`). On the page a quiet "Only this" chip
+  says the rest is hidden; while staged a press on the page selects nothing else, and the list and ↑/↓ step. Whether an
+  element can be seen is `look()` (`near.js`): its box, display:none on it or a parent, its opacity times its parents', its
+  visibility; the list's "In view" goes by it, and the stage shows a parent at opacity 0 or display:none and says so. The
+  stage frames every frame of what `animOf()` returns, of any kind, and when none shows the element it says "The element is
+  not visible" and why in the middle of the view. The element is shown by a rule that is not `!important`, so its own
+  visibility still animates.
   The list starts with what is in view (`overlay/src/motion/near.js`), whatever its kind (its icon says which), and the
   rest follows under its groups ("Animations elsewhere"); a page all in view is one list. It is put in order once the reviewer's
   scroll is over, never per frame or while the stage ("Only this") is on, and a scroll that opening a row made, or an edit, does
