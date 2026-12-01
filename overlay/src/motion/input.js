@@ -4,7 +4,7 @@
 
 import { mod, S } from "../state.js";
 import { pick } from "../page.js";
-import { editKf, M } from "./model.js";
+import { editKf, M, staged } from "./model.js";
 import { position, seek, selectEl, toggle } from "./open.js";
 import { removeKey, travel } from "./edit.js";
 import { submit } from "./send.js";
@@ -29,8 +29,9 @@ export function pointerDown(e) {
   if (e.button !== 0) return;
   const el = pick(e.clientX, e.clientY);
   if (root.activeElement && root.activeElement.blur) root.activeElement.blur();
-  // On the stage there is nothing else to press: a press beside the element keeps it.
-  if (!el && M.isolate && M.sel) return;
+  // On the stage there is nothing else to press: what is pressed is the element or nothing, and
+  // the element stays (the list and ↑/↓ step to another).
+  if (staged() && M.sel) return;
   selectEl(el);
 }
 /** A press let go on the page is kept from it, as the press was. */
@@ -45,7 +46,7 @@ export function pointerMove(e) {
     }
     return;
   }
-  const next = pick(e.clientX, e.clientY);
+  const next = staged() ? null : pick(e.clientX, e.clientY); // (on the stage there is nothing else to point at)
   if (next !== M.hover) {
     M.hover = next;
     kick();

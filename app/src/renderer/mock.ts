@@ -1540,7 +1540,7 @@ const MOTION: MotionView = {
   view: "keys",
   rate: 1,
   loop: false,
-  isolate: false,
+  isolate: true,
   backdrop: "light",
   undo: true,
   redo: false,

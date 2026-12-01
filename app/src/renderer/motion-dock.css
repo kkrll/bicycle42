@@ -404,6 +404,14 @@
   font-family: var(--font-mono);
 }
 
+/* On, but down for now (a trigger is being recorded and the page is used as it is): the choice
+   is kept, outlined in the accent rather than filled, and the stage comes back after. */
+.mdock .mdock-solo[aria-pressed="true"][data-down] {
+  border-color: var(--accent);
+  background: none;
+  color: var(--accent);
+}
+
 /* (Words, so muted and not faded, as the window's disabled buttons are.) */
 .mdock .mdock-solo:disabled {
   background: none;

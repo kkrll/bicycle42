@@ -8,9 +8,10 @@
 //  - with nothing open, also when the page was looked at again, or was scrolled by opening a row
 //    (reveal): while the reviewer steps through the list, the list itself stays.
 // On the stage ("Only this") the page is moved and everything else hidden: where things are says
-// nothing then, and the order stays until the stage is left.
+// nothing then, and the order stays until the stage is left. In view is seen (look): an element
+// at opacity 0, hidden, or of no size is not in view wherever its box is.
 
-import { M } from "./model.js";
+import { M, staged } from "./model.js";
 import { drawList } from "./draw.js";
 
 /** The element's box was in the view when it was measured. */
@@ -19,7 +20,6 @@ let timer = 0, from = 0, revealed = -1e9, listening = false;
 /** How long without a scroll is the end of one (ms). */
 const STILL = 180;
 
-const staged = () => M.isolate && !!M.selRs;
 /** All are to be measured again, now (M.nearDue). */
 export const nearDue = () => !!M.nearDue && !staged() && (M.nearDue === 2 || !M.open);
 const nearOld = (level) => (M.nearDue = Math.max(M.nearDue, level));
@@ -34,10 +34,41 @@ export function nearAgain() {
 export function near(el) {
   if (seen.has(el)) return seen.get(el);
   if (staged()) return nearOld(1), false;
-  const r = el.getBoundingClientRect();
-  const is = (r.width > 0 || r.height > 0) && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+  const is = look(el).inView;
   seen.set(el, is);
   return is;
+}
+
+/** Whether the element can be seen now, and if not, why: the one answer the list (what is in view)
+ *  and the stage (what to show, what to say) both go by.
+ *  - box: it has a width and a height (none: zero size, or display:none on it or a parent);
+ *  - gone: itself and the parents that are display:none, nearest first;
+ *  - faded: the parents at opacity 0.1 or less, nearest first; opacity: its own times its parents'
+ *    (what an animation is fading in now counts as seen: it is on its way);
+ *  - hidden: visibility hidden (its own, or a parent's it inherits);
+ *  - seen: a box that is drawn; inView: seen, and in the view;
+ *  - why: what keeps it from being seen, in words ("" when it is). */
+export function look(el) {
+  const r = el.getBoundingClientRect(), gone = [], faded = [];
+  let opacity = 1;
+  for (let p = el; p && p.nodeType === 1 && p !== document.documentElement; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.display === "none") gone.push(p);
+    const o = +cs.opacity;
+    if (o >= 1) continue;
+    if (p !== el && o <= 0.1) faded.push(p);
+    if (!p.getAnimations().some((a) => a.playState === "running")) opacity *= o;
+  }
+  const box = r.width > 0 && r.height > 0, vis = getComputedStyle(el).visibility === "visible";
+  const seen = box && vis && opacity > 0.01;
+  const inView = seen && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+  const why = gone.length
+    ? gone[0] === el ? "display:none" : "a parent with display:none"
+    : !box ? "zero size"
+    : !vis ? "visibility:hidden"
+    : opacity <= 0.01 ? (faded.length ? "a parent at opacity 0" : "opacity 0")
+    : "";
+  return { box, gone, faded, opacity, hidden: !vis, seen, inView, why, rect: r };
 }
 
 function moved(e) {

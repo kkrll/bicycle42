@@ -68,7 +68,11 @@ async function open({ delay = 150, before = "" } = {}) {
   if (before) await f.evaluate(before);
   await page.evaluate(() => window.__harness.hostDocks(["motion"]));
   await f.evaluate(() => window.__b42.receive({ type: "mode", mode: "motion" }));
-  const v = await view(page, "v.on && v.rows.length > 0");
+  // (The stage is on by default; these look at the page in place, and turn it on where they mean
+  // to: motion-stage.test.mjs has it as it comes.)
+  await view(page, "v.on && v.rows.length > 0");
+  await act(page, { type: "isolate", on: false });
+  const v = await view(page, "v.on && v.rows.length > 0 && !v.isolate");
   return { page, f, errors, v };
 }
 
@@ -595,13 +599,12 @@ test("hosted: on the stage the backdrop is the page's until a light or dark one 
   await act(page, { type: "backdrop", value: "light" });
   await view(page, "v.backdrop === 'light'");
   assert.equal(await bg(), "rgb(250, 250, 250)");
-  // review off (Preview): the page is whole and where it was, and stays so when review is back
+  // review off (Preview): the page is whole and where it was; back, so is the stage, as it was chosen
   await f.evaluate(() => window.__b42.receive({ type: "enabled", enabled: false }));
   assert.deepEqual(await f.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).transform, getComputedStyle(document.querySelector(".hero")).visibility]), [own, "none", "visible"]);
   await f.evaluate(() => window.__b42.receive({ type: "enabled", enabled: true }));
-  await view(page, "v.on && !v.isolate");
-  await act(page, { type: "isolate", on: true });
-  await view(page, "v.isolate");
+  await view(page, "v.on && v.isolate");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector(".hero")).visibility), "hidden");
   // off: the page's own again, and the next time it is the page's until chosen
   await act(page, { type: "isolate", on: false });
   await view(page, "!v.isolate");

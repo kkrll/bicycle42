@@ -36,10 +36,6 @@ export function record(on) {
   const was = M.ro.on;
   letGo();
   M.hover = null;
-  if (M.isolate) {
-    M.isolate = false;
-    restage();
-  }
   const rec = { rs: o.rs, el, changes: /** @type {any[]} */ ([]), from: was ? performance.now() + 60 : 0, runs: /** @type {any[]} */ ([]), did: /** @type {any[]} */ ([]), off: () => {} };
   const obs = new MutationObserver((list) => {
     const at = performance.now();
@@ -73,6 +69,7 @@ export function record(on) {
     document.documentElement.toggleAttribute("data-b42-using", false);
   };
   M.rec = rec;
+  restage(); // (down while it records: staged; back once it ends, as it was chosen)
   draw();
 }
 
@@ -95,6 +92,7 @@ export function forgetRecording() {
   if (!M.rec) return;
   M.rec.off();
   M.rec = null;
+  restage();
 }
 function stop() {
   const rec = M.rec;

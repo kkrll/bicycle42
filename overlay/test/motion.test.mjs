@@ -81,7 +81,9 @@ async function open({ delay = 150, hosted = true } = {}) {
   const f = await pageFrame(page);
   if (hosted) await page.evaluate(() => window.__harness.hostDocks(["motion"]));
   await f.evaluate(() => window.__b42.receive({ type: "mode", mode: "motion" }));
-  const v = hosted ? await view(page, "v.on && v.rows.length > 0") : null;
+  // (The stage is on by default; these look at the page in place: motion-stage.test.mjs has it.)
+  if (hosted) await view(page, "v.on && v.rows.length > 0"), await act(page, { type: "isolate", on: false });
+  const v = hosted ? await view(page, "v.on && v.rows.length > 0 && !v.isolate") : null;
   return { page, f, errors, v };
 }
 

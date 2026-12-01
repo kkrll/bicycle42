@@ -229,3 +229,16 @@ textarea::placeholder { color: #9ca3af; }
 @media (prefers-reduced-motion: reduce) { .box.mfind { animation: none; } }
 .m-tag { position: fixed; left: 0; top: 0; padding: 0 6px; border-radius: 4px; background: var(--pa); color: var(--pat, #fff); pointer-events: none;
   font: 500 11px/18px system-ui, -apple-system, sans-serif; white-space: nowrap; }
+/* Motion's stage ("Only this", motion/stage.js): a quiet chip at the top that says the rest of the
+   page is hidden, and, when nothing shows the element, why, in the middle of the view. On the
+   stage's own backdrop: dark words on a light one, light on a dark one. */
+.m-stage { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); padding: 0 8px; border-radius: 4px; pointer-events: none;
+  font: 500 11px/20px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+  color: rgb(0 0 0 / 0.62); background: rgb(0 0 0 / 0.06); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); }
+.m-none { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: min(420px, calc(100vw - 32px)); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font: 400 13px/18px system-ui, -apple-system, sans-serif; color: rgb(0 0 0 / 0.55); }
+.m-none > b { font-weight: 600; font-size: 15px; line-height: 20px; color: rgb(0 0 0 / 0.86); }
+.m-stage.dark { color: rgb(255 255 255 / 0.7); background: rgb(255 255 255 / 0.08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }
+.m-none.dark { color: rgb(255 255 255 / 0.6); }
+.m-none.dark > b { color: rgb(255 255 255 / 0.92); }
+.m-stage[hidden], .m-none[hidden] { display: none; }

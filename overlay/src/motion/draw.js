@@ -6,13 +6,13 @@ import { rectOf } from "../page.js";
 import { hostFrame, hostSync, wantView } from "./host.js";
 import * as Notes from "../notes/api.js";
 import * as Canvas from "../canvas/api.js";
-import { apply, forget, M, mq, name, scan } from "./model.js";
+import { apply, forget, M, mq, name, scan, staged } from "./model.js";
 import { animOf, letGo, running, selectEl, show } from "./open.js";
 import { snapshot } from "./edit.js";
 import { tagEl } from "./input.js";
 import { modeOn, setMode } from "../mode.js";
 import { kick } from "../render.js";
-import { restage } from "./stage.js";
+import { restage, stageFrame } from "./stage.js";
 import { follow, unfollow } from "./follow.js";
 import { watchNear } from "./near.js";
 import { watchCanvases } from "./drawn.js";
@@ -39,7 +39,7 @@ export function setOn(on) {
     else draw();
   } else {
     letGo();
-    M.isolate = false;
+    M.on = false; // (first: the stage is down, whatever "Only this" is)
     restage();
     M.drag = null;
     M.hover = null;
@@ -47,7 +47,6 @@ export function setOn(on) {
     watchSuspects(false);
     watchNear(false);
     watchCanvases(false);
-    M.on = false;
     unfollow();
     forget();
     apply();
@@ -142,6 +141,7 @@ export function frame(capturing) {
   const on = M.on && S.enabled && !capturing;
   // (Nothing is written that is already so: an idle layer changes nothing, frame after frame.)
   const hide = (el, h) => el.hidden !== h && (el.hidden = h);
+  stageFrame(on);
   if (!on) {
     hide(tagEl, true);
     return null;
@@ -165,10 +165,10 @@ export function frame(capturing) {
   const out = [];
   if (M.hover && M.hover !== M.sel && M.hover.isConnected) out.push([rectOf(M.hover), "hover"]);
   // (On the stage the others are hidden: no outline of what is not there to see.)
-  if (!(M.isolate && M.sel)) for (const el of M.rowEls || []) if (el !== M.sel && el.isConnected) out.push([rectOf(el), "mrow"]);
-  const sel = M.sel;
-  if (sel && sel.isConnected) {
-    const r = rectOf(sel);
+  if (!staged()) for (const el of M.rowEls || []) if (el !== M.sel && el.isConnected) out.push([rectOf(el), "mrow"]);
+  const sel = M.sel, r = sel && sel.isConnected ? rectOf(sel) : null;
+  // (No box, no outline and no tag: it is nowhere, and the stage says so.)
+  if (sel && r && (r.w > 0 || r.h > 0)) {
     // While it plays, only its corners: the motion is not covered.
     out.push([{ x: Math.round(r.x - 3), y: Math.round(r.y - 3), w: Math.round(r.w + 6), h: Math.round(r.h + 6) }, `${run ? "mcorn" : "csel"}${performance.now() < M.findUntil ? " mfind" : ""}`]);
     const text = name(sel);
