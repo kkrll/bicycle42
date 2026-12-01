@@ -1275,14 +1275,14 @@ test("hosted: a trigger the reviewer names (a class on a parent) is a state: it 
   assert.deepEqual(o.lanes.find((l) => l.prop === "opacity").keys.map((k) => k.value), ["1", "0.3"]);
   // looked at only: the body has no class (and no empty class attribute) left, and nothing moves
   assert.equal(await f.evaluate(() => document.body.hasAttribute("class")), false);
-  assert.equal(await f.evaluate(() => document.querySelector(".cta").getAnimations().length), 0);
+  assert.equal(await f.evaluate(() => document.querySelector(".cta").getAnimations().filter((a) => a instanceof CSSTransition).length), 0);
   // played: the page's own class, for real; played again, off
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => document.body.classList.contains("dim") && +getComputedStyle(document.querySelector(".cta")).opacity < 0.31);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => !document.body.classList.contains("dim") && +getComputedStyle(document.querySelector(".cta")).opacity > 0.99);
   // undo takes the trigger away (and off), redo brings it back
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await act(page, { type: "undo" });
   o = (await view(page, "v.open.states.length === 0")).open;
   assert.equal(o.state, null);
@@ -1290,19 +1290,19 @@ test("hosted: a trigger the reviewer names (a class on a parent) is a state: it 
   await act(page, { type: "redo" });
   await view(page, "v.open.state === '.dim on body'");
   // another thing opened, the mode switched, review off: it is taken off
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await dim(), true);
   await act(page, { type: "row", id: rowId(v, "spin") });
   await view(page, "v.open.name === 'spin'");
   assert.equal(await dim(), false);
   await act(page, { type: "row", id: transitionRow(v, "opacity") });
   await view(page, "v.open.state === '.dim on body'"); // (it is kept with the element)
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await dim(), true);
   await f.evaluate(() => window.__b42.receive({ type: "enabled", enabled: false }));
   assert.deepEqual(await f.evaluate(() => [document.body.classList.contains("dim"), getComputedStyle(document.querySelector(".cta")).opacity]), [false, "1"]);
   await f.evaluate(() => window.__b42.receive({ type: "enabled", enabled: true }));
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await dim(), true);
   await f.evaluate(() => window.__b42.receive({ type: "mode", mode: "notes" }));
   assert.equal(await dim(), false);
@@ -1310,7 +1310,7 @@ test("hosted: a trigger the reviewer names (a class on a parent) is a state: it 
   await view(page, "v.on && v.open && v.open.state === '.dim on body'");
   // sent while it is on: the screenshot is of the page as it is, at rest; the note says whose the trigger is
   await act(page, { type: "timing", what: "duration", value: "500", done: true });
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => +getComputedStyle(document.querySelector(".cta")).opacity < 0.9);
   await act(page, { type: "send", background: false });
   assert.deepEqual(await f.evaluate(() => [document.body.classList.contains("dim"), getComputedStyle(document.querySelector(".cta")).opacity]), [false, "1"]);
@@ -1339,7 +1339,7 @@ test("hosted: a named attribute, with what transition: all then changes; a class
   await act(page, { type: "trigger", text: "[data-state='open']", on: "" });
   let o = (await view(page, "v.open.state === '[data-state=open]'")).open;
   assert.deepEqual(o.lanes.map((l) => [l.prop, ...l.keys.map((k) => k.value)]), [["translate", "0px", "40px"]]);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await f.evaluate(() => document.querySelector(".hero").getAttribute("data-state")), "open");
   // another trigger chosen while it is on: the first is taken off, and its ends are read at rest
   await act(page, { type: "trigger", text: ".wide", on: "" });
@@ -1347,9 +1347,9 @@ test("hosted: a named attribute, with what transition: all then changes; a class
   assert.equal(await f.evaluate(() => document.querySelector(".hero").hasAttribute("data-state")), false);
   assert.deepEqual(o.lanes.map((l) => [l.prop, ...l.keys.map((k) => k.value)]).find((l) => l[0] === "padding-left"), ["padding-left", "30px", "0px"]);
   assert.ok(!o.lanes.some((l) => l.prop === "translate"));
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await f.evaluate(() => document.querySelector(".hero").className), "hero");
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   assert.equal(await f.evaluate(() => document.querySelector(".hero").className), "hero wide");
   // the states found are beside it: hover, found, and :hover, named
   await act(page, { type: "row", id: transitionRow(v, "opacity") });
@@ -1359,7 +1359,7 @@ test("hosted: a named attribute, with what transition: all then changes; a class
   o = (await view(page, "v.open.state === ':hover'")).open;
   assert.deepEqual([o.states, o.triggers], [["hover", ":hover"], [":hover"]]);
   assert.deepEqual(o.lanes.find((l) => l.prop === "opacity").keys.map((k) => k.value), ["1", "0.5"]);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => +getComputedStyle(document.querySelector("nav")).opacity < 0.51);
   // no rule says anything of it: it is named all the same
   await act(page, { type: "trigger", text: ".nowhere", on: "" });
@@ -1448,7 +1448,7 @@ test("hosted: recording, the page is used as it is, and the class a script chang
   assert.equal(await f.evaluate(() => window.escaped), true);
   assert.equal((await view(page)).open.recording, true);
   // (Play waits for the recording to end.)
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await view(page, "/Recording/.test(v.msg)");
   await act(page, { type: "record", on: false });
   let w = await view(page, "!v.open.recording && v.open.state !== null");
@@ -1457,9 +1457,9 @@ test("hosted: recording, the page is used as it is, and the class a script chang
   // the class is on now: the state is without it, and the page is as the reviewer left it
   assert.deepEqual(w.open.lanes[0].keys.map((k) => k.value), ["0.3", "1"]);
   assert.equal(await f.evaluate(() => document.body.className), "dim");
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await settled(".cta", 1);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await settled(".cta", 0.3);
   // stopped, the page's pointer and cursor are the review's again
   await f.click(".ghost", { force: true });
@@ -1495,7 +1495,7 @@ test("hosted: recording, the page is used as it is, and the class a script chang
   assert.equal(w.open.states.length, 1);
   assert.match(w.open.state, /^\.o[01] \.o[01]$/);
   assert.deepEqual(w.open.lanes[0].keys.map((k) => k.value), ["1", "0.2"]);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await settled(".hero p", 0.2);
   assert.equal(await f.evaluate(() => document.querySelector(".hero p").className), "o0");
   await act(page, { type: "undo" });
@@ -1511,9 +1511,9 @@ test("hosted: recording, the page is used as it is, and the class a script chang
   w = await view(page, "!v.open.recording && v.open.state !== null");
   assert.equal(w.open.state, "style");
   assert.deepEqual(w.open.lanes[0].keys.map((k) => k.value), ["0.4", "1"]);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await settled(".card p", 1);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await settled(".card p", 0.4);
   // nothing ran: it says so; the mode left while it records, it is over
   await act(page, { type: "record", on: true });
@@ -1554,14 +1554,18 @@ test("hosted: what a state changes a property to is changed: a rule where the pa
   // a rule of the state's own selector: the page in that state has it, whoever puts it there
   const away = (on) => f.evaluate((x) => {
     const h = document.querySelector(".hero");
+    // (Under the preview of ours that is on it: the page's own rules are read.)
+    const mine = h.getAnimations().filter((a) => !(a instanceof CSSTransition)), fx = mine.map((a) => a.effect);
+    mine.forEach((a) => (a.effect = null));
     h.style.transition = "none";
     h.classList.toggle("away", x);
     const out = getComputedStyle(h).opacity;
     h.style.transition = "";
+    mine.forEach((a, i) => (a.effect = fx[i]));
     return out;
   }, on);
   assert.deepEqual([await away(true), await away(false)], ["0.6", "1"]);
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => getComputedStyle(document.querySelector(".hero")).opacity === "0.6" && getComputedStyle(document.querySelector(".hero")).translate === "0px 40px");
   await act(page, { type: "undo" });
   w = await view(page, "!v.open.dirty");
@@ -1597,9 +1601,9 @@ test("hosted: what a state changes a property to is changed: a rule where the pa
   await act(page, { type: "select", key: { at: 100, prop: "opacity" } });
   await act(page, { type: "key", what: "val", value: "0.5", done: true });
   await view(page, "v.open.dirty");
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => document.body.classList.contains("dim") && getComputedStyle(document.querySelector(".cta")).opacity === "0.5");
-  await act(page, { type: "play" });
+  await act(page, { type: "flip" });
   await f.waitForFunction(() => !document.body.classList.contains("dim") && getComputedStyle(document.querySelector(".cta")).opacity === "1");
   // opened again, the page's own value is not mistaken for what it was changed to
   await act(page, { type: "row", id: rowId(v, "spin") });

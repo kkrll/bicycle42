@@ -34,7 +34,7 @@ import { draftChanged } from "../draft.js";
 import { setMode } from "../mode.js";
 import { kick } from "../render.js";
 import { apply, clamp, COUNT, DIRECTION, EASINGS, editKf, FILL, frames, HOW, M, name, openDirty, openKf, openUse, pathOf, PROPS, r1, RATE_TEXT, RATES, readOnly } from "./model.js";
-import { addTrigger, animOf, applyScript, knownNames, newAnimation, position, removeTrigger, reveal, running, seek, selectEl, setState, toggle, useKf, waiting } from "./open.js";
+import { addTrigger, animOf, applyScript, flip, group, knownNames, newAnimation, position, removeTrigger, reveal, running, seek, selectEl, setState, still, toggle, useKf, waiting } from "./open.js";
 import { addKey, addLane, commit, cssText, detach, discard, keyInfo, laneOrder, moveKey, playTogether, removeKey, removeLane, rowNow, rows, score, segEase, setCss, setKey, setName, setStagger, setTiming, sharedBy, timing, travel } from "./edit.js";
 import { submit } from "./send.js";
 import { draw, flash, sentStatus } from "./draw.js";
@@ -122,6 +122,7 @@ function openView() {
     triggers: o.kind === "transition" ? M.ro.states.filter((s) => s.trigger).map((s) => s.label) : [],
     after: o.kind === "transition" ? Object.fromEntries(M.ro.states.filter((s) => s.trigger && AFTER.includes(s.trigger.after)).map((s) => [s.label, s.trigger.after])) : {},
     above: o.kind === "transition" ? M.ro.above : [],
+    still: o.kind === "transition" && (!M.ro.state || still()),
     recording: !!M.rec,
     renamable: !!(k && k.isNew),
     removable: !!(u && u.isNew),
@@ -252,7 +253,7 @@ const ACTS = {
     if (!RATES.includes(a.rate)) return;
     M.rate = a.rate;
     const an = animOf();
-    if (an) an.playbackRate = M.rate;
+    if (an) for (const b of group(an)) b.playbackRate = M.rate;
     draw();
   },
   loop(a) {
@@ -293,6 +294,10 @@ const ACTS = {
   discard: () => discard(),
   play() {
     toggle();
+    draw();
+  },
+  flip() {
+    flip();
     draw();
   },
   seek(a) {

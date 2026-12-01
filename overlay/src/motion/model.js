@@ -335,6 +335,8 @@ function idleOrUnused(names, says) {
   }
   return { idle, unused };
 }
+/** Our own animations on the page (a transition's preview, open.js): never listed as the page's. */
+export const ours = new WeakSet();
 /** Looks at the page (while motion mode is on: off, there is no one to look for). */
 export function scan() {
   if (!M.on) return forget();
@@ -393,6 +395,6 @@ export function scan() {
     ...idleOrUnused([...rules.keys()].filter((n) => !anims.has(n)), partial ? [] : says),
     transitions,
     trRules,
-    scripts: live.filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition) && a.effect && a.effect.target && a.effect.target.getRootNode() !== root),
+    scripts: live.filter((a) => !ours.has(a) && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition) && a.effect && a.effect.target && a.effect.target.getRootNode() !== root),
   };
 }

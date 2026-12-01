@@ -89,6 +89,9 @@ export type MotionOpen = {
   /** Where else than on the element a trigger may be: a few of its parents, nearest first, then
    *  the body and the root (its words, and the element as the code has it: "section.hero"). */
   above: Array<{ path: string; text: string; aside: string }>
+  /** A transition no state was found to change (none, or the one looked at changes nothing):
+   *  there are no ends to show, only its timing. */
+  still: boolean
   /** What starts the transition is being recorded: the page is used as it is meanwhile. */
   recording: boolean
   /** Keyframes made here: their name may be changed (the page's own keep theirs, the code uses it). */
@@ -130,7 +133,7 @@ export type MotionOpen = {
 }
 
 /** The playhead: where the open animation is (0…1 along its keyframes; null when the page has no
- *  frame of it to show), whether it plays, for a transition whether its state is switched on, and
+ *  frame of it to show), whether it plays, for a transition whether its state is switched on (on the page, "flip"), and
  *  while it waits out its delay how far through it is (`wait`, 0…1; null when it does not wait).
  *  A transition's `pos` is along the whole of it, its wait too (as its `T` is).
  *  The overlay sends a whole view whenever this changes, at most once a frame while it plays. */
@@ -226,8 +229,12 @@ export type MotionAct =
   | { type: "redo" }
   /** The open animation as the page has it (a new one: taken off the element). */
   | { type: "discard" }
-  /** Play or pause (a transition: switch its state; frame by frame: watch it again). */
+  /** Play or pause (a transition plays as an animation does, from its state off to on; frame by
+   *  frame: watch it again). */
   | { type: "play" }
+  /** A transition on the page itself: its state switched on or off for real, which the page's
+   *  children and scripts answer ("Play on page"). */
+  | { type: "flip" }
   /** Stop at `p` (0…1 along the keyframes); or move from where it is by `by`. */
   | { type: "seek"; p: number }
   | { type: "step"; by: number }

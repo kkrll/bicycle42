@@ -6,7 +6,7 @@ import { adopt, BOOST, describe, editSel, plainLabel, vp } from "../page.js";
 import { draftChanged } from "../draft.js";
 import { dispatch } from "../sent.js";
 import { anyDirty, apply, entryCss, kfDirty, kfIs, M, MAX_KF, mq, ms, openDirty, openKf, openScr, openUse, playsDirty, readList, scan, serialize, svCss, svOf, trCss, trDirty, useDirty } from "./model.js";
-import { applyScript, forgetSteps, laid, letGo, openCss, openTransition, readScript, setSel, setState, show } from "./open.js";
+import { applyScript, forgetSteps, laid, letGo, openCss, openTransition, readScript, setSel, setState, show, unpreview } from "./open.js";
 import { keysText, sharedBy, snapshot, timing } from "./edit.js";
 import { draw, drawFoot, flash } from "./draw.js";
 import { seenNow } from "./frames.js";
@@ -99,6 +99,9 @@ export function submit(background) {
   M.unsent = { id: note.id, snap: M.snap, past: M.past, future: M.future, words: M.note, open: o, sel: M.sel, ro: M.ro, held: M.held };
   if (o.kind === "css") moveToSent(note.id);
   else if (o.kind === "transition" && openDirty()) moveTransitionToSent(note.id, el);
+  // (Read again as sent, it was played into its state: the screenshot is of the page at rest.
+  // It is made again at the next seek or Play.)
+  if (o.kind === "transition") unpreview();
   else if (o.kind === "script" && openDirty()) moveScriptToSent(note.id);
   M.note = ""; // the line under the timeline says it was sent
   S.quiet = note.id; // no "Sent" chip over the page: the dock's line says it

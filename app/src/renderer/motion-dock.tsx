@@ -1235,8 +1235,7 @@ function Timeline(props: {
           <button
             type="button"
             class="icon-btn mdock-play"
-            aria-pressed={props.flipped}
-            title={tr() ? "Switch the state" : "Play (space)"}
+            title="Play (space)"
             aria-label={props.playing ? "Pause" : "Play"}
             onClick={() => send({ type: "play" })}
           >
@@ -1294,7 +1293,24 @@ function Timeline(props: {
           </div>
           <div class="mdock-trk mdock-gnote" title={props.open.timed ? `Drag to start it earlier or later: its delay, ${props.delay}ms` : undefined}>
             <Show when={tr()}>
-              <Show when={props.open.states.length} fallback={<span class="mdock-shared" title="No rule of the page’s CSS says what changes this element: a script does it. Add what triggers it, or say in the note what it should do.">No state found in the CSS</span>}>
+              <Show when={props.open.still}>
+                <span
+                  class="mdock-shared"
+                  title="Nothing found in the page’s CSS changes this element: a script may. Record what triggers it, or add it, or say in the note what it should do. Only its timing is shown."
+                >
+                  {props.open.states.length ? `${props.open.state ?? "This state"} changes nothing here` : "No state found that changes it"}
+                </span>
+                <button
+                  type="button"
+                  class="mdock-chip mdock-rec"
+                  aria-pressed={props.open.recording}
+                  title={props.open.recording ? "Stop: what started the transition becomes a trigger" : "Record what triggers it: use the page as it is, then stop"}
+                  onClick={() => send({ type: "record", on: !props.open.recording })}
+                >
+                  {props.open.recording ? "Stop recording" : "Record"}
+                </button>
+              </Show>
+              <Show when={props.open.states.length}>
                 <span class="mdock-shared">On</span>
                 <div class="mdock-chips mdock-states" role="radiogroup" aria-label="The state it is looked at in">
                   <For each={props.open.states}>
@@ -1306,7 +1322,7 @@ function Timeline(props: {
                           class="mdock-chip mono"
                           aria-checked={s === props.open.state}
                           aria-pressed={s === props.open.state}
-                          title={props.open.triggers.includes(s) ? `The trigger you named or recorded: press Play to switch ${s} on and off` : `What ${s} changes: press Play to switch it on and off`}
+                          title={props.open.triggers.includes(s) ? `The trigger you named or recorded: Play plays the transition into ${s}` : `What ${s} changes: Play plays the transition into it`}
                           onClick={() => send({ type: "state", value: s })}
                         >
                           {s}
@@ -1325,15 +1341,26 @@ function Timeline(props: {
                 </div>
               </Show>
               <AddTrigger open={props.open} />
-              <button
-                type="button"
-                class="mdock-chip mdock-rec"
-                aria-pressed={props.open.recording}
-                title={props.open.recording ? "Stop: what started the transition becomes a trigger" : "Record what triggers it: use the page as it is, then stop"}
-                onClick={() => send({ type: "record", on: !props.open.recording })}
-              >
-                {props.open.recording ? "Stop recording" : "Record"}
-              </button>
+              <Show when={!props.open.still}>
+                <button
+                  type="button"
+                  class="mdock-chip mdock-rec"
+                  aria-pressed={props.open.recording}
+                  title={props.open.recording ? "Stop: what started the transition becomes a trigger" : "Record what triggers it: use the page as it is, then stop"}
+                  onClick={() => send({ type: "record", on: !props.open.recording })}
+                >
+                  {props.open.recording ? "Stop recording" : "Record"}
+                </button>
+                <button
+                  type="button"
+                  class="mdock-chip"
+                  aria-pressed={props.flipped}
+                  title={props.flipped ? "Switch the state off again on the page" : "Switch the state on for real: the page runs the transition, and its children and scripts answer as they do"}
+                  onClick={() => send({ type: "flip" })}
+                >
+                  Play on page
+                </button>
+              </Show>
             </Show>
             <Show when={props.open.shared > 1}>
               <span

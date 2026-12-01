@@ -136,6 +136,9 @@ export function selOf(t, rs) {
 }
 /** It is put on the page, not applied as a rule. */
 export const wears = (t) => !!t && (t.kind === "class" || t.kind === "attr");
+/** What a state puts on the page for real: its trigger, or the class or attribute of the element
+ *  it was found as (`wear`, open.js); null when its rules are applied instead. */
+export const wornBy = (st) => (!st ? null : wears(st.trigger) ? st.trigger : st.wear || null);
 /** Puts the trigger on `at` (or takes it off, when it is on already); gives back what undoes it. */
 export function put(t, at) {
   if (t.and) {
@@ -163,7 +166,7 @@ export const isOn = (t, at) => (t.kind === "class" ? at.classList.contains(t.nam
 /** The open state's trigger is on the page while the state is on, and only then (see apply). */
 export function wear() {
   const st = M.on && M.open && M.open.kind === "transition" && M.ro && M.ro.on ? M.ro.state : null;
-  const t = st && wears(st.trigger) ? st.trigger : null;
+  const t = wornBy(st);
   if (M.worn && (M.worn.t !== t || !M.worn.at.isConnected)) {
     M.worn.undo();
     M.worn = null;

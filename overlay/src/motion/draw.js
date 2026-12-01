@@ -7,7 +7,7 @@ import { hostFrame, hostSync, wantView } from "./host.js";
 import * as Notes from "../notes/api.js";
 import * as Canvas from "../canvas/api.js";
 import { apply, forget, M, mq, name, scan } from "./model.js";
-import { animOf, letGo, running, selectEl, show } from "./open.js";
+import { animOf, letGo, replay, running, selectEl, show } from "./open.js";
 import { snapshot } from "./edit.js";
 import { tagEl } from "./input.js";
 import { modeOn, setMode } from "../mode.js";
@@ -149,14 +149,13 @@ export function frame(capturing) {
   // (The page put something in before an edited element: its edits are where it is now.)
   if (follow()) wantView();
   // repeat, while Loop is on
-  const a = M.open && M.open.kind !== "transition" ? animOf() : null;
+  const a = animOf();
   if (a && M.loop && a.playState === "finished") {
     const now = performance.now();
     if (!M.loopAt) M.loopAt = now + 400;
     else if (now > M.loopAt) {
       M.loopAt = 0;
-      a.currentTime = 0;
-      a.play();
+      replay(); // (a transition's preview is several, together)
     }
   }
   const run = running();

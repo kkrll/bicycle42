@@ -2,7 +2,7 @@
 // object for it, played, paused and stopped at a frame.
 
 import { adopt, BOOST } from "../page.js";
-import { apply, clamp, fromApi, kfIs, M, mq, openScr, parseKf, pathOf, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, toApi } from "./model.js";
+import { apply, clamp, fromApi, kfIs, M, mq, openScr, ours, parseKf, pathOf, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, toApi, trCss, trDirty } from "./model.js";
 import { commit, nameProblem, snapshot } from "./edit.js";
 import { draw, flash } from "./draw.js";
 import { kick } from "../render.js";
@@ -10,7 +10,7 @@ import { statesOf, styleRules } from "./states.js";
 import { restage } from "./stage.js";
 import { revealing } from "./near.js";
 import { openFrames, watch } from "./frames.js";
-import { above, drop, isOn, keep, namedStates, parseTrigger, put, selOf, wears } from "./trigger.js";
+import { above, drop, isOn, keep, namedStates, parseTrigger, put, selOf, wears, wornBy } from "./trigger.js";
 import { forgetRecording } from "./record.js";
 import { openCanvas } from "./drawn.js";
 import { ask, sourceFor, trace } from "./source.js";
@@ -22,6 +22,8 @@ function baseFor(rs, el) {
 }
 export function show(open) {
   // What was stopped at a frame to be looked at goes on from there: nothing stays frozen behind.
+  if (shown && (!open || open.kind !== "transition" || shown.ro !== M.ro)) unpreview();
+  // (A transition's preview is not resumed: it is ours, and goes; see unpreview.)
   const was = M.open && M.open.kind !== "transition" ? animOf() : null;
   if (M.rec && !(open && open.kind === "transition" && open.rs === M.rec.rs)) forgetRecording();
   if (was && was.playState === "paused" && !(open && M.open.kind === open.kind && M.open.rs === open.rs && M.open.name === open.name)) {
@@ -171,14 +173,12 @@ export function openScript(a) {
 export function openTransition(el) {
   const rs = pathOf(el), cs = getComputedStyle(el);
   setSel(el);
-  const col = (p) => splitTop(cs.getPropertyValue(p));
-  const props = col("transition-property"), dur = col("transition-duration"), del = col("transition-delay"), ease = col("transition-timing-function");
-  const at = (list, i) => list[i % list.length];
   // (Changed here and not sent: what was changed is what it is, and the page's is kept beside it.)
   const mine = M.tr.get(rs);
-  const page = props.map((p, i) => ({ prop: p, duration: Math.round(parseFloat(at(dur, i)) * 1000) || 0, delay: Math.round(parseFloat(at(del, i)) * 1000) || 0, easing: at(ease, i) })).filter((x) => x.duration > 0);
+  const page = itemsOf(cs);
   const items = mine ? mine.items : page;
   const moves = (p) => items.some((x) => x.prop === "all" || x.prop === p || p.startsWith(`${x.prop}-`));
+  unpreview();
   if (M.ro && M.ro.on) {
     // (What is on the page of the one that was open goes before this one is read.)
     M.ro.on = false;
@@ -188,13 +188,35 @@ export function openTransition(el) {
   readStates(el, rs);
   setState(firstState(), el);
   show({ kind: "transition", rs, name: "transition" });
+  park(1);
+}
+/** How long, how late and how eased each property an element transitions is, as its computed
+ *  style says: with a state's rules on, that state's (the way in), else the element's own (the
+ *  way back). A property that takes no time is kept when it waits first: `visibility 0s 300ms`
+ *  is a step, the one that keeps a fading thing seen until it has faded. */
+function itemsOf(cs) {
+  const col = (p) => splitTop(cs.getPropertyValue(p));
+  const props = col("transition-property"), dur = col("transition-duration"), del = col("transition-delay"), ease = col("transition-timing-function");
+  const at = (list, i) => list[i % list.length];
+  if (props.length === 1 && props[0] === "none") return [];
+  return props.map((p, i) => ({ prop: p, duration: Math.round(parseFloat(at(dur, i)) * 1000) || 0, delay: Math.round(parseFloat(at(del, i)) * 1000) || 0, easing: at(ease, i) }))
+    .filter((x) => x.duration > 0 || x.delay > 0);
 }
 /** The states of the open transition: those the page's rules say, and those the reviewer named (a
  *  named one is in the place of one found that is called the same). */
 function readStates(el, rs) {
   const ro = M.ro, rules = styleRules(), named = namedStates(el, rs, ro.moves, rules);
-  ro.states = [...statesOf(el, ro.moves, rules).filter((s) => !named.some((n) => n.label === s.label)), ...named];
+  ro.states = [...statesOf(el, ro.moves, rules).filter((s) => !named.some((n) => n.label === s.label)).map((s) => wearable(el, s)), ...named];
   ro.trigIs = JSON.stringify(M.trig.get(rs) || []);
+}
+/** A state found as a class or an attribute of the element itself is put on it for real, as a
+ *  named one is (trigger.js): then the page's own rules make of it what they do, @starting-style
+ *  among them, which a rule of ours written for the element never matches. */
+function wearable(el, s) {
+  if (s.label.includes(" ") || s.label.endsWith("…") || !/^[.[]/.test(s.label)) return s;
+  const t = parseTrigger(s.label);
+  if (typeof t === "string" || !wears(t) || isOn(t, el)) return s;
+  return { ...s, css: "", wear: { ...t, on: "" } };
 }
 /** The state looked at first: the one that is, else hover, else the first. */
 const firstState = (want = "") => (M.ro.states.find((s) => s.label === want) || M.ro.states.find((s) => s.label === "hover") || M.ro.states[0] || { label: "" }).label;
@@ -260,7 +282,7 @@ export function addRecorded(changes, runs, after = "") {
   return label;
 }
 /** The open state's two ends are the same. */
-const still = () => !!M.ro && !!M.ro.vals && laid().every((x) => M.ro.vals.from[x.prop] === M.ro.vals.to[x.prop]);
+export const still = () => !!M.ro && !!M.ro.vals && laid().every((x) => M.ro.vals.from[x.prop] === M.ro.vals.to[x.prop]);
 /** The state the open transition is looked at in: both ends of each property are read, now and
  *  with the state's declarations applied at once. */
 export function setState(label, el = openEl()) {
@@ -284,20 +306,24 @@ export function setState(label, el = openEl()) {
   }
   if (look) state.props = differs(ro.vals.from, ro.vals.to);
   ro.svIs = JSON.stringify(svOf(rs));
-  layout();
+  layout(el);
+  park(1);
 }
 /** What `read` says of `el` now, and in the state. Nothing is left of it, and nothing moves for it. */
 function ends(el, state, read) {
-  const t = state.trigger, rs = pathOf(el), at = wears(t) ? mq(t.on || rs) : null, probe = new CSSStyleSheet();
+  unpreview(); // (what is read is the page's, not ours over it)
+  const t = wornBy(state), rs = pathOf(el), at = wears(t) ? mq(t.on || rs) : null, probe = new CSSStyleSheet();
   // (What a trigger changes is not only the element: nothing anywhere may move.)
-  const hold = at ? `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition: none !important; }` : `${rs}${BOOST}${BOOST} { transition: none !important; }`;
+  // (Held by its properties only: how long, how late and how eased still come from the state's
+  // rules, so what is read of it with the state on is the way in.)
+  const hold = at ? `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }` : `${rs}${BOOST}${BOOST} { transition-property: none !important; }`;
   let from = null, to = null, undo = null;
   try {
     probe.replaceSync(hold);
     adopt(probe, true);
     from = read(); // (with the transition off: where it is, not where it is on its way from)
     if (at) undo = put(t, at);
-    else probe.replaceSync(`${rs}${BOOST}${BOOST} { ${state.css}; transition: none !important; }`);
+    else probe.replaceSync(`${rs}${BOOST}${BOOST} { ${state.css}; transition-property: none !important; }`);
     to = read();
     // Back as it was with the transition still off, and only then is it allowed again: taken
     // away in one go, the element would run its transition back from the state it never was in.
@@ -333,19 +359,26 @@ export function laid() {
   const set = ro.state ? ro.state.props.filter((p) => !p.startsWith("--")) : [];
   return ro.state ? ro.items.flatMap((x) => (x.prop === "all" ? set.map((p) => ({ ...x, prop: p })) : [x])) : ro.items;
 }
-/** The open transition's lanes, from how long and how late each property is. */
-export function layout() {
+/** The open transition's lanes, from how long and how late each property is; and what is played
+ *  of it, made again (preview): every edit passes here. */
+export function layout(el = openEl()) {
   const ro = M.ro;
   if (!ro || !ro.vals) return;
-  const list = laid(), { from, to } = ro.vals, mine = ro.state && M.sv.get(`${M.open ? M.open.rs : ""}|${ro.state.label}`);
-  const total = Math.max(1, ...list.map((x) => x.delay + x.duration));
+  const was = ro.anim ? M.pos : 1;
+  preview(el);
+  const list = laid(), { from, to } = ro.vals, mine = ro.state && M.sv.get(`${el ? pathOf(el) : M.open ? M.open.rs : ""}|${ro.state.label}`);
+  const total = Math.max(1, ro.span || 0, ...list.map((x) => x.delay + x.duration));
   const fr = new Map(), laneEase = {};
   const put = (o, p, v) => ((fr.get(o) || fr.set(o, { at: o, ease: "", vals: {} }).get(o)).vals[p] = v);
-  for (const x of list) {
-    put(r1(clamp(x.delay / total, 0, 1) * 100), x.prop, from[x.prop] ?? "");
-    put(r1(clamp((x.delay + x.duration) / total, 0, 1) * 100), x.prop, (mine && mine.vals[x.prop] ? mine.vals[x.prop].to : to[x.prop]) ?? "");
-    laneEase[x.prop] = x.easing;
-  }
+  // Nothing changes it: no end is made up, only its timing is shown.
+  if (ro.state && !still())
+    for (const x of list) {
+      // (One that takes no time waits, then steps: from the start, to where its wait ends.)
+      put(r1(clamp((x.duration ? x.delay : 0) / total, 0, 1) * 100), x.prop, from[x.prop] ?? "");
+      put(r1(clamp((x.delay + x.duration) / total, 0, 1) * 100), x.prop, (mine && mine.vals[x.prop] ? mine.vals[x.prop].to : to[x.prop]) ?? "");
+      laneEase[x.prop] = x.duration ? x.easing : "steps(1, end)";
+    }
+  park(was);
   ro.frames = [...fr.values()].sort((a, b) => a.at - b.at);
   ro.laneEase = laneEase;
   ro.total = total;
@@ -429,7 +462,8 @@ export function openEl() {
  *  frame is no longer listed by the element, but the object still plays: it is kept. */
 export function animOf() {
   const o = M.open, el = openEl();
-  if (!el || o.kind === "transition") return null;
+  if (!el) return null;
+  if (o.kind === "transition") return M.ro && M.ro.anim && shown && shown.ro === M.ro ? M.ro.anim : null;
   if (o.kind === "script") return M.held;
   const a = el.getAnimations().find((x) => x.animationName === o.name);
   if (a) return (M.held = a);
@@ -439,6 +473,15 @@ export function animOf() {
  *  switching them off and on in one go. */
 function revive() {
   const o = M.open, el = openEl();
+  if (el && o.kind === "transition" && M.ro && !M.rec) {
+    // (Gone since: played on the page, or let go of. Its state goes off first.)
+    if (M.ro.on) {
+      M.ro.on = false;
+      apply();
+    }
+    layout(el);
+    return animOf();
+  }
   if (!el || o.kind !== "css") return null;
   const off = new CSSStyleSheet();
   try {
@@ -474,26 +517,38 @@ function inTime(easing, p) {
   }
 }
 const backward = (t) => t.direction === "reverse" || t.direction === "alternate-reverse";
+const NO_STATE = "Nothing in the page’s CSS says what changes this: add what triggers it, or say in the note what it should do";
+/** The animations played together with `a`: a transition's preview is one per element it moves. */
+export const group = (a) => (shown && shown.anims.includes(a) ? shown.anims : [a]);
 export function play() {
-  if (M.open && M.open.kind === "transition") return flip();
   if (M.open && M.open.kind === "frames") return watch(); // there is nothing to play: it is looked at again
   const a = animOf() || revive();
-  if (!a) return;
-  a.playbackRate = M.rate;
-  if (a.playState === "finished") a.currentTime = 0;
-  a.play();
+  if (!a) return M.open && M.open.kind === "transition" && M.ro && !M.ro.state ? flash(NO_STATE) : undefined;
+  const again = a.playState === "finished";
+  for (const b of group(a)) {
+    b.playbackRate = M.rate;
+    if (again) b.currentTime = 0;
+    b.play();
+  }
   kick();
+}
+/** From its start again (Loop). */
+export function replay() {
+  const a = animOf();
+  if (!a) return;
+  for (const b of group(a)) b.currentTime = 0;
+  play();
 }
 export function pause() {
   const a = animOf();
-  if (a) a.pause();
+  if (a) for (const b of group(a)) b.pause();
 }
 export const running = () => {
-  if (!M.open || M.open.kind === "transition") return false;
+  if (!M.open) return false;
   const a = animOf();
   return !!a && a.playState === "running";
 };
-export const toggle = () => (M.open && M.open.kind === "transition" ? flip() : running() ? pause() : play());
+export const toggle = () => (running() ? pause() : play());
 /** Show the frame at `p` (0…1 along the keyframes) and stay there. */
 export function seek(p) {
   const a = animOf() || revive();
@@ -511,13 +566,17 @@ export function seek(p) {
   a.pause();
   // Just short of the end: at the end itself an animation that does not hold its last frame shows nothing.
   a.currentTime = t.delay + Math.min(backward(t) ? 1 - p : p, 0.99999) * dur;
+  for (const b of group(a)) if (b !== a) (b.pause(), (b.currentTime = a.currentTime));
   kick();
 }
-/** A transition: switch its state on or off, and the page runs it. */
-function flip() {
-  if (!M.ro) return;
+/** A transition on the page itself ("Play on page"): its state switched on or off for real, and
+ *  the page runs it, its children and its scripts answering as they do. Not scrubbed: the
+ *  preview goes meanwhile, and comes back at the next seek or Play. */
+export function flip() {
+  if (!M.ro || !M.open || M.open.kind !== "transition") return;
   if (M.rec) return flash("Recording: do it on the page, then Stop");
-  if (!M.ro.state) return flash("Nothing in the page’s CSS says what changes this: add what triggers it, or say in the note what it should do");
+  if (!M.ro.state) return flash(NO_STATE);
+  unpreview();
   M.ro.on = !M.ro.on;
   apply();
   const el = openEl();
@@ -530,12 +589,6 @@ function flip() {
 export function position() {
   const o = M.open, el = openEl();
   if (!el) return null;
-  if (o.kind === "transition") {
-    const ts = el.getAnimations().filter((a) => a instanceof CSSTransition);
-    if (!ts.length) return M.ro.on ? 1 : 0;
-    const t = Math.max(...ts.map((a) => a.currentTime || 0)) / M.ro.total;
-    return clamp(M.ro.on ? t : 1 - t, 0, 1);
-  }
   const a = animOf();
   if (!a) return null;
   const p = a.effect.getComputedTiming().progress;
@@ -545,7 +598,7 @@ export function position() {
  *  wait); null when it does not wait. */
 export function waiting() {
   const o = M.open;
-  if (!o || o.kind === "transition") return null;
+  if (!o) return null;
   const a = animOf();
   if (!a || !a.effect || scrolled(a) || (a.playState !== "running" && a.playState !== "paused")) return null;
   const t = a.effect.getComputedTiming(), at = +a.currentTime;
@@ -555,7 +608,8 @@ export function waiting() {
  *  motion mode leaves the page moving as it does (with the unsent edits). */
 export function letGo() {
   forgetRecording();
-  const a = M.open && M.open.kind !== "transition" ? animOf() : null;
+  unpreview(); // (ours, not the page's: it goes, it is not played on)
+  const a = animOf();
   if (a && a.playState === "paused") {
     a.playbackRate = 1;
     a.play();
@@ -567,4 +621,162 @@ export function letGo() {
   M.ro.on = false;
   apply();
   for (const x of document.getAnimations()) if (x instanceof CSSTransition && !before.has(x)) x.finish();
+}
+
+// ── a transition, played as an animation ─────────────────────────────────────────────────
+// A transition has no Animation until it runs, and once it runs it goes to its end and is gone:
+// nothing to stop at a frame. So it is run once for real and copied: its state is put on (a
+// class or an attribute worn, else the state's rules), everything it starts on the page is
+// paused, stopped at a frame every few ms and read, then cancelled, and the state is taken off
+// with nothing allowed to run back. What was read becomes one paused animation of ours per
+// element it moved, which is scrubbed, played and looped as a CSS animation is. It is the
+// browser's own motion, not two ends we interpolate: height to auto, a turn past 180°, a
+// `visibility 0s 300ms` guard, display:none and @starting-style are as the page plays them. The
+// page hears the transition start once, as it would from one real interaction, and none of the
+// scrubbing.
+
+/** The preview shown now: { ro, anims } (the transition it is of, and its animations). */
+let shown = /** @type {null | { ro: any, anims: Animation[] }} */ (null);
+/** The preview goes from the page: cancelled, never played on (it is not the page's). */
+export function unpreview() {
+  if (!shown) return;
+  const s = shown;
+  shown = null;
+  s.ro.anim = null;
+  // (Held meanwhile: the page would otherwise run a transition from the frame it was stopped at.)
+  const hold = new CSSStyleSheet();
+  try {
+    hold.replaceSync(HOLD);
+    adopt(hold, true);
+  } catch {}
+  for (const a of s.anims) {
+    try {
+      a.cancel();
+    } catch {}
+  }
+  for (const a of s.anims) if (a.effect && /** @type {any} */ (a.effect).target) getComputedStyle(/** @type {any} */ (a.effect).target).opacity;
+  document.getAnimations();
+  adopt(hold, false);
+}
+const STEP = 16, MOST = 180; // a reading every 16ms, and at most this many
+const SHOWS = ["display", "visibility", "content-visibility"]; // whether it is there, which a transition may switch
+const camel = (p) => (p.startsWith("--") ? p : p === "float" ? "cssFloat" : p.replace(/-([a-z])/g, (_, c) => c.toUpperCase()));
+const HOLD = `*${BOOST}, *${BOOST}::before, *${BOOST}::after { transition-property: none !important; }`;
+/** The open state put on the page for real, its own transition timing with it. Gives back what
+ *  takes it off again. */
+function stateOn(el, state, probe) {
+  const t = wornBy(state), rs = pathOf(el), at = t ? mq(t.on || rs) : null;
+  if (at) return put(t, at);
+  const s = M.sv.get(`${rs}|${state.label}`), mine = M.tr.get(rs);
+  const decls = [state.css, ...(s ? Object.entries(s.vals).map(([p, v]) => `${p}: ${v.to}`) : []), ...(trDirty(mine) ? [`transition: ${trCss(mine.items)}`] : [])];
+  probe.replaceSync(`${rs}${BOOST}${BOOST} { ${decls.filter(Boolean).join("; ")} }`);
+  return null;
+}
+/** The open transition's preview, made again from the page: see above. Its way in is how long,
+ *  how late and how eased the state's rules say (not the element's own, which is its way back):
+ *  the lanes are of it, unless the timing was changed here. */
+function preview(el) {
+  unpreview();
+  const ro = M.ro, st = ro && ro.state;
+  ro.span = 0;
+  if (!el || !st || ro.on || M.rec || !M.on) return;
+  apply(); // (the edits are on the page first: what is read is the page with them)
+  const hold = new CSSStyleSheet(), probe = new CSSStyleSheet();
+  const settle = () => {
+    getComputedStyle(el).opacity;
+    document.getAnimations(); // (the whole page's styles, worked out now)
+  };
+  const groups = new Map(); // what it moves: an element, or one of its ::before and ::after
+  let undo = null, ts = /** @type {any[]} */ ([]), n = 0, span = 0, enter = null;
+  try {
+    // What runs now ends where it is going, so that the state goes on from the element at rest.
+    hold.replaceSync(HOLD);
+    adopt(hold, true);
+    settle();
+    adopt(hold, false);
+    settle();
+    const before = new Set(document.getAnimations());
+    adopt(probe, true);
+    undo = stateOn(el, st, probe);
+    settle();
+    enter = itemsOf(getComputedStyle(el));
+    ts = document.getAnimations().filter((a) => a instanceof CSSTransition && !before.has(a) && a.effect && /** @type {any} */ (a.effect).target);
+    for (const a of ts) a.pause();
+    span = Math.max(0, ...ts.map((a) => {
+      const t = a.effect.getComputedTiming();
+      return (+t.delay || 0) + (+t.activeDuration || 0);
+    }));
+    for (const a of ts) {
+      const fx = a.effect, id = fx.pseudoElement || "";
+      const g = [...groups.values()].find((x) => x.el === fx.target && x.pseudo === id) || { el: fx.target, pseudo: id, props: new Set(SHOWS), moved: new Set(), frames: [] };
+      groups.set(g, g);
+      g.props.add(a.transitionProperty);
+      g.moved.add(a.transitionProperty);
+    }
+    n = span > 0 ? clamp(Math.ceil(span / STEP), 2, MOST) : 0;
+    for (let i = 0; n && i <= n; i++) {
+      for (const a of ts) a.currentTime = (i / n) * span;
+      for (const g of groups.values()) {
+        const cs = getComputedStyle(g.el, g.pseudo || null), f = {};
+        for (const p of g.props) f[p] = cs.getPropertyValue(p);
+        g.frames.push(f);
+      }
+    }
+  } catch {}
+  for (const a of ts) {
+    try {
+      a.cancel();
+    } catch {}
+  }
+  // Back as it was with the transitions held, and only then allowed again (as in ends()).
+  try {
+    hold.replaceSync(HOLD);
+    adopt(hold, true);
+    settle();
+  } catch {}
+  if (undo) undo();
+  adopt(probe, false);
+  settle();
+  adopt(hold, false);
+  settle();
+  if (enter && !trDirty(M.tr.get(pathOf(el))) && enter.length) {
+    ro.items = enter;
+    ro.orig = JSON.stringify(enter);
+  }
+  if (!n) return;
+  const anims = [];
+  for (const g of groups.values()) {
+    const rest = getComputedStyle(g.el, g.pseudo || null), hid = rest.display === "none"; // (read now: it is live, and ours goes on next)
+    // (Whether it is there only when a frame says otherwise than the page does now.)
+    const keep = [...g.props].filter((p) => g.moved.has(p) || g.frames.some((f) => f[p] !== rest.getPropertyValue(p)));
+    const kf = g.frames.map((f, i) => {
+      const k = { offset: i / n };
+      for (const p of keep) if (f[p]) k[camel(p)] = f[p];
+      return k;
+    });
+    try {
+      const a = g.el.animate(kf, { duration: span, fill: "both", easing: "linear", ...(g.pseudo ? { pseudoElement: g.pseudo } : {}) });
+      a.pause();
+      ours.add(a);
+      anims.push(a);
+    } catch {}
+    // Entering from display:none, it starts where its @starting-style says, not as it rests.
+    if (g.el === el && !g.pseudo && hid && ro.vals) for (const p of g.moved) if (p in ro.vals.from && g.frames[0][p]) ro.vals.from[p] = g.frames[0][p];
+  }
+  if (!anims.length) return;
+  ro.anims = anims;
+  ro.anim = anims.find((a) => a.effect.target === el && !a.effect.pseudoElement) || anims[0];
+  ro.span = span;
+  shown = { ro, anims };
+}
+/** The preview stopped at `p` (1: the state on, which is where a modal, a toast or a drawer is
+ *  seen; at 0 they are not). */
+function park(p) {
+  if (!shown) return;
+  M.pos = p = clamp(p, 0, 1);
+  for (const a of shown.anims) {
+    a.pause();
+    a.currentTime = p * shown.ro.span;
+  }
+  kick();
 }

@@ -1511,6 +1511,7 @@ const MOTION: MotionView = {
     state: null,
     triggers: [],
     above: [],
+    still: false,
     recording: false,
     renamable: false,
     removable: false,
