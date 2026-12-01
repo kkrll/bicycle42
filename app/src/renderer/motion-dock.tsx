@@ -1035,18 +1035,27 @@ function Header(props: { open: MotionOpen; view: MotionView; steps: number }) {
         <button type="button" class="icon-btn" hidden={bare()} aria-pressed={props.view.loop} title="Repeat while looking" aria-label="Repeat while looking" onClick={() => send({ type: "loop", on: !props.view.loop })}>
           <MIcon name="loop" />
         </button>
+        {/* On unless switched off, and kept as chosen; while a trigger is recorded the page is used as
+            it is, so the stage is down (the switch keeps its choice, outlined) and comes back after. */}
         <button
           type="button"
           class="btn mdock-solo"
           aria-pressed={props.view.isolate}
+          data-down={props.view.isolate && props.open.recording ? "" : undefined}
           disabled={!props.view.sel}
-          title="Show only this element, in the middle of the page and large enough to look at"
+          title={
+            props.view.isolate && props.open.recording
+              ? "Only this is on, and back once recording ends: meanwhile the page is used as it is"
+              : props.view.isolate
+                ? "Only this element is shown, in the middle and large enough to look at; switch off to see it in place on the page"
+                : "Show only this element, in the middle of the page and large enough to look at"
+          }
           onClick={() => send({ type: "isolate", on: !props.view.isolate })}
         >
           <MIcon name="solo" />
           Only this
         </button>
-        <Show when={props.view.isolate && props.view.sel}>
+        <Show when={props.view.isolate && props.view.sel && !props.open.recording}>
           <div class="devices mdock-seg mdock-bg" role="radiogroup" aria-label="Behind it">
             <button type="button" role="radio" class="device" aria-checked={props.view.backdrop !== "dark"} title="A light colour behind it" onClick={() => send({ type: "backdrop", value: "light" })}>
               Light

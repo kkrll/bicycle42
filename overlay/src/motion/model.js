@@ -1,6 +1,7 @@
 import { adopt, BOOST, plainLabel, SKIP, unique } from "../page.js";
 import { hostEl, root } from "../mount.js";
 import { wear } from "./trigger.js";
+import { S } from "../state.js";
 
 // ── motion mode ─────────────────────────────────────────────────────────────────────────────
 // The reviewer looks at what moves on the page and changes it: an animation's keyframes, and
@@ -56,7 +57,9 @@ export const M = {
   ro: null, // for the kinds that are not rules: { frames, timing?, laneEase?, state?, total?, on?, items?, seen?; a script's: see readScript }
   key: null, // the selected keyframe: { at, prop } (prop null: the whole keyframe)
   lanes: [], // the properties, in the order their lanes were first drawn
-  isolate: false, rate: 1, loop: false, loopAt: 0, pos: 0,
+  // "Only this", as the reviewer chose it (on unless switched off; kept over a reload). Whether the
+  // stage is up now is staged(): it is not while a trigger is recorded or review is off.
+  isolate: stagePref(), rate: 1, loop: false, loopAt: 0, pos: 0,
   stageBg: "", // the stage's backdrop as chosen ("light" or "dark"; "": the page's own), and which of the two is shown
   stageLook: "light",
   stageCss: "", // where the isolated element is put and what is behind it, as rules (stage.js)
@@ -92,6 +95,24 @@ export const M = {
   hostBody: null, hostQueued: false, cssWhy: "",
   hostClock: "", hostClockIs: null, hostRows: [], hostBase: [], hostOpen: null, hostOpenIs: "", hostNames: [], hostChoices: null, hostLanes: "",
 };
+
+/** The stage ("Only this", stage.js) is up: chosen, something selected, and nothing that needs
+ *  the page as it is (a recording, review switched off). The one test of it, everywhere. */
+export const staged = () => M.on && M.isolate && !!M.selRs && !M.rec && S.enabled;
+function stagePref() {
+  try {
+    return sessionStorage.getItem("b42-motion-stage") !== "0";
+  } catch {
+    return true;
+  }
+}
+/** "Only this" switched by the reviewer: kept for the next reload of the page too. */
+export function setStagePref(on) {
+  M.isolate = !!on;
+  try {
+    sessionStorage.setItem("b42-motion-stage", on ? "" : "0");
+  } catch {}
+}
 
 // ── elements of the page ─────────────────────────────────────────────────────────────────
 export const mq = (rs) => {
@@ -279,7 +300,10 @@ function rulesText() {
     const s = M.sv.get(`${M.open.rs}|${M.ro.state.label}`);
     out.push(`${M.open.rs}${BOOST} { ${M.ro.state.css}${s ? `; ${svDecls(s)}` : ""} }`);
   }
-  if (M.on && M.isolate && M.selRs) out.push(`body *:not(${M.selRs}, ${M.selRs} *) { visibility: hidden !important; }`, `${M.selRs} { visibility: visible !important; }`, M.stageCss);
+  // Everything else hidden, and the element shown by a rule that is not !important: an animation
+  // of its own visibility (a preview's keyframes, a transition's `visibility 0s 300ms` on the way
+  // out) comes after it in the cascade, as it would not after an !important one.
+  if (staged()) out.push(`body *:not(${M.selRs}, ${M.selRs} *) { visibility: hidden !important; }`, `${M.selRs}${BOOST} { visibility: visible; }`, M.stageCss);
   return out.join("\n");
 }
 export function apply() {

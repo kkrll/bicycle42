@@ -10,14 +10,22 @@
 //  - what is behind it: the colour, gradient or picture of what it lies on, whose own drawing is
 //    hidden with the rest (white words on a dark section would be white on the page's white);
 //  - no scrolling, which would take it out of the middle;
-//  - what it is in, shown: a parent the page has faded out (an invitation that goes once it is
-//    taken up, a closed menu) would leave the stage empty, and the dock says that it was.
+//  - what it is in, shown: a parent the page has faded out or taken out with display:none (an
+//    invitation that goes once it is taken up, a closed menu) would leave the stage empty, and the
+//    dock says that it was;
+//  - and when nothing of that shows it (it is display:none itself, of no size, at opacity 0 at
+//    every frame of what is open), the stage says so in the middle of the view, and why, rather
+//    than show an empty page.
+// The stage is on unless the reviewer switched it off (a link's hover colour reads best in place);
+// it is down while a trigger is recorded and while review is off, and comes back after (staged).
 // A body with a transform is what its `position: fixed` elements are placed in, so the box is
 // measured with a transform that moves nothing already on, and only then is the real one written.
 
 import { BOOST } from "../page.js";
-import { apply, clamp, M, mq, pathOf } from "./model.js";
+import { apply, clamp, M, mq, pathOf, setStagePref, staged } from "./model.js";
 import { flash } from "./draw.js";
+import { look } from "./near.js";
+import { root } from "../mount.js";
 import { animOf, reveal, scrolled } from "./open.js";
 import { rowNow, rows } from "./edit.js";
 
@@ -26,27 +34,35 @@ import { rowNow, rows } from "./edit.js";
 const FILL = 0.8, WANT = 320, MAX = 4;
 const SAMPLES = [0, 0.25, 0.5, 0.75, 0.99999];
 
-/** The box of the element through the whole of what is open: where it is now and at several
- *  frames (the animation is put back where it was before anything is drawn). */
+/** The box of the element through the whole of what is open, of whatever kind (where it is now
+ *  and at several frames; the animation is put back where it was before anything is drawn): only
+ *  frames where it has a size count. And whether any of those frames shows it (a size, drawn, and
+ *  not at opacity 0). null: no frame gives it a size. */
 function bounds(el) {
-  const rects = [el.getBoundingClientRect()];
-  const o = M.open, a = o && o.kind !== "transition" ? animOf() : null;
+  const rects = [], one = () => {
+    const l = look(el);
+    if (l.box) rects.push(l.rect);
+    return l.seen;
+  };
+  let seen = one();
+  const o = M.open, a = o ? animOf() : null;
   // (A script's animation that has ended is left alone: seeking it would end it once more, and
   // its script would hear that.)
-  if (a && a.effect && a.currentTime !== null && !scrolled(a) && (o.kind === "css" || a.playState === "running" || a.playState === "paused")) {
+  if (a && a.effect && a.currentTime !== null && !scrolled(a) && (o.kind !== "script" || a.playState === "running" || a.playState === "paused")) {
     const t = a.effect.getComputedTiming(), was = a.currentTime, dur = +t.duration || 0;
     try {
       for (const p of SAMPLES) {
-        a.currentTime = t.delay + p * dur;
-        rects.push(el.getBoundingClientRect());
+        a.currentTime = (+t.delay || 0) + p * dur;
+        seen = one() || seen;
       }
     } catch {}
     try {
       a.currentTime = was;
     } catch {}
   }
+  if (!rects.length) return { box: null, seen: false };
   const x = Math.min(...rects.map((r) => r.left)), y = Math.min(...rects.map((r) => r.top));
-  return { x, y, w: Math.max(...rects.map((r) => r.right)) - x, h: Math.max(...rects.map((r) => r.bottom)) - y };
+  return { box: { x, y, w: Math.max(...rects.map((r) => r.right)) - x, h: Math.max(...rects.map((r) => r.bottom)) - y }, seen };
 }
 /** What the element lies on: the background of its nearest parent that has one of its own. A
  *  colour as it is; a gradient or a picture as { image, color, size, position, repeat }, to be
@@ -62,15 +78,65 @@ function behind(el) {
   }
   return "";
 }
-/** The parents the page has faded out, as one rule that shows them. One shown here before stays
- *  shown while the stage is on: read again it is no longer faded, and that is our doing. */
-let shown = new Set(), told = "";
+/** The parents the page has faded out or taken out (display:none), as one rule that shows them,
+ *  and what was done, in words. One shown here before stays shown while the stage is on: read
+ *  again it is no longer hidden, and that is our doing. */
+let shown = new Map(), told = "";
 function faded(el) {
-  const now = new Set();
-  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement)
-    if (shown.has(p) || +getComputedStyle(p).opacity <= 0.1) now.add(p);
+  const now = new Map();
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    if (shown.has(p)) {
+      now.set(p, shown.get(p));
+      continue;
+    }
+    const cs = getComputedStyle(p), none = cs.display === "none", gone = +cs.opacity <= 0.1;
+    if (none || gone) now.set(p, { none, gone });
+  }
   shown = now;
-  return now.size ? `${[...now].map((p) => `${pathOf(p)}${BOOST}`).join(", ")} { opacity: 1 !important; }\n` : "";
+  const css = [...now].map(([p, h]) => `${pathOf(p)}${BOOST} {${h.gone ? " opacity: 1 !important;" : ""}${h.none ? ` display: ${p.hidden ? "block" : "revert"} !important;` : ""} }\n`).join("");
+  const why = [...new Set([...now.values()].flatMap((h) => [h.gone && "a parent at opacity 0", h.none && "a parent with display:none"]).filter(Boolean))];
+  return { css, says: why.length ? `The page has this hidden (${why.join(", ")}): shown here` : "" };
+}
+/** Why nothing shows it, in words: look's reason, with the state of the open transition that
+ *  would show it where the page says one ("display:none until .open"). */
+function whyNot(el, box) {
+  const l = look(el);
+  let why = l.why || (box ? "opacity 0 at every frame" : "zero size");
+  const st = M.ro && Array.isArray(M.ro.states) ? M.ro.states : [];
+  const want = l.gone[0] === el ? /(?:^|[;{\s])display\s*:\s*(?!none)/ : /(?:^|[;{\s])opacity\s*:\s*(?!0[;\s}]|0$)/;
+  const s = (l.gone[0] === el || /opacity/.test(why)) && st.find((x) => x && typeof x.css === "string" && want.test(x.css));
+  if (s) why += ` until ${s.label}`;
+  return why;
+}
+/** What the stage says over the page: that it is the stage, and (`why`) that the element cannot be
+ *  seen. In the layer, never the page: the layer is not in the body the stage moves. */
+let marks = null;
+function stageMarks() {
+  if (marks && marks.chip.getRootNode() === root) return marks;
+  const chip = document.createElement("div"), none = document.createElement("div");
+  chip.className = "m-stage";
+  chip.hidden = true;
+  chip.textContent = "Only this";
+  none.className = "m-none";
+  none.hidden = true;
+  none.innerHTML = "<b>The element is not visible</b><span></span>";
+  root.append(chip, none);
+  return (marks = { chip, none, why: "", look: "" });
+}
+/** Every frame (draw.js): the marks shown while the stage is up and nothing else covers them. */
+export function stageFrame(on) {
+  if (!root) return;
+  const m = stageMarks(), up = on && staged(), look = up ? M.stageLook : "";
+  if (m.chip.hidden !== !up) m.chip.hidden = !up;
+  if (m.none.hidden !== !(up && m.why)) m.none.hidden = !(up && m.why);
+  if (m.look !== look) (m.look = look), m.chip.classList.toggle("dark", look === "dark"), m.none.classList.toggle("dark", look === "dark");
+}
+function sayNone(why) {
+  if (!root) return;
+  const m = stageMarks();
+  if (m.why === why) return;
+  m.why = why;
+  m.none.lastChild.textContent = why;
 }
 /** The two backdrops the reviewer may choose instead of the page's own: light words drawn on a
  *  dark section are not seen on the page's light background, nor dark ones on a dark page. (A
@@ -139,16 +205,17 @@ function listen(on) {
   document[f]("scroll", again, true);
 }
 
-/** The stage as it is to be now: set for the selected element while "Only this" is on, taken
+/** The stage as it is to be now: set for the selected element while it is up (staged), taken
  *  away otherwise. Called wherever one of those changed, and when the view was resized. */
 export function restage() {
-  const el = M.on && M.isolate && M.selRs ? (M.sel && M.sel.isConnected ? M.sel : mq(M.selRs)) : null;
+  const el = staged() ? (M.sel && M.sel.isConnected ? M.sel : mq(M.selRs)) : null;
   listen(!!el);
   if (!el || !document.body) {
     M.stageCss = "";
     M.stageBg = "";
-    shown = new Set();
+    shown = new Map();
     told = "";
+    sayNone("");
     return apply();
   }
   const own = behind(el), bg = M.stageBg ? BACKDROP[M.stageBg] : own, show = faded(el);
@@ -158,21 +225,22 @@ export function restage() {
     apply();
     M.stageLook = (own ? darkBehind(own, el) : dark(pageBg())) ? "dark" : "light";
   } else M.stageLook = M.stageBg;
-  if (show && told !== M.selRs) flash("The page has this hidden (a parent at opacity 0): shown here");
+  if (show.says && told !== M.selRs) flash(show.says);
   told = M.selRs;
-  M.stageCss = show + rules("translate(0px)", bg);
+  M.stageCss = show.css + rules("translate(0px)", bg);
   apply();
-  const r = bounds(el), b = document.body.getBoundingClientRect();
+  const { box: r, seen } = bounds(el), b = document.body.getBoundingClientRect();
   const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-  if (r.w > 0 || r.h > 0) {
+  if (r) {
     const w = Math.max(r.w, 1), h = Math.max(r.h, 1);
     let s = Math.min((FILL * vw) / w, (FILL * vh) / h, clamp(WANT / Math.max(w, h), 1, MAX));
     s = Math.abs(s - 1) < 0.05 ? 1 : Math.round(s * 1000) / 1000;
     // A point p of the body (from its corner b) is drawn at b + s·(p − b) + t: t puts the middle
     // of the box in the middle of the view.
     const tx = Math.round(vw / 2 - b.left - s * (r.x + r.w / 2 - b.left)), ty = Math.round(vh / 2 - b.top - s * (r.y + r.h / 2 - b.top));
-    M.stageCss = show + rules(`translate(${tx}px, ${ty}px) scale(${s})`, bg);
+    M.stageCss = show.css + rules(`translate(${tx}px, ${ty}px) scale(${s})`, bg);
   }
+  sayNone(seen ? "" : whyNot(el, r));
   apply();
 }
 
@@ -187,9 +255,11 @@ export function go(by) {
   reveal(M.sel);
 }
 
-/** Review is switched off (Preview): the page is used as it is, whole and where it was. */
-export function unstage() {
-  if (!M.isolate) return;
-  M.isolate = false;
+/** "Only this" switched in the dock: kept as chosen, until switched again. */
+export function isolate(on) {
+  setStagePref(on);
   restage();
 }
+/** Review was switched on or off (Preview): off, the page is used as it is, whole and where it
+ *  was; on again, the stage is back as it was chosen. */
+export const unstage = () => restage();

@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script src="../lookup.js"></script><title>Acme · stage test page</title><style>
+  /* The stage's cases (motion-stage.test.mjs): what can be seen, what the page hides, what nothing shows. */
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, sans-serif; color: #111; background: #fafafa; }
+  nav { display: flex; gap: 18px; align-items: center; padding: 16px 32px; }
+  main { padding: 0 32px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  /* seen, in view: a dot that pulses */
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #2563eb; animation: pulse 900ms ease-in-out infinite alternate; }
+  @keyframes pulse { to { scale: 1.4; } }
+  /* a hover colour, in view */
+  .btn { padding: 10px 18px; background: #2563eb; color: #fff; border: 0; border-radius: 8px; transition: background-color 0.2s ease; }
+  .btn:hover { background: #1e40af; }
+  /* in view, but faded out for good (an animation that ended at opacity 0) */
+  .gone { padding: 8px; background: #fde68a; animation: out 10ms forwards; }
+  @keyframes out { to { opacity: 0; } }
+  /* a tooltip whose parent is display:none until the host is hovered */
+  .wrap { display: none; } .host:hover .wrap { display: inline; }
+  .tip { display: inline-block; padding: 4px 8px; background: #333; color: #fff; animation: nudge 600ms ease-out infinite alternate; }
+  @keyframes nudge { to { translate: 0 -4px; } }
+  /* a menu that is display:none itself until it is open */
+  .menu { display: none; opacity: 0; transition: opacity 0.25s ease; background: #fff; border: 1px solid #ddd; padding: 8px; width: 160px; }
+  .menu.open { display: block; opacity: 1; }
+  /* a box whose visibility a preview animates */
+  .vis { display: inline-block; padding: 10px; background: #bbf7d0; transition: opacity 0.3s; }
+  /* a drawer off the view, slid in by a class */
+  .drawer { position: fixed; top: 0; left: 0; width: 280px; height: 100vh; background: #111; color: #fff; transform: translateX(-100%); transition: transform 0.3s ease; }
+  .drawer.open { transform: none; }
+</style></head><body>
+  <nav><span class="dot"></span><button class="btn">Buy</button><div class="gone">Gone</div><span class="host">Help <span class="wrap"><span class="tip">Tooltip</span></span></span></nav>
+  <main><div class="menu">Menu item</div><div class="vis">Toggled</div></main>
+  <aside class="drawer">Drawer content</aside>
+</body></html>

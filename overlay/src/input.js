@@ -193,8 +193,9 @@ export function setEnabled(on) {
     Canvas.letGo();
     setBrush(false);
     Motion.letGo(); // the page is used as it is: nothing stays stopped at a frame
-    Motion.unstage(); // and nothing of it is hidden or moved for "Only this"
   }
+  // Off, nothing of the page is hidden or moved for "Only this"; on again, the stage is back.
+  Motion.unstage();
   Canvas.syncUi();
   Motion.syncUi();
   kick();
