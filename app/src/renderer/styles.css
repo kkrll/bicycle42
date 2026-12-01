@@ -37,6 +37,8 @@
      chosen row or button says so by its fill or its check, not by its weight. */
   --weight-normal: 400;
   --weight-strong: 550;
+  /* A note's number in its disc, here and on the page's pins: digits alone, so heavier. */
+  --weight-digits: 700;
 
   /* Secondary text. The ramp's -07/-05/-03 steps are not text colours in dark mode, so quiet
      text is mixed from the two ends instead: 6.1:1 on paper, 8.4:1 on near-black, and no less
@@ -536,7 +538,7 @@ details[open] > summary > .caret {
   box-shadow: inset 0 0 0 1.5px var(--ring);
   font-family: var(--font-mono);
   font-size: var(--text-control);
-  font-weight: 700;
+  font-weight: var(--weight-digits);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -1108,7 +1110,7 @@ details[open] > summary > .caret {
 .count[data-status="done"],
 .count[data-status="stopped"] {
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 .count[data-status="failed"] .count-dot {
@@ -2000,7 +2002,7 @@ details[open] > summary > .caret {
   border: 1px solid var(--background-05);
   border-radius: 8px;
   background: var(--background);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   animation: pop-in var(--duration-enter) var(--ease-entrance);
   transform-origin: top left;
 }
@@ -2043,7 +2045,7 @@ details[open] > summary > .caret {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -2505,7 +2507,7 @@ button.note-group-name:hover {
 .row-tag {
   margin-left: 8px;
   font-size: var(--text-control);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -2687,7 +2689,7 @@ button.note-group-name:hover {
   min-width: 7ch;
   text-align: right;
   font-size: var(--text-control);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -3463,7 +3465,7 @@ details[open] > summary > .caret {
 .field-desc,
 .option-desc {
   font-size: var(--text-control);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 

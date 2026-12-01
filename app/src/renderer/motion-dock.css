@@ -668,7 +668,7 @@
   left: 0;
   translate: -50% 0;
   color: var(--muted);
-  font: 400 var(--text-micro) / 12px var(--font-mono);
+  font: var(--weight-normal) var(--text-micro) / 12px var(--font-mono);
   white-space: nowrap;
 }
 
@@ -940,7 +940,7 @@
   min-width: 0;
   max-width: 45%;
   overflow: hidden;
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

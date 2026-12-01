@@ -947,7 +947,7 @@
   align-items: baseline;
   gap: 8px;
   font-size: var(--text-control);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1149,7 +1149,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 /* ── round 4 ──────────────────────────────────────────────────────────────────────────────── */
@@ -1555,7 +1555,7 @@
 .pick-extra {
   margin-left: 6px;
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 @container composer (width < 370px) {
@@ -1664,7 +1664,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 
 .turn-note.hide {

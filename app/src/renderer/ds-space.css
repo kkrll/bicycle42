@@ -52,7 +52,7 @@
 
 .ds-count {
   font-size: var(--text-control);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
