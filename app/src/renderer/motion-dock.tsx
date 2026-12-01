@@ -749,6 +749,35 @@ export function MotionDock() {
     const head = folds().under.get(id)
     return !!head && fold(head) === "shut"
   }
+  // What nothing plays now ("Not playing now", "Unused") is shut under its name until pressed, or
+  // while one of its rows is what is open: it is looked for, not looked at.
+  const QUIET = new Set(["Not playing now", "Unused", "Not seen playing"])
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
+  const quiet = createMemo(() => {
+    const groups = new Map<string, { n: number; on: boolean }>(), of = new Map<string, string>()
+    let g: string | null = null
+    for (const r of v()?.rows ?? []) {
+      if ("group" in r) {
+        g = QUIET.has(r.group) ? r.group : null
+        if (g) groups.set(g, { n: 0, on: false })
+      } else if (g) {
+        const x = groups.get(g)!
+        x.n++
+        x.on ||= r.on
+        of.set(r.id, g)
+      }
+    }
+    return { groups, of }
+  })
+  const groupShut = (g: string) => {
+    const x = quiet().groups.get(g)
+    return !!x && !x.on && !opened().has(g)
+  }
+  const quietHidden = (id: string) => {
+    const g = quiet().of.get(id)
+    return !!g && groupShut(g)
+  }
+  const pressGroup = (g: string) => setOpened((s) => new Set(s.has(g) ? [...s].filter((x) => x !== g) : [...s, g]))
   const pressRow = (r: Extract<MotionRow, { id: string }>) => {
     if (r.off) return
     const f = fold(r.id)
@@ -785,13 +814,21 @@ export function MotionDock() {
               <For each={v()!.rows} fallback={<p class="mdock-none">Nothing moves on this page</p>}>
                 {(r) =>
                   "group" in r ? (
-                    <div class="mdock-grp">{r.group}</div>
+                    quiet().groups.has(r.group) ? (
+                      <button type="button" class="mdock-grp fold" aria-expanded={!groupShut(r.group)} onClick={() => pressGroup(r.group)}>
+                        <span>{r.group}</span>
+                        <span class="mdock-grp-n">{quiet().groups.get(r.group)!.n}</span>
+                        <Icon name={groupShut(r.group) ? "down" : "up"} />
+                      </button>
+                    ) : (
+                      <div class="mdock-grp">{r.group}</div>
+                    )
                   ) : (
                     <button
                       type="button"
                       class="mdock-row"
                       classList={{ on: r.on, sub: r.sub, last: r.last, off: r.off, run: r.running, shut: fold(r.id) === "shut" }}
-                      hidden={r.sub && hiddenRow(r.id)}
+                      hidden={(r.sub && hiddenRow(r.id)) || quietHidden(r.id)}
                       aria-expanded={fold(r.id) ? fold(r.id) === "open" : undefined}
                       data-kind={r.kind}
                       data-row={r.id}

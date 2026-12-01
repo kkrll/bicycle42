@@ -151,6 +151,29 @@
   margin-top: 8px;
 }
 
+/* A group of what nothing plays now: its name is the button that opens it. */
+.mdock-grp.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 24px);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mdock-grp.fold:hover {
+  color: var(--foreground);
+}
+.mdock-grp-n {
+  font-variant-numeric: tabular-nums;
+}
+.mdock-grp.fold svg {
+  margin-left: auto;
+}
+
 .mdock-none {
   margin: 16px;
   color: var(--muted);

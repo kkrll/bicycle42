@@ -261,6 +261,7 @@ const SHOTS = [
   // Under a page in a narrow window: what is open, with a way back to the list.
   { name: "dock-trigger", mock: "review", query: "&docks=motion&mode=motion", run: [`[...document.querySelectorAll(".mdock-row")].find((r) => r.textContent.includes("Book a demo")).click()`, pause(300), click(".mdock-addt")], wait: 500, report: TRACKS },
   { name: "dock-narrow", mock: "review", query: "&docks=motion&mode=motion", size: [1000, 720], report: TRACKS },
+  { name: "dock-list-end", mock: "review", query: "&docks=motion&mode=motion", run: [`document.querySelector(".mdock-list").scrollTop = 1e4`], wait: 300 },
   // What a script moves frame by frame, opened: what was seen of it, in place of a timeline.
   { name: "dock-frames", mock: "review", query: "&docks=motion&mode=motion", run: [click("[data-row^=frames]")], wait: 400 },
   { name: "dock-frames-narrow", mock: "review", query: "&device=phone&docks=motion&mode=motion", size: [1000, 720], run: [click("[data-row^=frames]")], wait: 400 },
