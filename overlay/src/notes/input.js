@@ -56,8 +56,9 @@ function ink(d, straight) {
   const at = [d.x + window.scrollX, d.y + window.scrollY];
   if (straight) {
     d.straightFrom ??= d.pts.length;
-    d.pts.length = d.straightFrom;
-    d.pts.push(at);
+    // A new list each time: the line's end moves while its count of points stays the same, and
+    // the frame writes a path again only when its list or its count changed.
+    d.pts = [...d.pts.slice(0, d.straightFrom), at];
     return;
   }
   d.straightFrom = undefined;

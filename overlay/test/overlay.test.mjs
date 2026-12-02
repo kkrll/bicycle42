@@ -256,6 +256,11 @@ test("shift held while drawing makes the line straight; let go, it goes on freeh
   // A wobbly path: with shift down only its end counts.
   for (let i = 1; i <= 20; i++) await page.mouse.move(x0 + ((x1 - x0) * i) / 20, y + (i % 2 ? 40 : -40));
   await page.mouse.move(x1, y);
+  // While the button is down the line is drawn to the pointer, not left at its first few pixels.
+  await f.waitForFunction((want) => {
+    const live = document.querySelector("b42-review").shadowRoot.querySelector(".live path");
+    return live && live.getBoundingClientRect().width >= want;
+  }, x1 - x0 - 4);
   await page.keyboard.up("Shift");
   await page.mouse.move(x1, y + 30, { steps: 5 });
   await page.mouse.up();
