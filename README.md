@@ -12,7 +12,11 @@ the code while you keep going: one the app runs over [ACP](https://agentclientpr
 another one over ssh.
 It is for designers who work with a coding agent, and it is open source.
 
-![The overlay on the bundled test page](overlay/docs/harness.png)
+![Annotate: a note drawn on the page's photo, sent, and the agent at work on it](assets/screenshots/annotate.png)
+
+| Edit | Design system | Motion |
+| --- | --- | --- |
+| [![Edit: the page's tree, an element's styles and its CSS, changed in place](assets/screenshots/edit.png)](assets/screenshots/edit.png) | [![DS: the page's variables, a colour changed with the OKLCH picker](assets/screenshots/design-system.png)](assets/screenshots/design-system.png) | [![Motion: an animation's keyframes, duration and easing on a timeline](assets/screenshots/motion.png)](assets/screenshots/motion.png) |
 
 ## Requirements
 
