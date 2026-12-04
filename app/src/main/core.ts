@@ -438,6 +438,8 @@ export function createCore(host: Host): Core {
   /** What the overlay on the page last said about itself: in canvas ("edit") or motion mode, the
    *  brush on. Not saved: the page remembers its own mode across a reload and says it again. */
   let pageMode = { canvas: false, motion: false, brush: false }
+  /** Edit's unsent edits, as the page last said: shown in every mode. */
+  let pageEdits = 0
   /** A design tool's extension being pressed (commands.capture): its button looks busy. */
   let capturing: CaptureKind | undefined
   /** The design tools whose buttons are on (Commands.setCapture): all but those switched off. */
@@ -597,6 +599,7 @@ export function createCore(host: Host): Core {
         autoReload: review?.autoReload ?? true,
         notes: review?.rows() ?? [],
         unplaced: review?.unplaced ?? 0,
+        edits: site ? pageEdits : 0,
         docks: [...docks],
       },
       site: site ? { origin: addressOf(site.origin), ...(saved ? { directory: saved.directory } : {}) } : null,
@@ -1996,6 +1999,7 @@ export function createCore(host: Host): Core {
         // A new document starts in notes mode with the brush off; if it comes back in edit mode
         // (a reload while editing), the overlay says so right after this.
         pageMode = { canvas: false, motion: false, brush: false }
+        pageEdits = 0
         // Nor has it placed any pin yet: what the document before said is not this one's.
         review.setUnplaced([])
         page?.send({ type: "state", enabled: review.enabled, draft: review.draft, pins: pinsOf(review), templates: NOTE_TEMPLATES })
@@ -2005,6 +2009,7 @@ export function createCore(host: Host): Core {
       case "mode":
         // The overlay's own keys change it too (mod+U/P/O/I, Esc, a note sent): the top bar follows.
         pageMode = { canvas: msg.mode === "canvas", motion: msg.mode === "motion", brush: msg.brush === true }
+        pageEdits = typeof msg.edits === "number" && msg.edits > 0 && msg.edits < 1000 ? Math.floor(msg.edits) : 0
         return push()
       case "toggle":
         review.enabled = typeof msg.enabled === "boolean" ? msg.enabled : !review.enabled

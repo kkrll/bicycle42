@@ -3,7 +3,7 @@ import { draftChanged } from "../draft.js";
 import * as Notes from "../notes/api.js";
 import { C, EMPTY } from "./state.js";
 import { readPathsIfDue, treeChanged } from "./stamps.js";
-import { commit, draft, restoreEdits } from "./batch.js";
+import { commit, countEdits, draft, restoreEdits } from "./batch.js";
 import { dropFinished, finish, showEdits, unsendCanvas } from "./send.js";
 import { select, zoneOf } from "./select.js";
 import { cancelDrag, cvDown, cvMove, cvUp, modKey } from "./drag.js";
@@ -85,6 +85,8 @@ export const pointerDown = (e, z) => pagePress(e) && cvDown(e, z); // after what
 /** The event is inside the text being edited in place: the caret is the reviewer's there. */
 export const inEdit = (e) => !!C.edit && inEditedText(e);
 export const hasEdits = () => C.snap !== EMPTY;
+/** How many edits are unsent (the stylesheet is one): the host says so in every mode. */
+export const unsent = () => countEdits(C.draft.B) + (C.draft.B.sheet.trim() ? 1 : 0);
 export const hasSent = () => C.sent.length > 0;
 export const dragging = () => !!C.drag;
 /** Frames every display frame: a drag, text being edited in place, or a selection that is being

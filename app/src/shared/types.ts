@@ -533,6 +533,8 @@ export type AppState = {
     notes: NoteRow[]
     /** Pins whose element can no longer be found on the page. */
     unplaced: number
+    /** Edit's unsent edits on this page, in whatever mode. */
+    edits: number
     /** The panes the overlay was told the window draws (HOSTED_PANES, unless the shell says otherwise). */
     docks: Pane[]
   }

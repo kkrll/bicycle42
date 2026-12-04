@@ -67,7 +67,12 @@ export function setHint(why) {
 /** The ↵ in the card's corner: lit when Enter would send. */
 export function drawCardSend() {
   if (!card) return;
-  const can = !!(textarea.value.trim() || S.template);
+  const shown = S.strokes.length > 0 || S.images.length > 0; // a drawing or a picture: words are optional
+  const can = !!(textarea.value.trim() || S.template || shown);
+  if (!S.template) {
+    const ph = shown ? "Note… (optional)" : PLACEHOLDER;
+    if (textarea.placeholder !== ph) textarea.placeholder = ph;
+  }
   const b = card.querySelector(".csend");
   if (b.disabled === !can) return;
   b.disabled = !can;

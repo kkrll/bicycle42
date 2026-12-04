@@ -11,7 +11,8 @@ import { setBrush } from "../mode.js";
 // ── submit ──────────────────────────────────────────────────────────────────────────────────
 export function submit(background) {
   const text = textarea.value.trim();
-  if (!text && !S.template) return;
+  // (A drawing or a pasted picture says it without words: prompt.js names such a note.)
+  if (!text && !S.template && !S.strokes.length && !S.images.length) return;
   if (!hasDraft()) return;
   const targets = S.sel.filter((el) => el.isConnected).map(describe);
   const area = S.area ? round(docToViewRect(S.area)) : null;

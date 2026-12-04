@@ -400,7 +400,8 @@ function value(a) {
 }
 
 function act(a) {
-  if (!a || typeof a !== "object" || !C.on) return;
+  // (Outside Edit only what the message box does with the unsent edits: its words, send, remove.)
+  if (!a || typeof a !== "object" || (!C.on && !["note", "send", "reset"].includes(a.type))) return;
   switch (a.type) {
     case "tree":
       // (Only the rows: a host that starts, or starts again, and has no view asks for the whole

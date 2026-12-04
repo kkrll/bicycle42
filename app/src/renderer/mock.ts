@@ -434,7 +434,7 @@ function base(): AppState {
     harness: agent.harness,
     home: "/home/dev",
     page: { url: `${ORIGIN}/pricing`, loading: false, canGoBack: true, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id },
-    review: { enabled: true, mode: "notes", brush: false, autoReload: true, notes: notes(), unplaced: 2, docks: [] },
+    review: { enabled: true, mode: "notes", brush: false, autoReload: true, notes: notes(), unplaced: 2, edits: 0, docks: [] },
     capture: { on: ["figma", "paper"] },
     site: { origin: ORIGIN, directory: DIRECTORY },
     repo: {
@@ -652,26 +652,26 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       // Connected, a model chosen, nothing else yet: which repo?
       Object.assign(state, { site: null, session: null, sessions: [] })
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
-      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       items = []
       break
     case "empty":
       // The repo is open, with its conversation; no page yet.
       Object.assign(state, { site: { origin: "", directory: DIRECTORY } })
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
-      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       items = []
       break
     case "folder":
       Object.assign(state, { site: { origin: ORIGIN }, session: null, sessions: [] })
-      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       items = []
       break
     case "model-choice":
       // Just connected to an agent with a long list: which model should conversations start with?
       Object.assign(state, { site: null, session: null, sessions: [] })
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
-      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       state.models = [
         { providerID: "anthropic", id: "opus-4-5", name: "Opus 4.5", images: true, variants: ["low", "medium", "high"] },
         { providerID: "anthropic", id: "sonnet-4-5", name: "Sonnet 4.5", images: true, variants: ["low", "medium", "high"] },
@@ -749,7 +749,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       })
       break
     case "fresh":
-      state.review = { enabled: true, mode: "notes", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: true, mode: "notes", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       state.page.hmr = true
       items = []
       break
@@ -846,7 +846,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       // The agent on dev-box said its site is at an address that is not on dev-box: asked, not opened.
       Object.assign(state, { site: { origin: "", directory: DIRECTORY } })
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id, elsewhere: { url: "http://localtest.me:3000/", computer: "dev-box" } }
-      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] }
+      state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       items = []
       break
     case "download":

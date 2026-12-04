@@ -260,7 +260,7 @@ export type PageMessage =
   | { type: "toggle"; enabled?: boolean }
   /** The mode or the brush changed (also sent after every "state"). The host has the switch for
    *  both; the layer has none. */
-  | { type: "mode"; mode: Mode; brush: boolean }
+  | { type: "mode"; mode: Mode; brush: boolean; /** Edit's unsent edits, in whatever mode. */ edits?: number }
   /** The current unsent work, debounced; null when there is none. */
   | { type: "draft"; draft: Draft | null }
   /** Submitted. The card is hidden; outlines and strokes stay drawn until "captured". */

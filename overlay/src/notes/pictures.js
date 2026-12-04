@@ -1,3 +1,4 @@
+import { drawCardSend } from "./card.js";
 import { S } from "../state.js";
 import { refs, textarea } from "./mount.js";
 import { kick } from "../render.js";
@@ -11,6 +12,7 @@ const IMAGE_SIDE = 1600;
 
 export function setImages(list) {
   S.images = list;
+  drawCardSend();
   if (!refs) return;
   refs.replaceChildren(
     ...list.map((im, i) => {

@@ -17,7 +17,7 @@ import type { TokensView } from "../../../overlay/protocol-tokens"
 const EMPTY: AppState = {
   connection: { status: "unconfigured" },
   page: { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id },
-  review: { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, docks: [] },
+  review: { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] },
   site: null,
   session: null,
   sessions: [],

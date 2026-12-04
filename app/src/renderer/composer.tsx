@@ -10,7 +10,7 @@ import { labelText, modelLabel, providerName } from "../shared/models"
 import { Icon, type IconName } from "./icons"
 import { SuggestMenu, type MenuItem } from "./menu"
 import { ContextMeter } from "./meter"
-import { act, awayHost, chat, followUp, keys, mac, message, b42, offline, pendingSources, setComposerReady, setNotice, state } from "./store"
+import { act, awayHost, chat, dockAct, followUp, keys, mac, message, b42, offerPending, offline, pendingSources, setComposerReady, setNotice, state } from "./store"
 
 // ── a line of news under the box ────────────────────────────────────────────────────────────────
 
@@ -462,6 +462,26 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   const stoppable = () => busy() && !(offline() && !awayHost())
   /** Something is in the box to send. */
   const typed = () => !!text().trim() || !!images().length || pendingSources().length > 0
+  // Edit's unsent edits outside Edit: its inspector, which offers them there, is not up, so they
+  // are offered from here. The chip says they are waiting, opens Edit, and Send sends them.
+  offerPending({
+    items: () => {
+      const n = state.review.mode === "edit" ? 0 : state.review.edits
+      return n
+        ? [{
+            id: "edits",
+            label: `${n} edit${n === 1 ? "" : "s"}`,
+            title: "What you changed in Edit, not sent yet: press to see them there. × removes every edit",
+            open: () => void act("setMode", "edit"),
+            remove: () => dockAct({ panel: "canvas", act: { type: "reset" } }),
+          }]
+        : []
+    },
+    send: (words, bg) => {
+      dockAct({ panel: "canvas", act: { type: "note", text: words } })
+      dockAct({ panel: "canvas", act: { type: "send", ...(bg ? { bg: true } : {}) } })
+    },
+  })
   // What a view has unsent goes from here (store.ts, offerPending): the docks hear whether it can.
   createEffect(() => setComposerReady(!blocked()))
   onCleanup(() => setComposerReady(false))
@@ -469,7 +489,8 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     const raw = text()
     const body = raw.trim()
     const unsent = pendingSources()
-    if ((!body && !unsent.length) || blocked()) return
+    // (Pictures alone can be sent: they go with a few words that say so.)
+    if ((!body && !unsent.length && !images().length) || blocked()) return
     const lead = raw.length - raw.trimStart().length
     const marks = mentions().map((m) => ({ kind: m.kind, id: m.id, start: m.start - lead, end: m.end - lead, label: m.label }))
     const pictures = images()
@@ -512,7 +533,7 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     // Sending while the agent works is fine: the message queues. If it fails, the words come back.
     const call = name
       ? b42.invoke("runCommand", name, args, pictures, options(body.length - args.length))
-      : b42.invoke("send", body, pictures, options(0))
+      : b42.invoke("send", body || (pictures.length > 1 ? "See the pictures" : "See the picture"), pictures, options(0))
     call.then(
       (result) => {
         // A built-in's answer: what it did, and maybe words for the box (the message /undo took

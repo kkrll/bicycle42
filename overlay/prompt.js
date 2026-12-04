@@ -423,8 +423,18 @@ export function noteWords(note) {
   if (words.trim()) return words;
   // A transition or a script can only be talked about: without words there is nothing to send.
   if (hasMotion(note)) return note.motion.kind === "keyframes" || note.motion.next || note.motion.keyframes || stateValues(note.motion).length ? motionSummary(note.motion) : words;
-  return !(hasEdits(note) || hasCss(note)) ? words : editsSummary(note.edits, note.css);
+  if (hasEdits(note) || hasCss(note)) return editsSummary(note.edits, note.css);
+  // A drawing or a pasted picture sent without words: named by what it is.
+  return wordless(note) || words;
 }
+
+/** What a note of only a drawing or pictures is called ("See the drawing"), "" for any other. */
+function wordless(note) {
+  const drawn = Array.isArray(note.strokes) && note.strokes.length > 0, pics = Array.isArray(note.images) ? note.images.length : 0;
+  if (!drawn && !pics) return "";
+  return drawn && pics ? "See the drawing and the picture" : drawn ? "See the drawing" : pics > 1 ? "See the pictures" : "See the picture";
+}
+const WORDLESS = ["See the drawing and the picture", "See the drawing", "See the pictures", "See the picture"];
 
 /**
  * @param {object} note  the `note` from the overlay's { type: "note" } message
@@ -501,6 +511,9 @@ export function notePrompt(note, n, opts = {}) {
   const refs = opts.references ?? 0;
   if (refs === 1) lines.push(`The ${images ? "last" : "attached"} image is a reference the reviewer pasted in to show what they mean.`);
   else if (refs > 1) lines.push(`The ${images ? "last " : ""}${refs} images are references the reviewer pasted in to show what they mean.`);
+
+  if (WORDLESS.includes(noteWords(note)))
+    lines.push("The reviewer wrote no words: what they drew or pasted is the whole note. Do what it plainly asks for; if it does not say what to change, say what you see in it and ask.");
 
   const t = template(note);
   if (t) lines.push(`Template /${t.name}: ${t.prompt}${note.text ? " The reviewer's note above says what they want from it." : ""} Don't touch unrelated code.`);
