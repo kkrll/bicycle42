@@ -104,7 +104,9 @@ export function submitCanvas(background) {
   }
   for (const op of B.ops) {
     who.push({ rs: op.rs, op });
+    /** @type {any} */
     const out = { kind: op.kind, ...tidy(op, sel(op)) };
+    if (op.kind === "duplicate" && op.wrap) out.wrap = true;
     if (op.kind === "text") {
       Object.assign(out, { from: line(op.from), to: line(op.to) });
       if (beside.has(op)) out[beside.get(op)[0]] = beside.get(op)[1];
@@ -120,13 +122,19 @@ export function submitCanvas(background) {
   // An edit made in a copy says which "duplicate" made it: in the code that element is still to
   // come. A copy an earlier note asked for is named by what it copies.
   const dupAt = new Map(who.flatMap((w, i) => (w.op && w.op.kind === "duplicate" ? [[w.op.copy, i]] : [])));
-  const earlier = new Map(C.sent.flatMap((b) => b.B.ops.filter((o) => o.kind === "duplicate").map((o) => [o.copy, o.label])));
+  const earlier = new Map(C.sent.flatMap((b) => b.B.ops.filter((o) => o.kind === "duplicate").map((o) => [o.copy, o])));
   edits.forEach((x, i) => {
     const el = elOf(who[i].rs);
     const c = el ? copyAround(el) : "";
     const at = dupAt.get(c);
     if (at !== undefined && at !== i) x.copyOf = at;
-    else if (earlier.has(c)) x.inCopy = earlier.get(c) || "";
+    else if (earlier.has(c)) x.inCopy = earlier.get(c).label || "";
+    else return;
+    // (In a wrap's div, or that div itself: there the element is the page's own, in a new place.)
+    if ((at !== undefined ? who[at].op : earlier.get(c)).wrap) {
+      x.wrap = true;
+      if (el === C.copies.get(c)) x.wrapper = true;
+    }
   });
   const seen = [...before.rects, ...after.rects].filter((r) => r.w > 0 && r.h > 0);
   const bounds = union(seen);

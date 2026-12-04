@@ -230,6 +230,7 @@ export function editWords(e) {
     case "hide":
       return `Removed ${el}.`;
     case "duplicate":
+      if (e.wrap) return `Wrapped ${el} in a new div: put a <div> around it, where it is.`;
       return `Duplicated ${el}: add a copy of it right after it.`;
     case "style": {
       const changes = changesOf(e);
@@ -258,7 +259,7 @@ function editShort(e) {
     case "hide":
       return `removed ${el}`;
     case "duplicate":
-      return `duplicated ${el}`;
+      return e.wrap ? `wrapped ${el}` : `duplicated ${el}`;
     case "style":
       return `styled ${el}`;
     case "class":
@@ -463,7 +464,8 @@ export function notePrompt(note, n, opts = {}) {
       const where = [oneLine(e.selector)];
       if (e.component) where.push(`<${oneLine(e.component)}>`);
       if (e.repeated > 1) where.push(`one of ${e.repeated} alike`);
-      if (Number.isInteger(e.copyOf) && e.copyOf !== i && note.edits[e.copyOf]?.kind === "duplicate") where.push(`in the copy made by edit ${e.copyOf + 1}`);
+      if (Number.isInteger(e.copyOf) && e.copyOf !== i && note.edits[e.copyOf]?.kind === "duplicate") where.push(e.wrapper ? `the new div of edit ${e.copyOf + 1}` : note.edits[e.copyOf].wrap ? `in the new div of edit ${e.copyOf + 1}` : `in the copy made by edit ${e.copyOf + 1}`);
+      else if (typeof e.inCopy === "string" && e.wrap) where.push(`${e.wrapper ? "the new div" : "in the new div"} an earlier note wrapped ${e.inCopy ? quote(e.inCopy) : "an element"} in`);
       else if (typeof e.inCopy === "string") where.push(e.inCopy ? `in the copy of ${quote(e.inCopy)} an earlier note asked for` : "in a copy an earlier note asked for");
       const at = `[${where.join(", ")}]`;
       if (e.kind !== "style") return void lines.push(`${i + 1}. ${editWords(e)} ${at}`);

@@ -3,7 +3,7 @@ import { C } from "./state.js";
 import { redo, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
-import { draftCopy, dropCopy, duplicateSel } from "./copies.js";
+import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
 import { cancelDrag, modKey } from "./drag.js";
 import { endEdit, hasWords, startEdit } from "./text.js";
 import { flash } from "./bar.js";
@@ -59,6 +59,11 @@ export function cvKey(e) {
   if (mod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d" && C.sel) {
     block(e);
     duplicateSel();
+    return;
+  }
+  if (mod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g" && C.sel) {
+    block(e);
+    wrapSel();
     return;
   }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && C.sel) {

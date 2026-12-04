@@ -727,6 +727,9 @@ export function CanvasDock() {
       } else if (modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d" && sel()) {
         e.preventDefault()
         send({ type: "duplicate" })
+      } else if (modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g" && sel()) {
+        e.preventDefault()
+        send({ type: "wrap" })
       }
     }
   }
@@ -921,6 +924,98 @@ export function CanvasDock() {
 
   // ── the keys list: from the "?", inside the inspector's box ──
   const [helpOpen, setHelpOpen] = createSignal(false)
+  // A row dragged up or down among its siblings: a line says where it would go. The siblings are
+  // read off the rows the tree has (a row's parent is the nearest one above it that is less deep).
+  const [dropAt, setDropAt] = createSignal<{ y: number; x: number } | null>(null)
+  let rowDrag: { id: number; y0: number; on: boolean; before: number; ok: boolean } | null = null
+  let dragged = false
+  function slots(id: number) {
+    const t = view()?.tree
+    const rows = t?.rows ?? []
+    const i = rows.findIndex((r) => r.id === id)
+    const self = rows[i]
+    if (!t || !self) return null
+    const d = self.depth
+    let p = i
+    while (p >= 0 && rows[p]!.depth >= d) p--
+    if (p < 0 && d > 0) return null // (its parent is not among the rows here)
+    // (each slot: the row index its line is above, and the sibling it is before; 0: last)
+    const out: { at: number; before: number }[] = []
+    let end = rows.length
+    for (let j = p + 1; j < rows.length; j++) {
+      const r = rows[j]!
+      if (r.depth < d) {
+        end = j
+        break
+      }
+      if (r.depth === d) out.push({ at: j, before: r.id })
+    }
+    const next = out[out.findIndex((o) => o.before === id) + 1]?.before ?? 0
+    out.push({ at: end, before: 0 })
+    return { first: t.first, depth: d, out, self: id, next }
+  }
+  function rowDown(e: PointerEvent, id: number) {
+    if (e.button !== 0 || (e.target as Element).closest(".cd-tw, .cd-teye")) return
+    rowDrag = { id, y0: e.clientY, on: false, before: 0, ok: false }
+    dragged = false
+  }
+  function rowMove(e: PointerEvent) {
+    const g = rowDrag
+    if (!g) return
+    if (!g.on) {
+      if (Math.abs(e.clientY - g.y0) < 5) return
+      g.on = dragged = true
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    }
+    const s = slots(g.id)
+    if (!s) return void setDropAt(null)
+    const box = treeEl.getBoundingClientRect()
+    const y = e.clientY - box.top + treeEl.scrollTop
+    let best = s.out[0]!
+    for (const o of s.out) if (Math.abs((s.first + o.at) * ROW - y) < Math.abs((s.first + best.at) * ROW - y)) best = o
+    g.before = best.before
+    g.ok = best.before !== s.self && best.before !== s.next // (where it is already: no move)
+    setDropAt({ y: (s.first + best.at) * ROW, x: 4 + s.depth * 12 + 16 })
+  }
+  function rowUp() {
+    const g = rowDrag
+    rowDrag = null
+    setDropAt(null)
+    if (g?.on && g.ok) send({ type: "move", id: g.id, before: g.before })
+  }
+  // A row's menu (right click): what the keys do on the tree, to be found without knowing them.
+  // Drawn inside the inspector, which is the window's own: over the page it would be under it.
+  const [rowMenu, setRowMenu] = createSignal<{ x: number; y: number; id: number; hid: boolean; copy: boolean } | null>(null)
+  let menuEl: HTMLDivElement | undefined
+  function openRowMenu(e: MouseEvent, row: { id: number; hid?: true; copy?: true }) {
+    e.preventDefault()
+    if (row.id !== sel()?.id) send({ type: "select", id: row.id })
+    const box = rootEl!.getBoundingClientRect()
+    const W = 200, H = 92
+    setRowMenu({
+      x: Math.max(4, Math.min(e.clientX - box.left, box.width - W - 4)),
+      y: Math.max(4, Math.min(e.clientY - box.top, box.height - H - 4)),
+      id: row.id,
+      hid: !!row.hid,
+      copy: !!row.copy,
+    })
+    queueMicrotask(() => menuEl?.querySelector("button")?.focus())
+  }
+  function menuDo(act: CanvasAct) {
+    setRowMenu(null)
+    send(act)
+    treeEl?.focus()
+  }
+  createEffect(() => {
+    if (!rowMenu()) return
+    const away = (e: Event) => !menuEl?.contains(e.target as Node) && setRowMenu(null)
+    window.addEventListener("pointerdown", away, true)
+    window.addEventListener("blur", away)
+    onCleanup(() => {
+      window.removeEventListener("pointerdown", away, true)
+      window.removeEventListener("blur", away)
+    })
+  })
   let helpBtn: HTMLButtonElement | undefined
   let helpEl: HTMLDivElement | undefined
   /** Under the header, no taller than the inspector's box leaves it. (`open`: read for the
@@ -985,6 +1080,19 @@ export function CanvasDock() {
       ref={rootEl}
       style={{ "--cd-tree-h": treeH() ? `${treeH()}px` : undefined, "--cd-tree-w": treeW() ? `${treeW()}px` : undefined }}
       onKeyDown={(e) => {
+        if (rowMenu()) {
+          const items = [...(menuEl?.querySelectorAll("button") ?? [])]
+          const at = items.indexOf(document.activeElement as HTMLButtonElement)
+          if (e.key === "Escape") {
+            e.preventDefault()
+            setRowMenu(null)
+            treeEl?.focus()
+          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault()
+            items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus()
+          }
+          return // (Enter and Space press the item that has the focus)
+        }
         if (e.key === "Escape" && helpOpen()) {
           e.preventDefault()
           setHelpOpen(false)
@@ -1094,6 +1202,7 @@ export function CanvasDock() {
           onMouseLeave={() => hoverRow(0)}
         >
           <div class="cd-tspace" style={{ height: `${(view()?.tree.total ?? 0) * ROW}px` }}>
+            <Show when={dropAt()}>{(d) => <div class="cd-tdrop" style={{ top: `${d().y - 1}px`, left: `${d().x}px` }} />}</Show>
             <div class="cd-trows" style={{ transform: `translateY(${(view()?.tree.first ?? 0) * ROW}px)` }}>
               <For each={view()?.tree.rows ?? []}>
                 {(row) => (
@@ -1106,8 +1215,15 @@ export function CanvasDock() {
                     style={{ "padding-left": `min(${4 + row.depth * 12}px, 45%)` }}
                     title={`${row.tag}${row.idName}${row.cls}`}
                     onMouseMove={() => hoverRow(row.id)}
+                    onContextMenu={(e) => openRowMenu(e, row)}
+                    onPointerDown={(e) => rowDown(e, row.id)}
+                    onPointerMove={rowMove}
+                    onPointerUp={rowUp}
+                    onPointerCancel={() => ((rowDrag = null), setDropAt(null))}
                     onClick={(e) => {
-                      if ((e.target as Element).closest(".cd-tw")) send({ type: "open", id: row.id })
+                      if (dragged) return void (dragged = false)
+                      if ((e.target as Element).closest(".cd-teye")) send({ type: "show", id: row.id })
+                      else if ((e.target as Element).closest(".cd-tw")) send({ type: "open", id: row.id })
                       else if (row.id !== sel()?.id) send({ type: "select", id: row.id })
                     }}
                     onDblClick={(e) => !(e.target as Element).closest(".cd-tw") && send({ type: "open", id: row.id })}
@@ -1121,12 +1237,32 @@ export function CanvasDock() {
                     <Show when={row.text}>
                       <span class="cd-tx">{row.text}</span>
                     </Show>
+                    <Show when={row.hid}>
+                      <button type="button" class="cd-teye" tabindex="-1" aria-label="Show again" title="Hidden · show again">
+                        <Icon name="eye" />
+                      </button>
+                    </Show>
                   </div>
                 )}
               </For>
             </div>
           </div>
         </div>
+        <Show when={rowMenu()}>
+          {(m) => (
+            <div class="cd-menu" role="menu" aria-label="Element" ref={menuEl} style={{ left: `${m().x}px`, top: `${m().y}px` }}>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "duplicate" })}>
+                Duplicate <span class="cd-mk">{keys("mod", "D")}</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "wrap" })}>
+                Wrap in a div <span class="cd-mk">{keys("mod", "G")}</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => menuDo(m().hid ? { type: "show", id: m().id } : { type: "hide" })}>
+                {m().hid ? "Show again" : m().copy ? "Remove" : "Hide"} <Show when={!m().hid}><span class="cd-mk">Delete</span></Show>
+              </button>
+            </div>
+          )}
+        </Show>
         <div
           class="cd-grip"
           classList={{ active: gripping() }}

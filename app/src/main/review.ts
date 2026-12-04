@@ -200,6 +200,10 @@ function edit(raw: unknown): Edit | undefined {
   if (index(raw.repeated) && raw.repeated > 1) out.repeated = raw.repeated
   if (index(raw.copyOf)) out.copyOf = raw.copyOf // (checked against the note's edits in pageEdits)
   else if (typeof raw.inCopy === "string") out.inCopy = line(raw.inCopy, MAX_NAME) ?? ""
+  if (raw.wrap === true && (kind === "duplicate" || out.copyOf !== undefined || out.inCopy !== undefined)) {
+    out.wrap = true
+    if (raw.wrapper === true && kind !== "duplicate") out.wrapper = true
+  }
   if (kind === "style") {
     const css = typedCss(raw.css, MAX_EDIT_CSS)
     // Text that is there but can't be used (too long) makes the edit unusable: its changes
@@ -264,7 +268,11 @@ export function pageEdits(raw: unknown): Edit[] {
   edits.forEach((e, i) => {
     if (e.copyOf === undefined) return
     const j = at.get(e.copyOf)
-    if (j === undefined || j === i || edits[j]?.kind !== "duplicate") delete e.copyOf
+    if (j === undefined || j === i || edits[j]?.kind !== "duplicate") {
+      delete e.copyOf
+      delete e.wrap
+      delete e.wrapper
+    }
     else e.copyOf = j
   })
   return edits

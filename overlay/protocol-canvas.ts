@@ -41,6 +41,8 @@ export type CanvasRow = {
   /** The batch edits it (a dot), hides it (struck through). */
   ed?: true
   hid?: true
+  /** A copy or a wrap's div the unsent batch made: Delete takes it out (the wrap: unwraps). */
+  copy?: true
 }
 
 export type CanvasTree = {
@@ -186,3 +188,9 @@ export type CanvasAct =
   /** Delete and mod+D on the tree: the selection hidden (a copy taken out), or duplicated. */
   | { type: "hide" }
   | { type: "duplicate" }
+  /** A row dragged among its siblings: before the one named, or last (`before` 0). */
+  | { type: "move"; id: number; before: number }
+  /** mod+G on the tree: the selection in a new div. */
+  | { type: "wrap" }
+  /** A hidden row's eye: the element shown again (the unsent batch's "hide" taken out). */
+  | { type: "show"; id: number }

@@ -1,5 +1,6 @@
 import { line, SKIP } from "../page.js";
 import { C } from "./state.js";
+import { ordered } from "./apply.js";
 import { select } from "./select.js";
 import { kick } from "../render.js";
 import { domVersion } from "../mount.js";
@@ -8,9 +9,11 @@ import { domVersion } from "../mount.js";
 // A flat list of the rows that are open, built by walking only the expanded elements. The host's
 // inspector draws it (host.js sends the rows it shows, and a screenful around them).
 export const T = { open: new WeakSet(), rows: [], ver: -1, at: 0 };
-export const treeKids = (el) => [...el.children].filter((c) => !SKIP.test(c.tagName));
+/** (An element a wrap stands in for is not shown: its copy in the wrap's div is.) */
+const skip = (c) => SKIP.test(c.tagName) || C.wrapped.has(c);
+export const treeKids = (el) => [...el.children].filter((c) => !skip(c));
 const hasKids = (el) => {
-  for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!SKIP.test(c.tagName)) return true;
+  for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!skip(c)) return true;
   return false;
 };
 
@@ -19,7 +22,11 @@ export function buildRows() {
   const walk = (el, depth) => {
     if (rows.length >= 20000) return;
     rows.push({ el, depth });
-    if (T.open.has(el)) for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!SKIP.test(c.tagName)) walk(c, depth + 1);
+    if (!T.open.has(el)) return;
+    // (children a batch reordered: in the order the page shows them)
+    const ops = C.movedKids.get(el);
+    if (ops) for (const c of ordered(treeKids(el), ops)) walk(c, depth + 1);
+    else for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!skip(c)) walk(c, depth + 1);
   };
   if (document.body) {
     if (!T.init) T.open.add((T.init = document.body));

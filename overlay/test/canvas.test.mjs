@@ -574,6 +574,92 @@ test("duplicate: mod+D puts a copy right after the selection and selects it; edi
   await p2.page.close();
 });
 
+test("wrap: mod+G puts the selection in a new div where it is, the div selected; the page's own element is hidden, not moved; edits on the div and in it say so; undo; Delete on the div unwraps", async () => {
+  const { page, f, errors } = await open();
+  const start = await pageState(f);
+  const kids = () => f.evaluate(() => [...document.querySelector("#plans").children].filter((c) => getComputedStyle(c).display !== "none").map((c) => c.localName + (c.firstElementChild?.localName === "article" ? ">article" : "")).join(" "));
+  const before = await kids();
+  await clickAt(page, f, SECOND, 100, 80);
+  await field(f, "css").fill("border-top-color: rgb(0, 128, 0);");
+  await settle(f);
+  await page.keyboard.press(`${MOD}+KeyG`);
+  await settle(f);
+  assert.equal(await kids(), "article div>article article");
+  // the page's element is where it was, hidden; the tree shows the div in its place
+  assert.equal(await f.evaluate((s) => getComputedStyle(document.querySelector(s)).display, SECOND), "none");
+  assert.equal(await f.evaluate(() => document.querySelectorAll("#plans article").length), 4);
+  const wrap = "#plans > div[data-b42e]";
+  assert.equal(await style(f, `${wrap} > article`, "border-top-color"), "rgb(0, 128, 0)");
+  assert.equal(await count(f), "2 edits");
+  // the div is the selection: styles typed now are its own
+  await field(f, "css").fill("padding: 10px;");
+  await settle(f);
+  assert.equal(await style(f, wrap, "padding-top"), "10px");
+  await act(f, { type: "commit" });
+  assert.equal(await count(f), "3 edits");
+  for (let i = 0; i < 2; i++) await page.keyboard.press(`${MOD}+KeyZ`);
+  await settle(f);
+  assert.equal(await kids(), before);
+  assert.equal(await count(f), "No edits");
+  for (let i = 0; i < 2; i++) await page.keyboard.press(`${MOD}+Shift+KeyZ`);
+  await settle(f);
+  assert.equal(await kids(), "article div>article article");
+  const n = await send(page);
+  assert.deepEqual(n.edits.map((e) => [e.kind, e.tag, e.copyOf, e.wrap, e.wrapper]), [["style", "article", undefined, undefined, undefined], ["style", "div", 2, true, true], ["duplicate", "article", undefined, true, undefined]]);
+  // in the next batch: Delete on the div takes the wrap out, and the element is back
+  await clickAt(page, f, "#plans article:nth-of-type(1)", 100, 80);
+  await page.keyboard.press(`${MOD}+KeyG`);
+  await settle(f);
+  await page.keyboard.press("Delete");
+  await settle(f);
+  assert.equal(await count(f), "No edits");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector("#plans article")).display !== "none"), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+  const p2 = await open();
+  await clickAt(p2.page, p2.f, SECOND, 100, 80);
+  await p2.page.keyboard.press(`${MOD}+KeyG`);
+  await settle(p2.f);
+  await act(p2.f, { type: "reset" });
+  await settle(p2.f);
+  assert.deepEqual(await pageState(p2.f), start);
+  await p2.page.close();
+});
+
+test("the tree: a row dragged among its siblings is the page's reorder, and the rows follow; a hidden row's eye shows it again", async () => {
+  const { page, f, errors } = await open();
+  await clickAt(page, f, SECOND, 100, 80);
+  await settle(f);
+  const cards = async () => (await shown(f)).tree.rows.filter((r) => r.tag === "article");
+  const [a, b, c] = (await cards()).map((r) => r.id);
+  await act(f, { type: "move", id: c, before: a });
+  await settle(f);
+  assert.equal(await count(f), "1 edit");
+  assert.deepEqual((await cards()).map((r) => r.id), [c, a, b]);
+  // last: before nothing
+  await act(f, { type: "move", id: c, before: 0 });
+  await settle(f);
+  assert.deepEqual((await cards()).map((r) => r.id), [a, b, c]);
+  assert.equal(await count(f), "No edits");
+  await act(f, { type: "move", id: a, before: c });
+  await settle(f);
+  assert.deepEqual((await cards()).map((r) => r.id), [b, a, c]);
+  const n = await f.evaluate(() => [...document.querySelectorAll("#plans article")].map((x) => Math.round(x.getBoundingClientRect().x)));
+  assert.ok(n[1] < n[0] || (await f.evaluate(() => { const r = [...document.querySelectorAll("#plans article")].map((x) => x.getBoundingClientRect().y); return r[1] < r[0]; })), "the page shows the second card first");
+  // hidden, then shown again by its row
+  await act(f, { type: "select", id: c });
+  await act(f, { type: "hide" });
+  await settle(f);
+  assert.equal((await cards()).find((r) => r.id === c).hid, true);
+  assert.equal(await count(f), "2 edits");
+  await act(f, { type: "show", id: c });
+  await settle(f);
+  assert.equal((await cards()).find((r) => r.id === c).hid, undefined);
+  assert.equal(await count(f), "1 edit");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("duplicate, a chain: a copy of a copy shows the source's edits, its descendants' too; deleting the first copy takes the second with what was edited in it, and no other card changes", async () => {
   const { page, f, errors } = await open();
   const names = () => f.evaluate(() => [...document.querySelectorAll("#plans h3")].map((h) => h.textContent).join(" "));

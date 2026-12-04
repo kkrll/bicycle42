@@ -320,6 +320,24 @@ function endDrag(d, keep) {
   if (full) flash("This element's styles are full: shorten them first");
 }
 
+/** A row dragged in the host's tree: the element before a sibling, or last (`beforeEl` null).
+ *  The same edit a drag on the page makes, and refused where that one is. */
+export function moveTo(el, beforeEl) {
+  const P = el.parentElement;
+  if (!P || P === document.documentElement || el === document.body) return flash("Nothing here to reorder it with");
+  if (beforeEl && (beforeEl === el || beforeEl.parentElement !== P)) return;
+  const cs = getComputedStyle(P);
+  const layout = cs.display.includes("flex") ? (cs.flexDirection.startsWith("column") ? "flex-column" : "flex-row") : cs.display.includes("grid") ? "grid" : "block";
+  if (layout === "block") {
+    const st = stackOf(P);
+    if (!st) return flash("It sits among text, side-by-side boxes or graphics: it can't be reordered there");
+    const inStack = new Set(st.map((s) => s.el));
+    if (!inStack.has(el) || (beforeEl && !inStack.has(beforeEl))) return flash("This element is out of the flow: it can't be reordered");
+  }
+  commitMove(el, P, beforeEl, layout);
+  syncFields(true);
+}
+
 function commitMove(el, P, beforeEl, layout) {
   const prs = stamp(P), B = C.draft.B;
   const prior = [...C.sent.filter((b) => !C.hide.has(b.id)), C.draft].flatMap((b) => b.B.ops.filter((o) => o.kind === "move" && o.parent.rs === prs));

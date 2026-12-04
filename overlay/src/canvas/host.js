@@ -6,13 +6,14 @@ import { applyAll } from "./apply.js";
 import { commit, countEdits, redo, reset, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
-import { draftCopy, dropCopy, duplicateSel } from "./copies.js";
+import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
 import { editRows, removeEdit } from "./edits.js";
-import { elOf } from "./stamps.js";
+import { elOf, STAMP, stampSel } from "./stamps.js";
 import { drawBar, flash, hush, sentStatus } from "./bar.js";
 import { draftChanged } from "../draft.js";
 import { buildRows, dropRows, rowParts, T, toggleRow, treeKey } from "./tree.js";
 import { sizeOf, tokenMatch, tokensOf } from "./tokens.js";
+import { moveTo } from "./drag.js";
 import { setMode } from "../mode.js";
 import { hosted, onAct, putView } from "../panel.js";
 import { active, kick } from "../render.js";
@@ -347,6 +348,7 @@ function tree(el, read) {
     const mark = C.marks.get(e);
     if (mark?.includes("ed")) row.ed = true;
     if (mark?.includes("hid")) row.hid = true;
+    if (e.hasAttribute(STAMP) && draftCopy(stampSel(e.getAttribute(STAMP)))) row.copy = true;
     out.push(row);
   }
   return (H.tree = keep(t, { total: rows.length, first: a, rows: out, sel }));
@@ -485,6 +487,22 @@ function act(a) {
     case "duplicate":
       if (C.sel) duplicateSel();
       break;
+    case "move": {
+      const el = elOfId(a.id), before = a.before ? elOfId(a.before) : null;
+      if (el && (!a.before || before)) moveTo(el, before);
+      break;
+    }
+    case "wrap":
+      if (C.sel) wrapSel();
+      break;
+    case "show": {
+      // A hidden element back: the unsent batch's "hide" of it is taken out (an undo step).
+      const el = elOfId(a.id);
+      const row = el && editRows(false).find((r) => r.kind === "hide" && elOf(r.rs) === el);
+      if (row) removeEdit(row.key);
+      else if (el) flash("Hidden by a note already sent: it comes back when that note is done");
+      break;
+    }
     default:
       return;
   }

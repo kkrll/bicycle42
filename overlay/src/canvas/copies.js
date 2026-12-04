@@ -49,6 +49,15 @@ export function syncCopies() {
       for (const x of [node, ...node.querySelectorAll("[id]")]) x.removeAttribute("id");
       for (const x of node.querySelectorAll("input[type=radio][name]")) x.setAttribute("name", `${x.getAttribute("name")}~${id}`);
       node.removeAttribute("contenteditable");
+      if (op.wrap) {
+        // A wrap: the copy is a new div with the element's copy in it (the element itself is
+        // hidden by its batch's rule while the wrap is on: apply.js). The page's own node is not
+        // moved: a framework that renders the page would lose it, or put it back.
+        node.removeAttribute(STAMP);
+        const box = document.createElement("div");
+        box.append(node);
+        node = box;
+      }
       node.setAttribute(STAMP, id);
       C.copies.set(rs, node);
       mine.add(node);
@@ -84,6 +93,24 @@ export function duplicateSel() {
   commit(); // (applyAll makes the copy)
   const node = C.copies.get(op.copy);
   if (node && node.isConnected) select(node);
+}
+
+/** mod+G: the selection in a new div, where it is, and the div selected. A "duplicate" edit that
+ *  says `wrap`: all a copy is and does (undo, the batch's list, what is edited in it, going with
+ *  its note) is the wrap's too. */
+export function wrapSel() {
+  const src = C.sel;
+  if (!src) return;
+  if (src === document.body || !src.parentElement || src.parentElement === document.documentElement) return flash("This element can't be wrapped");
+  if (/^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/.test(src.tagName)) return flash(`A <${src.localName}> can't sit in a div`);
+  const op = { kind: "duplicate", wrap: true, ...meta(src), copy: stampSel(freshStamp()) };
+  C.draft.B.ops.push(op);
+  commit(); // (applyAll makes the div)
+  const node = C.copies.get(op.copy);
+  if (node && node.isConnected) {
+    select(node);
+    flash("Wrapped in a div · Delete on the div unwraps");
+  }
 }
 
 /** Take out of the unsent batch what is in the given copies: the edits made in them, and the

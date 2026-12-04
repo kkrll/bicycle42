@@ -41,6 +41,8 @@ export const C = {
   moves: {}, // the stylesheet of `order` rules, shared by all batches
   orders: new Map(), // parent selector → the `order` rules last worked out for it
   marks: new Map(), // Element → "ed" | "hid" | "ed hid": what the tree marks
+  movedKids: new Map(), movedKey: "", // a parent → the moves among its children (the tree's order)
+  wrapped: new Set(), // the elements a wrap's div holds a copy of: hidden while the wrap is on
   copies: new Map(), // a copy's stamp (as a selector) → the copy, made by a "duplicate" edit (copies.js)
   copyRs: new Set(), // the stamps of every copy a batch names
   note: "", // the words typed for the batch in the host's footer: they go with it, and come back with a refused one

@@ -1,3 +1,4 @@
+import { dropRows } from "./tree.js";
 import { adopt, BOOST, line, restyled } from "../page.js";
 import { C, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { elOf, stableSel, STAMP, stampOf } from "./stamps.js";
@@ -217,12 +218,18 @@ export function applyAll() {
   // are in a rule of twice the weight, so they win), a descendant at the same place in the copy
   // (in a :where(), of no weight: an edit made there wins), and so on down a copy of a copy.
   const dups = [];
+  const wrapped = new Set(); // the elements a wrap stands in for: hidden, and not in the tree
   for (const b of [...C.sent, C.draft])
     if (!C.hide.has(b.id))
       for (const op of b.B.ops)
         if (op.kind === "duplicate") {
           const src = elOf(op.rs), node = C.copies.get(op.copy);
-          if (src && node && node.isConnected) dups.push({ src, node, rs: op.copy });
+          // (a wrap's copy of the element is the one thing in its div)
+          if (src && node && node.isConnected && !op.wrap) dups.push({ src, node, rs: op.copy });
+          else if (src && node && node.isConnected && node.firstElementChild) {
+            dups.push({ src, node: node.firstElementChild, rs: `${op.copy} > *` });
+            wrapped.add(src);
+          }
         }
   const imagesOf = (rs) => {
     const el = dups.length && elOf(rs);
@@ -273,6 +280,7 @@ export function applyAll() {
       if (op.kind === "duplicate") {
         named.add(op.copy);
         note(op.copy, "ed");
+        if (op.wrap) rules.push(`${op.rs} { display: none !important; }`);
         if (!off) watchDom = true; // (the page may re-render it away: it is put back)
         continue;
       }
@@ -336,6 +344,19 @@ export function applyAll() {
     order.push(...c.rules);
   }
   for (const k of C.orders.keys()) if (!groups.has(k)) C.orders.delete(k);
+  // The tree shows the children in the order the moves ask for: walked again when they change.
+  const moved = new Map();
+  let movedKey = "";
+  for (const [prs, ops] of groups) {
+    const P = elOf(prs);
+    if (P) moved.set(P, ops);
+    movedKey += `${prs}:${ops.map((o) => `${o.rs}>${o.before ? o.before.rs : ""}@${o.toIndex}`).join("|")};`;
+  }
+  C.movedKids = moved;
+  if (movedKey !== C.movedKey) {
+    C.movedKey = movedKey;
+    dropRows();
+  }
   if (setRules(C.moves, "gen", order)) dirty = true;
   watchSizes(stacked);
   // What has to be written into the DOM: first put back what is no longer wanted, then write.
@@ -401,6 +422,10 @@ export function applyAll() {
     if (!el.isConnected) C.found.delete(rs);
   }
   C.marks = marks;
+  if (wrapped.size !== C.wrapped.size || [...wrapped].some((x) => !C.wrapped.has(x))) {
+    C.wrapped = wrapped;
+    dropRows(); // (the tree is walked again without them)
+  }
   watch(watchClass ? 2 : watchDom ? 1 : 0);
   if (dirty) {
     C.rev++; // the selection's geometry, the computed list and the tree's marks are read again

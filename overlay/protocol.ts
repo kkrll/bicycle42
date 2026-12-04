@@ -115,6 +115,11 @@ export type Edit = {
   copyOf?: number
   /** The element is in a copy that an earlier note asked for: the label of what it copies. */
   inCopy?: string
+  /** On a "duplicate" edit: it is a wrap (the element in a new div, where it is; no second one).
+   *  On another edit with `copyOf` or `inCopy`: that copy is a wrap's div. */
+  wrap?: true
+  /** With `wrap`, on an edit that is not the wrap: the element is the new div itself. */
+  wrapper?: true
   /** text only, on an element with elements inside (`Read the <a>docs</a> first`): `from` and `to`
    *  are one run of its own words, the one right after the child with this label… */
   textAfter?: string

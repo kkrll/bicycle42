@@ -261,6 +261,84 @@
   color: var(--muted);
 }
 
+/* Where a dragged row would go: a line between two rows, from the row's own indent. */
+.cd-tdrop {
+  position: absolute;
+  right: 4px;
+  z-index: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* A hidden row's eye: shows it again. At the row's end, after its words. */
+.cd-teye {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cd-teye:hover {
+  background: var(--hover-fill);
+  color: var(--foreground);
+}
+
+.cd-teye .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* A row's menu: inside the inspector (the page's view would cover it elsewhere). */
+.cd-menu {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  width: 200px;
+  padding: 4px;
+  border: 1px solid var(--background-03);
+  border-radius: 8px;
+  background: var(--background);
+  --hover-fill: var(--surface-strong);
+}
+
+.cd-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cd-menu button:hover,
+.cd-menu button:focus-visible {
+  background: var(--hover-fill);
+  outline: none;
+}
+
+.cd-mk {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
 .cd-tw {
   flex: none;
   display: inline-grid;

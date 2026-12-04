@@ -56,7 +56,7 @@ export function editRows(words) {
   }
   B.ops.forEach((op, i) =>
     rows.push({ key: `op ${i} ${op.kind} ${op.rs}`, kind: op.kind, rs: op.kind === "duplicate" ? op.copy : op.rs, label: op.label, op,
-      text: op.kind === "hide" ? "hidden" : op.kind === "duplicate" ? "duplicated" : op.kind === "move" ? `moved from place ${op.fromIndex + 1} to ${op.toIndex + 1}` : `text “${line(op.from)}” → “${line(op.to)}”` }));
+      text: op.kind === "hide" ? "hidden" : op.kind === "duplicate" ? (op.wrap ? "wrapped in a div" : "duplicated") : op.kind === "move" ? `moved from place ${op.fromIndex + 1} to ${op.toIndex + 1}` : `text “${line(op.from)}” → “${line(op.to)}”` }));
   if (B.sheet.trim()) {
     const k = splitRules(B.sheet).length;
     rows.push({ key: "sheet", kind: "sheet", rs: "", label: "Stylesheet", text: `${k} rule${k === 1 ? "" : "s"}` });
