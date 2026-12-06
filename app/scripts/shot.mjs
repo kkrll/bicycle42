@@ -348,6 +348,8 @@ const SHOTS = [
   { name: "lightbox", mock: "review", run: [click(".thumbs .thumb")], wait: 500 },
   // The page before and after a note's turn (compare.tsx): the line to scrub, and what changed.
   { name: "compare", mock: "review", run: [`window.__mock.openNote("n3")`, pause(300), click(".note-compare")], wait: 600 },
+  // The same from the chat: at the end of the turn that answered note 3 (its pictures are there), and nowhere else.
+  { name: "compare-chat", mock: "honest", query: "&agent=opencode", run: [`document.querySelector(".transcript").scrollTop = 0`, pause(200), click(".turn-compare")], wait: 600, report: `document.querySelectorAll(".turn-compare").length + " in the chat, after " + document.querySelector(".turn-compare").closest("[data-item]").dataset.item + "; compare open: " + !!document.querySelector("dialog[open] .compare-head")` },
   { name: "compare-changes", mock: "review", run: [`window.__mock.openNote("n3")`, pause(300), click(".note-compare"), pause(400), `document.querySelectorAll(".compare-modes button")[2].click()`], wait: 800, report: `[document.querySelector(".compare-share")?.textContent, ...[".compare-head", ".compare-share", ".compare-room", ".compare-stack"].map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? s + " " + Math.round(r.y) + "+" + Math.round(r.height) : s })].join(" | ")` },
   // The board (board.tsx) as the window draws it: heads and boxes; the live pages are main's views.
   { name: "board", mock: "review", run: [`window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))`], wait: 500 },

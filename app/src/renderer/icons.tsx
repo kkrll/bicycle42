@@ -9,6 +9,7 @@ const PATHS = {
   reload: "M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5",
   spinner: "M12 3a9 9 0 1 0 9 9",
   panel: "M4 5h16v14H4zM9.5 5v14",
+  compare: "M4 5h16v14H4zM12 3v18",
   // The page as a desktop's, and as a phone's: a screen on its stand, a handset with its home line.
   desktop: "M3 5h18v11H3zM8.5 20h7M12 16v4",
   // The page's design system: three swatches and a round one.
