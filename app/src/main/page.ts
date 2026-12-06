@@ -77,6 +77,11 @@ export type Page = {
   /** Whether the reviewer is mid-note there (the overlay's busy()). False when the page has no
    *  overlay, or is gone. While the page is loading it waits for the load to end. */
   busy(): Promise<boolean>
+  /** Where the page is scrolled: in CSS pixels, and as a fraction of how far its document can
+   *  scroll down (0 at the top, 1 at the bottom). Undefined when it can't be read. */
+  scrolled(): Promise<{ x: number; y: number; fraction: number } | undefined>
+  /** Scrolls the page to that fraction of how far it can scroll down, once it has loaded. */
+  scrollToFraction(fraction: number): void
   /** The page draws at its full rate, hidden or not, until the function returned is called
    *  (each once; holds may overlap). For a picture, and for what the overlay does on its way to
    *  one: it hides its card two frames before a note is sent. Otherwise a page in a hidden or
@@ -129,7 +134,7 @@ type Options = {
   onMessage(msg: PageMessage): void
   /** state() changed. */
   onChange(): void
-  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zoom-in" | "zoom-out" | "zoom-reset"): void
+  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zoom-in" | "zoom-out" | "zoom-reset" | "board"): void
   /** What a download the page starts becomes: held in a file of its own in `folder` (one of
    *  the app's, not where the reviewer keeps files; see holdDownloadsIn) and said to `ask`;
    *  `gone` once one that was asked about and not answered ended by itself (it failed, or the
@@ -162,6 +167,8 @@ const HMR_PROBE = `!!(window.$RefreshReg$ || window.$RefreshHelpers$ || window._
   (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId === "development") ||
   document.querySelector('script[src*="/@vite/client"],script[src*="react-refresh"],script[src*="webpack-hot"],script[src*="livereload"],nextjs-portal'))`
 
+/** Where the top frame's document is scrolled: [x, y, fraction of how far it can scroll down]. */
+const SCROLLED = "(() => { const r = document.documentElement.scrollHeight - innerHeight; return [scrollX, scrollY, r > 0 ? scrollY / r : 0] })()"
 const BUSY = "!!(window.__b42 && window.__b42.busy && window.__b42.busy())"
 /** The colour of a phone's status bar for this page (PageState's tint), asked in the overlay's
  *  world. Its theme-color, the first whose media matches (Chrome on Android colours its bar so,
@@ -1044,8 +1051,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     // J and C by the key's place too, so they are the same keys on any layout (a Cyrillic one).
     const is = (letter: string) => key === letter || input.code === `Key${letter.toUpperCase()}`
     if (input.shift) {
-      if (!is("c")) return
-      opts.onShortcut("copy-url")
+      if (is("c")) opts.onShortcut("copy-url")
+      else if (is("b")) opts.onShortcut("board")
+      else return
       event.preventDefault()
       return
     }
@@ -1214,6 +1222,21 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       holdForInput() // the overlay sends it two frames on: the page draws them, hidden or not
     },
     capture: async () => frameOf(await wc.capturePage()),
+    async scrolled() {
+      if (gone() || !committed || wc.isCrashed()) return undefined
+      const at = (await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SCROLLED }]).catch(() => undefined)) as unknown
+      if (!Array.isArray(at) || at.length !== 3 || !at.every((n) => typeof n === "number" && Number.isFinite(n))) return undefined
+      return { x: at[0], y: at[1], fraction: Math.min(1, Math.max(0, at[2])) }
+    },
+    scrollToFraction(fraction) {
+      if (!Number.isFinite(fraction)) return
+      const at = Math.min(1, Math.max(0, fraction))
+      const go = () => void (gone() || wc.isCrashed() || wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `scrollTo({ top: Math.round(${at} * Math.max(0, document.documentElement.scrollHeight - innerHeight)), behavior: "instant" })` }]).catch(() => {}))
+      if (gone()) return
+      // A page still loading is scrolled once it has (its height is not known before).
+      if (wc.isLoading()) wc.once("did-stop-loading", go)
+      else go()
+    },
     reloadWhenIdle,
     busy,
     holdFrames,

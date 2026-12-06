@@ -102,7 +102,7 @@ export type Review = {
   rows(): NoteRow[]
   /** What the reviewer, or the app, says of a note beside its status: which pictures it has,
    *  that it was taken back. `undefined` clears. True when it changed. */
-  mark(id: string, change: { pictures?: Note["pictures"]; takenBack?: Note["takenBack"] }): boolean
+  mark(id: string, change: { pictures?: Note["pictures"]; takenBack?: Note["takenBack"]; compare?: Note["compare"] }): boolean
   /** The words of every note a conversation accepted, by conversation: what the list of
    *  conversations counts and searches. */
   said(): Array<{ session: string; text: string }>
@@ -447,6 +447,7 @@ function savedNote(raw: unknown): Note | undefined {
   const motion = pageMotion(raw.motion)
   if (motion) note.motion = motion
   if (raw.pictures === "before" || raw.pictures === "both") note.pictures = raw.pictures
+  if (raw.compare === true) note.compare = true
   if (raw.held === true && raw.status === "queued") note.held = true
   // ("undone", by an OpenCode server's own undo, is no longer a way: such a note is shown as done.)
   if (raw.takenBack === "restored" || raw.takenBack === "asked") note.takenBack = raw.takenBack
@@ -730,7 +731,7 @@ export function createReview(saved?: unknown): Review {
       const note = find(id)
       if (!note) return false
       let touched = false
-      for (const key of ["pictures", "takenBack"] as const) {
+      for (const key of ["pictures", "takenBack", "compare"] as const) {
         if (!(key in change) || note[key] === change[key]) continue
         if (change[key] === undefined) delete note[key]
         else (note as Record<string, unknown>)[key] = change[key]
@@ -752,6 +753,7 @@ export function createReview(saved?: unknown): Review {
         ...(n.error ? { error: n.error } : {}),
         ...(n.session && n.message ? { sent: true as const, session: n.session } : {}),
         ...(n.pictures ? { pictures: n.pictures } : {}),
+        ...(n.compare ? { compare: true as const } : {}),
         ...(n.takenBack ? { takenBack: n.takenBack } : {}),
         ...(n.status === "failed" && (n.error === ERR.interrupted || n.error === ERR.cancelled) ? { stopped: true as const } : {}),
         ...(lost(n) ? { lost: true as const } : {}),

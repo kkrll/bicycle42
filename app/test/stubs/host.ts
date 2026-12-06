@@ -6,7 +6,7 @@ import { createCore, type Core } from "../../src/main/core"
 import type { Frame } from "../../src/main/images"
 import type { Page, PageMessage, PageState } from "../../src/main/page"
 import type { Transport } from "../../src/main/acp"
-import type { CaptureKind, Pane } from "../../src/shared/types"
+import type { BoardPane, CaptureKind, Pane, Rect } from "../../src/shared/types"
 
 export type TestShell = {
   core: Core
@@ -16,6 +16,9 @@ export type TestShell = {
   /** The Save dialog: the name each one was opened for, and what it answers (a file, or
    *  undefined as if cancelled), which the test sets before it is opened. */
   saveDialog: { asked: string[]; answer?: string | Promise<string | undefined> }
+  /** With `board`: each board made (its panes and session), where it was put, how far each
+   *  pane is scrolled (the test sets it), and whether it was closed. */
+  boards: Array<{ panes: BoardPane[]; partition: string; scroll?: number; bounds: Array<Array<Rect | null>>; scrolls: number[]; disposed: boolean; key(): void }>
   /** With `capture`: each press of a design tool's button and each unload of its extension. */
   captures: ["press" | "unload", CaptureKind][]
   page: {
@@ -38,7 +41,8 @@ export type TestShell = {
 
 /** Starts a controller on `dataDir` the way the shell does: the page made, laid out where it was
  *  last and hidden, loaded at the address it was last at, then `start`. */
-export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (command: string[]) => Transport; capture?: boolean } = {}): TestShell {
+export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (command: string[]) => Transport; capture?: boolean; board?: boolean } = {}): TestShell {
+  const boards: TestShell["boards"] = []
   const captures: TestShell["captures"] = []
   const sent: TestShell["sent"] = []
   const dialogs: unknown[] = []
@@ -53,6 +57,21 @@ export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (comm
     },
     ...(opts.docks ? { docks: opts.docks } : {}),
     ...(opts.agent ? { agentTransport: opts.agent } : {}),
+    // With `board`: boards that are no views, only a record.
+    ...(opts.board
+      ? {
+          board: (panes: BoardPane[], o: { partition: string; scroll?: number; onChange(): void; onKey(key: "close"): void }) => {
+            const made: TestShell["boards"][number] = { panes, partition: o.partition, ...(o.scroll !== undefined ? { scroll: o.scroll } : {}), bounds: [], scrolls: panes.map(() => 0), disposed: false, key: () => o.onKey("close") }
+            boards.push(made)
+            return {
+              panes: () => panes.map((p) => ({ ...p, url: p.address, loading: false })),
+              setBounds: (rects: Array<Rect | null>) => void made.bounds.push(rects),
+              scrollOf: async (i: number) => made.scrolls[i] ?? 0,
+              dispose: () => void (made.disposed = true),
+            }
+          },
+        }
+      : {}),
     // With `capture`: Figma's and Paper's buttons, their presses and unloads noted, not done.
     ...(opts.capture
       ? { capture: async (kind: CaptureKind) => void captures.push(["press", kind]), uncapture: (kind: CaptureKind) => void captures.push(["unload", kind]) }
@@ -103,6 +122,8 @@ export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (comm
     // The overlay is never mid-note here.
     busy: async () => false,
     holdFrames: () => () => {},
+    scrolled: async () => (stub.viewport ? { x: stub.viewport.scrollX, y: stub.viewport.scrollY, fraction: 0.5 } : undefined),
+    scrollToFraction: (fraction) => void stub.calls.push(["scroll", fraction]),
     focus: () => void stub.calls.push(["focus", null]),
     openDevTools() {},
     setPartition(name) {
@@ -122,5 +143,5 @@ export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (comm
   page.setBounds(null)
   page.load(core.lastUrl())
   core.start()
-  return { core, sent, dialogs, saveDialog, captures, page: stub }
+  return { core, sent, dialogs, saveDialog, captures, boards, page: stub }
 }

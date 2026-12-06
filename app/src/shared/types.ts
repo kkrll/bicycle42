@@ -334,6 +334,9 @@ export type NoteRow = {
   /** Which pictures of its area there are (`notePictures`): the one from when it was made, or
    *  that and the one taken when the agent was done. */
   pictures?: "before" | "both"
+  /** Pictures of the whole page from before and after the turn it ran in (`turnPictures`), to
+   *  compare. */
+  compare?: true
   /** What the agent did for it was taken back: "restored" by the app from its own file history
    *  (files only: the conversation keeps it, and the agent is told with the next message), which
    *  /redo can bring back until the next message; or the agent was "asked" to reverse it. */
@@ -580,6 +583,9 @@ export type AppState = {
   context?: { used: number; limit?: number }
   /** A newer release of the app (the packaged app on macOS only): absent while none is known. */
   update?: UpdateInfo
+  /** The board is open (`openBoard`): its panes, in order. The page under review is hidden
+   *  meanwhile; the window lays the panes out and says where (`setBoardBounds`). */
+  board?: { panes: BoardPaneState[] }
 }
 
 /** A newer release. `ready`: downloaded, put in place by a restart (`Commands.installUpdate`).
@@ -587,6 +593,18 @@ export type AppState = {
 export type UpdateInfo = { version: string; status: "downloading" | "ready" | "manual" | "failed" }
 
 export type Rect = { x: number; y: number; width: number; height: number }
+
+/** One pane of the board (Commands.openBoard): a live page at `address`, laid out `width` CSS
+ *  pixels wide (a phone's when it is PHONE_WIDEST or narrower; absent: as wide as its pane), with
+ *  `prefers-color-scheme` set to `theme` (absent: the system's). The board is any list of these:
+ *  the open page four ways is one caller, variations of a change at addresses of their own another. */
+export type BoardPane = { label: string; address: string; width?: number; theme?: "light" | "dark" }
+/** At most this many panes: each is a whole page, with a renderer of its own. */
+export const BOARD_MAX = 4
+/** A pane this wide or narrower is laid out as a phone's (a mobile viewport, its meta tag counted). */
+export const PHONE_WIDEST = 600
+/** A pane of the open board, as it stands: where its page is now. */
+export type BoardPaneState = BoardPane & { url: string; loading: boolean; error?: string }
 
 export type DirEntry = { name: string; path: string }
 
@@ -597,6 +615,16 @@ export type Commands = {
   reload(): void
   back(): void
   forward(): void
+  /** The board: these panes live side by side, scrolling and navigating together, the page under
+   *  review hidden meanwhile. Without panes, the open page four ways: a phone's and a desktop's,
+   *  light and dark. Up to BOARD_MAX; one open already is closed first. */
+  openBoard(panes?: BoardPane[]): void
+  /** Closes the board. `pick`: that pane's page (where it is, scrolled as it is, a phone's or a
+   *  desktop's as it is laid out) becomes the page under review. */
+  closeBoard(pick?: number): void
+  /** Where each of the board's panes sits inside the window, in CSS pixels, in the panes' order;
+   *  null hides one (or, for the list, all of them: something of the window's is over them). */
+  setBoardBounds(bounds: Array<Rect | null> | null): void
   /** Where the page sits inside the window, in CSS pixels. `null` hides it (a dialog is open). */
   setPageBounds(bounds: Rect | null): void
   /** A picture of the page as it is drawn now (a JPEG's data: address, in device pixels; the
@@ -644,6 +672,9 @@ export type Commands = {
   /** The note's area as it was when the note was made and, once the agent was done, as it is
    *  then: JPEG data URIs of the ones there are. */
   notePictures(id: string): { before?: string; after?: string }
+  /** The page as it was shown when the turn the note ran in began, and once it had ended and the
+   *  page had settled: the same size and scroll, JPEG data URIs (`NoteRow.compare`). */
+  turnPictures(id: string): { before?: string; after?: string }
   /** What the agent changed in the code for the note: the files of the turn the note was part
    *  of. Notes that waited together for the agent share a turn, and so a diff. null when it is not
    *  known (no record of the turn was kept), which is not "no file changed" ([]). */
@@ -771,7 +802,7 @@ export type CommandName = keyof Commands
  *  mod+shift+C, the page's address already copied by the main process (the window, without the
  *  focus, could not write the clipboard), for the window to say so. The app's menu sends some
  *  too, and "stop" (as the message box's Stop) and "show-keys" (the sheet of keys). */
-export type Shortcut = "focus-url" | "toggle-panel" | "focus-chat" | "url-copied" | "stop" | "show-keys"
+export type Shortcut = "focus-url" | "toggle-panel" | "focus-chat" | "url-copied" | "stop" | "show-keys" | "board"
 
 /** Main → window: the reviewer clicked a note's pin on the page. */
 export type NoteFocus = { id: string }

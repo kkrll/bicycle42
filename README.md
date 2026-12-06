@@ -139,6 +139,11 @@ takes the room it needs under the conversation; `Enter` is its **Allow once**, a
 it would allow is folded away, the first `Enter` shows it. While the agent works, **Stop** stays
 beside **Send** when you type a follow-up.
 
+**Compare:** once a note's turn has ended and the page has settled, the note keeps the whole page
+as it was shown when the turn began and as it is then, at the same size and scroll. **Compare the
+page before and after**, in the note, shows them: a line to drag across (`←` `→`), one faded over
+the other, or the page greyed out with every pixel that changed marked.
+
 **A note, opened:** click a note in the list and it takes the panel, above the message box,
 with **Notes** (or Esc) to go back and arrows to the note before and after. It shows what the
 note says and, once the agent is done, what came of it. Its area as it was when
@@ -219,6 +224,7 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | hold `alt+A` | Peek: the page without the layer while held (your unsent edits stay on). Hover reaches the page, clicks don't |
 | `mod+P` / `mod+O` / `mod+I` | Annotate / Edit / Motion |
 | `mod+shift+P` | **Draw**: draw on the page |
+| `mod+shift+B` | **Board**: the page live four ways side by side (a phone's and a desktop's, light and dark), scrolling and following links together; a pane's name opens it on its own; again, or `Esc`, back to the page |
 
 | Annotate mode | |
 |---|---|

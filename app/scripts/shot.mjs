@@ -346,6 +346,11 @@ const SHOTS = [
   },
   { name: "tool-failed", mock: "review", run: [`[...document.querySelectorAll(".tool")].find((t) => t.textContent.includes("lint")).scrollIntoView({ block: "center" })`], wait: 300 },
   { name: "lightbox", mock: "review", run: [click(".thumbs .thumb")], wait: 500 },
+  // The page before and after a note's turn (compare.tsx): the line to scrub, and what changed.
+  { name: "compare", mock: "review", run: [`window.__mock.openNote("n3")`, pause(300), click(".note-compare")], wait: 600 },
+  { name: "compare-changes", mock: "review", run: [`window.__mock.openNote("n3")`, pause(300), click(".note-compare"), pause(400), `document.querySelectorAll(".compare-modes button")[2].click()`], wait: 800, report: `[document.querySelector(".compare-share")?.textContent, ...[".compare-head", ".compare-share", ".compare-room", ".compare-stack"].map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? s + " " + Math.round(r.y) + "+" + Math.round(r.height) : s })].join(" | ")` },
+  // The board (board.tsx) as the window draws it: heads and boxes; the live pages are main's views.
+  { name: "board", mock: "review", run: [`window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))`], wait: 500 },
   { name: "note-flash", mock: "review", run: [`window.__mock.focusNote("n2")`], wait: 500 },
   // Canvas notes in the list: one with the reviewer's words (its pin clicked, so its edits are
   // listed under it), one named by its edits.

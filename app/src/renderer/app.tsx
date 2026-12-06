@@ -12,6 +12,7 @@ import { PHONES, phoneOf, type CaptureKind, type Device, type Rect, type ReviewM
 import { sizeOf } from "../shared/wire"
 import { DockRegion, PhoneAside, dockShown } from "./dock"
 import { DsSpace } from "./ds-space"
+import { Board } from "./board"
 import { copyText } from "./copy"
 import { CAPTURES, ConnectScreen, ModelScreen, ServerButton, SettingsDialog, SetupSteps, firstRunConnecting } from "./connect"
 import { Icon, Kbd, type IconName } from "./icons"
@@ -784,7 +785,7 @@ export function App() {
   // A page that failed to load is replaced by a card saying so, in the same place.
   /** Not the page but its design system, where the page was (ds-space.tsx). */
   const ds = () => state.page.device === "ds" && state.page.url !== "" && !loadFailed()
-  const pageHidden = () => ds() || setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || state.page.url === "" || loadFailed() || pageCovered()
+  const pageHidden = () => !!state.board || ds() || setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || state.page.url === "" || loadFailed() || pageCovered()
   /** The page is away for a moment: a dialog over the window, or an edge being dragged. */
   const veiled = () => settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing()
 
@@ -1112,12 +1113,21 @@ export function App() {
     // (From the app's menu: Stop as the message box's button has it, and the sheet of keys.)
     if (s === "stop") return act("stop")
     if (s === "show-keys") return void setKeysOpen(true)
+    if (s === "board") return toggleBoard()
     if (s === "focus-url") focusUrl()
     else if (s === "toggle-panel") togglePanel()
     else focusChat()
   }
+  /** The board (mod+shift+B): the page four ways, live; again, back to the page. */
+  const toggleBoard = () => (state.board ? act("closeBoard") : act("openBoard"))
   const onKey = (e: KeyboardEvent) => {
     if (setup() || settings()) return
+    // Esc leaves the board, from anywhere in the window but a field.
+    if (e.key === "Escape" && state.board && !typing(e.target) && !keysOpen() && !switcherOpen()) {
+      e.preventDefault()
+      act("closeBoard")
+      return
+    }
     const key = e.key.toLowerCase()
     // The page is reloaded from the window too (the chat box, the inspector): the keyboard is
     // here more often than in the page, which has the same two keys (main/page.ts).
@@ -1139,6 +1149,7 @@ export function App() {
     if (e.shiftKey) {
       if (e.code === "KeyP") act("toggleBrush")
       else if (e.code === "KeyC") void copyUrl()
+      else if (e.code === "KeyB") toggleBoard()
       else return
     } else if (mode === "preview") act("toggleReview")
     else if (mode) act("setMode", mode)
@@ -1251,6 +1262,9 @@ export function App() {
         >
         <Show when={ds()}>
           <DsSpace />
+        </Show>
+        <Show when={state.board}>
+          {(b) => <Board panes={b().panes} hidden={setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || pageCovered()} />}
         </Show>
         {/* A phone's page has a column of its own: in the middle of it, with air around, and
             which phone it is above it. (A desktop's page is the stage's own child: the wrapper

@@ -1953,6 +1953,35 @@ test("a checkpoint is a line in the conversation, kept by the app; the repo's br
   }
 })
 
+test("a turn's note keeps the whole page from when the turn began and from once it had settled, at the same scroll, to compare", async () => {
+  const t = await historyOf()
+  const { h } = t
+  try {
+    let look = "page as it was"
+    h.page.capture = () => shot(look)
+    h.page.viewport = { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 240 }
+    const row = (id: string) => h.snap().review.notes.find((r) => r.id === id)!
+    const a = h.note("a")
+    await until(() => h.w.prompts.length === 1)
+    h.page.sent.length = 0
+    await t.agentTurn(() => ((look = "page as the agent left it"), t.edit(2, "line 2 NOTE ONE")), "1:done", 1)
+    await until(() => !!row(a).compare, 8000)
+    const pics = (await h.cmd("turnPictures", a)) as { before?: string; after?: string }
+    const text = (uri?: string) => uri && Buffer.from(uri.replace(/^data:image\/jpeg;base64,/, ""), "base64").toString()
+    assert.equal(text(pics.before), "page as it was")
+    assert.equal(text(pics.after), "page as the agent left it")
+    // The "after" is taken where the "before" was: the page put back at its scroll, then given back.
+    const frames = h.page.sent.filter((m) => m.type === "frame").map(({ id: _, type: __, ...ask }) => ask)
+    assert.ok(frames.some((f) => JSON.stringify(f) === JSON.stringify({ hold: true, scroll: [0, 240] })), JSON.stringify(frames))
+    assert.deepEqual(frames.at(-1), { hold: false })
+    // Gone with the note.
+    await h.cmd("removeNote", a)
+    assert.deepEqual(await h.cmd("turnPictures", a), {})
+  } finally {
+    await t.close()
+  }
+})
+
 test("the newest note is taken back and a checkpoint is returned to, from the app's history: the page shows the files again, and a note taken back gets no second picture", async () => {
   const t = await historyOf()
   const { h, s } = t

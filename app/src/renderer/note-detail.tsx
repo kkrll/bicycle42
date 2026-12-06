@@ -8,6 +8,7 @@ import type { FileChange, NoteRow, TakeBackWay } from "../shared/types"
 import { Changes, Counts } from "./chat"
 import { Icon } from "./icons"
 import { openLightbox } from "./lightbox"
+import { openCompare } from "./compare"
 import { noteWord } from "./panel"
 import { act, b42, message, noteShown, setFollowUp, setOpenedNote, state } from "./store"
 
@@ -232,6 +233,20 @@ function NoteDetail(props: { note: NoteRow }) {
           <Show when={n().status === "done" && pictures().length === 1}>
             <p class="note-aside">No picture after: the page was elsewhere, or at another width, when the agent finished.</p>
           </Show>
+        </Show>
+        <Show when={n().compare}>
+          <button
+            class="btn note-compare"
+            title="The whole page when the agent's turn for this note began, and once it had ended: scrub, fade, or see what changed"
+            onClick={() => {
+              b42
+                .invoke("turnPictures", n().id)
+                .then((p) => (p.before && p.after ? openCompare({ title: `Note ${n().n}: before and after its turn`, before: p.before, after: p.after }) : setError("The pictures of the page are gone.")))
+                .catch((err) => setError(message(err)))
+            }}
+          >
+            Compare the page before and after
+          </button>
         </Show>
         <Show when={n().sent && (n().status === "done" || n().status === "working")}>
           <button class="more-btn note-diff-btn" aria-expanded={diff() !== undefined} disabled={loading()} onClick={toggleDiff}>
