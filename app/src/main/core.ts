@@ -79,6 +79,7 @@ import type { HeldDownload, Page, PageMessage } from "./page"
 import { createReview, imageUri, pageNote, type PageNote, type Review } from "./review"
 import { createOutbox, type Outgoing } from "./outbox"
 import { createShots } from "./shots"
+import { createTurnPictures, samePage, settledCapture } from "./turn-pictures"
 import { createPictures } from "./pictures"
 import { thisMachine, type Machine } from "./machine"
 import { siteAt } from "./site-address"
@@ -1492,7 +1493,7 @@ export function createCore(host: Host): Core {
           e.type === "inbox" ? s.review.inbox(e.session, e.id, e.status) : s.review.run(e.session, e.status, e.error)
         // The notes that finished here ran in the turn this ends.
         if (edge) turnEdge(e.session, edge, doneIds(s.review).flatMap((id) => (was.has(id) ? [] : (s.review.note(id)?.message ?? []))))
-        if (edge) turnPictureEdge(s, e.session, edge, doneIds(s.review).filter((id) => !was.has(id)))
+        if (edge) turnPictures.edge(s, e.session, edge, doneIds(s.review).filter((id) => !was.has(id)))
         if (e.type === "run" && e.status !== "started" && s === site) void refreshRepo()
         if (e.type === "run" && e.status !== "started" && reversing.delete(e.session)) showFiles(s)
         // The conversation is free: the next waiting note goes. Not after an error, which leaves
@@ -1506,7 +1507,7 @@ export function createCore(host: Host): Core {
         // …and keep a picture of it, beside the one from when the note was made.
         for (const id of doneIds(s.review)) {
           if (was.has(id)) continue
-          afterPictures = afterPictures.then(() => afterPicture(s, id))
+          void oneAtATime(() => afterPicture(s, id))
           // (After a restart it is not in memory, so `changed` did not see it.)
           void outboxFiles.drop(id)
         }
@@ -1635,22 +1636,15 @@ export function createCore(host: Host): Core {
   // The overlay does the hiding and the scrolling, asked with "frame": main writes nothing into
   // the page.
 
-  /** After a note is done: the dev server's rebuild and the reload that follows (page.ts waits 400 ms). */
-  const AFTER_WAIT = 1200
-  /** After the page has loaded: fonts, pictures, an entrance animation. */
-  const AFTER_SETTLE = 700
-  const AFTER_TRIES = 40
-  /** One at a time: each scrolls the page. */
+  /** One at a time: each scrolls the page (the turns' pictures wait here too). */
   let afterPictures: Promise<void> = Promise.resolve()
-
-  const samePage = (a: string, b: string) => {
-    try {
-      const x = new URL(a)
-      const y = new URL(b)
-      return x.origin === y.origin && x.pathname === y.pathname
-    } catch {
-      return false
-    }
+  const oneAtATime = <T,>(job: () => Promise<T>): Promise<T> => {
+    const run = afterPictures.then(job)
+    afterPictures = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
   }
 
   async function afterPicture(s: Site, id: string) {
@@ -1658,34 +1652,30 @@ export function createCore(host: Host): Core {
     const shot = s.review.note(id)?.shot
     if (!p || !shot) return
     // A note taken back meanwhile has nothing to show: the area is as it was before it.
-    const here = () => page === p && site === s && s.review.note(id)?.status === "done" && !s.review.note(id)?.takenBack && samePage(p.state().url, shot.url)
-    // It waits on the page's frames (two, with the layer hidden), in a hidden window too.
-    const frames = p.holdFrames()
+    const stillHere = () => page === p && site === s && s.review.note(id)?.status === "done" && !s.review.note(id)?.takenBack && samePage(p.state().url, shot.url)
     try {
-      await sleep(AFTER_WAIT)
-      for (let i = 0; i < AFTER_TRIES && here() && (p.state().loading || (await p.busy())); i++) await sleep(500)
-      if (!here() || p.state().loading) return
-      await sleep(AFTER_SETTLE)
       const v = shot.viewport
-      if (!here() || (await pageFrame(p)) !== v.w) return
-      let frame: Frame | undefined
-      try {
-        // Without an answer nothing says the layer is hidden and the page in place: no picture then.
-        if ((await pageFrame(p, { hold: true, scroll: [Number(v.scrollX), Number(v.scrollY)] })) !== undefined) frame = await p.capture()
-      } finally {
-        // Given back in any case: the overlay may have done it and only its answer was lost.
-        void pageFrame(p, { hold: false })
-      }
+      const frame = await settledCapture(p, pageFrame, { scroll: [Number(v.scrollX), Number(v.scrollY)], width: v.w, stillHere })
       if (!frame) return
       // The page has its scroll back while the picture is cut: only the area is kept.
       const file = await notePicture(frame, { bounds: shot.bounds, viewport: v }, s.review.note(id)?.n ?? 0)
       if ((await noteShots.save(id, "after", file.uri)) && s.review.mark(id, { pictures: "both" })) changed(s)
     } catch (err) {
       log("warn", "no picture of the note's area after the agent was done", say(err))
-    } finally {
-      frames()
     }
   }
+
+  // ── the page before and after a turn (turn-pictures.ts) ─────────────────────────────────────────
+  const turnPictures = createTurnPictures({
+    page: () => page,
+    site: () => site,
+    boardOpen: () => !!board,
+    shots: noteShots,
+    frame: (p, ask) => pageFrame(p, ask),
+    serial: oneAtATime,
+    changed: (s) => changed(s),
+    log,
+  })
 
   // ── the board (board.ts) ────────────────────────────────────────────────────────────────────────
 
@@ -1709,89 +1699,6 @@ export function createCore(host: Host): Core {
       { label: `${phone().name} · dark`, address: url, width: w, height: h, theme: "dark", row },
       { label: "Desktop · dark", address: url, width: BOARD_DESKTOP, theme: "dark", row },
     ]
-  }
-
-  // ── the page before and after a turn ────────────────────────────────────────────────────────────
-  // Beside a note's own area: the whole page as it was shown when the turn the note ran in began,
-  // and once that turn had ended and the page had settled, at the same size and scroll, for the
-  // window to compare (a line to scrub, a fade, what changed). Taken of the page under review
-  // only, while it is on the site of the conversation, not mid-note (the layer could not be
-  // hidden), and not while the board is open (the page is hidden then). A turn the agent is handed
-  // right after another begins with the picture the last one ended with: the page is not settled
-  // the moment the next message goes. Kept with each note that finished in the turn
-  // (shots.ts: page-before, page-after), so they outlive a restart and go with the note.
-
-  type PageShot = { uri: string; scroll: [number, number]; width: number; url: string }
-  /** By conversation: the picture its turn under way began with (one being taken, maybe). */
-  const turnShots = new Map<string, Promise<PageShot | undefined>>()
-
-  /** The page as it is shown now (`at`: scrolled where that one was, and only at its width), with
-   *  the layer hidden for the two frames it takes. Undefined when it can't be taken. */
-  async function pageShot(p: Page, at?: PageShot): Promise<PageShot | undefined> {
-    if (board) return undefined
-    const frames = p.holdFrames()
-    try {
-      if (p.state().loading || (await p.busy())) return undefined
-      const where = at ? undefined : await p.scrolled()
-      const scroll: [number, number] = at ? at.scroll : where ? [where.x, where.y] : [0, 0]
-      let frame: Frame | undefined
-      let width: number | undefined
-      try {
-        width = await pageFrame(p, { hold: true, ...(at ? { scroll } : {}) })
-        if (width !== undefined && (!at || width === at.width)) frame = await p.capture()
-      } finally {
-        void pageFrame(p, { hold: false })
-      }
-      if (!frame || width === undefined || frame.getSize().width < 1) return undefined
-      return { uri: `data:image/jpeg;base64,${frame.toJPEG(82).toString("base64")}`, scroll, width, url: p.state().url }
-    } catch (err) {
-      log("warn", "no picture of the page at a turn's edge", say(err))
-      return undefined
-    } finally {
-      frames()
-    }
-  }
-
-  /** The page once a turn's changes have reached it: after the rebuild and the reload, settled. */
-  async function settledShot(s: Site, before: PageShot | undefined): Promise<PageShot | undefined> {
-    const p = page
-    if (!p) return undefined
-    const here = () => page === p && site === s && !board && (!before || samePage(p.state().url, before.url))
-    await sleep(AFTER_WAIT)
-    for (let i = 0; i < AFTER_TRIES && here() && (p.state().loading || (await p.busy())); i++) await sleep(500)
-    if (!here() || p.state().loading) return undefined
-    await sleep(AFTER_SETTLE)
-    return here() ? pageShot(p, before) : undefined
-  }
-
-  /** A turn's edge (turnEdge's), for the pictures: `finished`, the notes that ran in the turn it ends. */
-  function turnPictureEdge(s: Site, session: string, edge: "start" | "next" | "end", finished: string[]) {
-    const was = turnShots.get(session)
-    if (edge === "start" && was) return
-    let after: Promise<PageShot | undefined> | undefined
-    if (was && edge !== "start") {
-      after = was.then((before) => {
-        if (!before || !finished.length) return undefined
-        // One at a time with the notes' own pictures: each scrolls the page.
-        const job = afterPictures.then(() => settledShot(s, before)).catch(() => undefined)
-        afterPictures = job.then(() => undefined)
-        return job
-      })
-      void Promise.all([was, after]).then(async ([before, done]) => {
-        if (!before || !done) return
-        for (const id of finished) {
-          if (!s.review.note(id)) continue
-          const kept = (await noteShots.save(id, "page-before", before.uri)) && (await noteShots.save(id, "page-after", done.uri))
-          if (kept && s.review.mark(id, { compare: true })) changed(s)
-        }
-      })
-    }
-    turnShots.delete(session)
-    if (edge === "end") return
-    // The next turn begins where the last one ended, once that is settled; a first one, now.
-    const p = page
-    const start = after ? after.then((x) => x ?? (p && page === p && site === s ? pageShot(p) : undefined)) : s === site && p ? pageShot(p) : Promise.resolve(undefined)
-    turnShots.set(session, start)
   }
 
   // ── the repo: its branch, and what is not committed ─────────────────────────────────────────────
