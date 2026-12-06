@@ -1,6 +1,6 @@
 // The takes of an ask (main/takes.ts), as a row under the top bar: each take's number, agent and
-// state; a press (or its number key, while the window has the keyboard and no field does) shows
-// it in the page, 0 or Esc the site as it was; Keep brings the one shown into the project, Drop
+// state; a press (or its number key, while no field has the keyboard: the page's overlay sends
+// the key when the page has it, core.ts "take") shows it in the page, 0 or Esc the site as it was; Keep brings the one shown into the project, Drop
 // all ends them. Side-by-side panes are the window's board's, fed from main's list.
 import { For, Show, onCleanup, onMount } from "solid-js"
 import { takePanes, type TakeRow } from "../shared/types"

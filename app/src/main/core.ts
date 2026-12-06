@@ -677,6 +677,9 @@ export function createCore(host: Host): Core {
    *  (heldSessions): push() draws them again when that changes, since the asks come and go in
    *  many places, and each of them pushes. */
   let heldDrawn = ""
+  /** The takes as the page's overlay was last told them ("takes": their number keys work there
+   *  too); "" for a new document, which is told them again. */
+  let takesTold = ""
   function push() {
     if (pushing) return
     pushing = true
@@ -686,6 +689,12 @@ export function createCore(host: Host): Core {
       if (held !== heldDrawn) {
         heldDrawn = held
         if (site) page?.send({ type: "pins", pins: pinsOf(site.review) })
+      }
+      const t = takes.state()
+      const told = { type: "takes" as const, count: t?.takes.length ?? 0, shown: t?.shown ?? 0 }
+      if (`${told.count}:${told.shown}` !== takesTold && (takesTold || told.count)) {
+        takesTold = `${told.count}:${told.shown}`
+        page?.send(told)
       }
       const state = snapshot()
       // A phone's page in Preview takes the mouse as a finger; in a mode the overlay needs the
@@ -2197,6 +2206,7 @@ export function createCore(host: Host): Core {
         pageEdits = 0
         // Nor has it placed any pin yet: what the document before said is not this one's.
         review.setUnplaced([])
+        takesTold = "" // (told by the push below)
         page?.send({ type: "state", enabled: review.enabled, draft: review.draft, pins: pinsOf(review), templates: NOTE_TEMPLATES })
         // The docks the window draws: none of the overlay's own for those, from the first frame.
         if (docks.length) page?.send({ type: "docks", hosted: [...docks] })
@@ -2218,6 +2228,12 @@ export function createCore(host: Host): Core {
         // A pin was clicked on the page: the window shows that note. Only an id we know goes on.
         if (typeof msg.id === "string" && review.note(msg.id)) host.emit("note", { id: msg.id })
         return
+      case "take": {
+        // A take's number key with the keyboard in the page (input.js): as in the window.
+        const n = (msg as { n?: unknown }).n
+        if (takes.state() && typeof n === "number" && Number.isInteger(n) && n >= 0) void commands.showTake(n)
+        return
+      }
       case "panel":
         // A hosted pane's view, or a ping's answer: the window's to read, carried as it came.
         // (What is in it is the page's: the window draws it as text.)

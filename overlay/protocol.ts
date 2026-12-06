@@ -281,6 +281,9 @@ export type PageMessage =
   /** Edit's states stage (S) is up, its copies made anew, or down: the app forces, over the page's
    *  debugger, the pseudo-classes each element with `data-b42f` names (CSS.forcePseudoState). */
   | { type: "states"; on: boolean }
+  /** A take's number key (1..N; 0, or Esc in Preview, for the site as it was) pressed while the
+   *  page has the keyboard, takes are open ("takes") and no field has it: as the window's own key. */
+  | { type: "take"; n: number }
 
 /** host → page: window.__b42.receive(msg), the message or its JSON. */
 export type HostMessage =
@@ -316,6 +319,9 @@ export type HostMessage =
   /** The page is shown as a phone's (PhoneEdge: what of the phone to draw over it), or not (null:
    *  nothing). Sent after "ready" and whenever it changes. */
   | { type: "device"; phone: PhoneEdge | null }
+  /** Takes are open (`count` of them, `shown` the one in the page, 0 for none), or not (count 0):
+   *  the overlay sends "take" for their number keys. Sent after "ready" and whenever it changes. */
+  | { type: "takes"; count: number; shown: number }
 
 /** What of a phone the overlay draws over its page, which the host shows running to the screen's
  *  bottom edge and cannot draw over: the home indicator, and the screen's two bottom corners.

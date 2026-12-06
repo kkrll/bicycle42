@@ -793,3 +793,57 @@ test("an area selects what is inside it on a page of more than 10,000 elements",
   assert.equal((await notes(page))[0].targets.length, 5);
   await page.close();
 });
+
+test("takes open: their number keys work with the keyboard in the page (1..N, 0; Esc in Preview), not in a field of the page's or the layer's", async () => {
+  const { page, f } = await open();
+  await f.evaluate(() => {
+    const was = window.__review;
+    window.__takes = [];
+    window.__review = (s) => {
+      const m = JSON.parse(s);
+      if (m.type === "take") window.__takes.push(m.n);
+      else was(s);
+    };
+  });
+  const takes = () => f.evaluate(() => window.__takes);
+  const tell = (count, shown) => f.evaluate((m) => window.__b42.receive(m), { type: "takes", count, shown });
+  // Preview, the keyboard in the page
+  await clickAt(page, f, "#cta");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__harness.draft === null);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__harness.enabled === false);
+  await clickAt(page, f, "#menu");
+  const keys = await f.evaluate(() => window.pageKeys);
+  await page.keyboard.press("2"); // (no takes: the page's key)
+  assert.deepEqual(await takes(), []);
+  assert.equal(await f.evaluate(() => window.pageKeys), keys + 1);
+  await tell(3, 0);
+  await page.keyboard.press("2");
+  await page.keyboard.press("7"); // (no take 7: the page's)
+  assert.deepEqual(await takes(), [2]);
+  assert.equal(await f.evaluate(() => window.pageKeys), keys + 2, "the take's key does not reach the page");
+  await tell(3, 2);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await takes(), [2, 0]);
+  // in the page's field: typed there
+  await clickAt(page, f, 'input[name="email"]');
+  await page.keyboard.press("1");
+  assert.equal(await f.evaluate(() => document.querySelector('input[name="email"]').value), "1");
+  assert.deepEqual(await takes(), [2, 0]);
+  // Annotate: in the note's field, typed there; outside it, the take; Esc is the mode's
+  await page.keyboard.press(`${MOD}+KeyU`);
+  await page.waitForFunction(() => window.__harness.enabled === true);
+  await clickAt(page, f, "#cta");
+  assert.equal(await cardOpen(f), true);
+  await page.keyboard.press("3");
+  assert.deepEqual(await takes(), [2, 0]);
+  await page.keyboard.press("Escape"); // (the card goes)
+  await page.waitForFunction(() => window.__harness.draft === null);
+  await page.keyboard.press("1");
+  assert.deepEqual(await takes(), [2, 0, 1]);
+  await tell(0, 0);
+  await page.keyboard.press("1");
+  assert.deepEqual(await takes(), [2, 0, 1]);
+  await page.close();
+});

@@ -39,6 +39,7 @@ export const S = {
   menuAt: 0,
   undo: null, // a note dropped with Esc, restorable for a few seconds
   unplaced: "",
+  takes: { count: 0, shown: 0 }, // the host's takes, for their number keys (input.js)
 };
 
 export const SVG = "http://www.w3.org/2000/svg"; // the namespace of the layer's own SVG elements
