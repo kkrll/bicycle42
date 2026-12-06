@@ -9,7 +9,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { Shortcut } from "../shared/types"
 import { timing as acpTiming, type Transport } from "./acp"
-import { createBoard } from "./board"
+import { createBoard, type BoardKey } from "./board"
 import { createCore } from "./core"
 import { createExtensions } from "./extensions"
 import { createPage, holdDownloadsIn, type PageView, zoomKeyOf } from "./page"
@@ -90,7 +90,10 @@ const core = createCore({
   ...(testAgent ? { agentTransport: testAgent } : {}),
   board(panes, o) {
     if (!window || window.isDestroyed()) throw new Error("The window is gone.")
-    return createBoard(window, { ...o, panes, preload: path.join(__dirname, "board-preload.cjs"), log })
+    const win = window
+    // The board's own keys pressed in a live frame, and a pinch over one: the window's to do.
+    const onKey = (key: BoardKey) => (key === "close" ? o.onKey(key) : win.isDestroyed() || win.webContents.send("b42:shortcut", `board-${key}` satisfies Shortcut))
+    return createBoard(window, { ...o, onKey, panes, preload: path.join(__dirname, "board-preload.cjs"), log })
   },
   log,
 })

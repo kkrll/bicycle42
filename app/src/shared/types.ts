@@ -613,7 +613,7 @@ export type TakesState = {
   busy?: "keeping" | "dropping"
 }
 
-/** A live pane of a take, for a board that lays out several. */
+/** A live frame of a take, for a board that lays out several. */
 export type TakePane = BoardPane
 
 /** The takes that are ready, as a board's panes. */
@@ -627,17 +627,36 @@ export type UpdateInfo = { version: string; status: "downloading" | "ready" | "m
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
-/** One pane of the board (Commands.openBoard): a live page at `address`, laid out `width` CSS
- *  pixels wide (a phone's when it is PHONE_WIDEST or narrower; absent: as wide as its pane), with
- *  `prefers-color-scheme` set to `theme` (absent: the system's). The board is any list of these:
- *  the open page four ways is one caller, variations of a change at addresses of their own another. */
-export type BoardPane = { label: string; address: string; width?: number; theme?: "light" | "dark" }
-/** At most this many panes: each is a whole page, with a renderer of its own. */
-export const BOARD_MAX = 4
-/** A pane this wide or narrower is laid out as a phone's (a mobile viewport, its meta tag counted). */
+/** One frame of the board (Commands.openBoard): a live page at `address`, laid out `width` CSS
+ *  pixels wide (a phone's when it is PHONE_WIDEST or narrower; absent: a desktop's,
+ *  BOARD_DESKTOP) and `height` tall (absent: frameSize's), with `prefers-color-scheme` set to
+ *  `theme` (absent: the system's), in the row of the canvas named `row` (BOARD_ROWS). The board
+ *  is any list of these: the open page four ways is one row, the site's other pages another,
+ *  variations of a change at addresses of their own another. */
+export type BoardPane = { label: string; address: string; width?: number; height?: number; theme?: "light" | "dark"; row?: string }
+/** At most this many frames are live at once: each is a whole page, with a renderer of its own.
+ *  The others are pictures of themselves. */
+export const BOARD_LIVE = 4
+/** At most this many frames on the canvas. */
+export const BOARD_FRAMES = 40
+/** The width the board lays a desktop's frame out at. */
+export const BOARD_DESKTOP = 1280
+/** The board's rows, by name. Frames of a row scroll and follow links together (the same page,
+ *  however it is shown), but for the rows in BOARD_APART: different pages. */
+export const BOARD_ROWS = { page: "This page", pages: "Pages", takes: "Takes", chosen: "Side by side", added: "Added" } as const
+export const BOARD_APART: readonly string[] = [BOARD_ROWS.pages, BOARD_ROWS.added]
+/** A frame's size on the board's canvas: its page's layout, in CSS px. */
+export function frameSize(p: Pick<BoardPane, "width" | "height">): { width: number; height: number } {
+  const width = p.width ?? BOARD_DESKTOP
+  return { width, height: p.height ?? Math.round(width <= PHONE_WIDEST ? (width * PHONE.height) / PHONE.width : (width * 10) / 16) }
+}
+/** A frame this wide or narrower is laid out as a phone's (a mobile viewport, its meta tag counted). */
 export const PHONE_WIDEST = 600
-/** A pane of the open board, as it stands: where its page is now. */
-export type BoardPaneState = BoardPane & { url: string; loading: boolean; error?: string }
+/** A frame of the open board, as it stands: where its page is now, whether its page is live and
+ *  shown now (`live`; otherwise the window draws its picture), and its picture: `shot` counts
+ *  the pictures taken (absent: none yet; `Commands.boardPicture` hands the last), `cover` how
+ *  much of the frame's height, from its top, the picture shows. */
+export type BoardPaneState = BoardPane & { url: string; loading: boolean; error?: string; live: boolean; shot?: number; cover?: number }
 
 export type DirEntry = { name: string; path: string }
 
@@ -648,15 +667,21 @@ export type Commands = {
   reload(): void
   back(): void
   forward(): void
-  /** The board: these panes live side by side, scrolling and navigating together, the page under
-   *  review hidden meanwhile. Without panes, the open page four ways: a phone's and a desktop's,
-   *  light and dark. Up to BOARD_MAX; one open already is closed first. */
+  /** The board: a canvas of live frames in rows, the page under review hidden meanwhile. Its
+   *  rows: `panes` as a row of their own when given (Takes, when they are the ready takes), the
+   *  open page four ways (a phone's and a desktop's, light and dark), the site's other pages
+   *  linked from it, and the ready takes. One open already is closed first. */
   openBoard(panes?: BoardPane[]): void
+  /** Adds a frame to the open board, in its row "Added". */
+  addBoardFrame(pane: BoardPane): void
+  /** The last picture of the board's frame `i` (a JPEG's data: address), or null. */
+  boardPicture(i: number): string | null
   /** Closes the board. `pick`: that pane's page (where it is, scrolled as it is, a phone's or a
    *  desktop's as it is laid out) becomes the page under review. */
   closeBoard(pick?: number): void
-  /** Where each of the board's panes sits inside the window, in CSS pixels, in the panes' order;
-   *  null hides one (or, for the list, all of them: something of the window's is over them). */
+  /** Where each of the board's frames that is to be live sits inside the window, in CSS pixels,
+   *  in the frames' order; null for one that is a picture (or, for the list, all of them: the
+   *  canvas is moving, or something of the window's is over it). BOARD_LIVE at most are live. */
   setBoardBounds(bounds: Array<Rect | null> | null): void
   /** Where the page sits inside the window, in CSS pixels. `null` hides it (a dialog is open). */
   setPageBounds(bounds: Rect | null): void
@@ -847,7 +872,7 @@ export type CommandName = keyof Commands
  *  mod+shift+C, the page's address already copied by the main process (the window, without the
  *  focus, could not write the clipboard), for the window to say so. The app's menu sends some
  *  too, and "stop" (as the message box's Stop) and "show-keys" (the sheet of keys). */
-export type Shortcut = "focus-url" | "toggle-panel" | "focus-chat" | "url-copied" | "stop" | "show-keys" | "board"
+export type Shortcut = "focus-url" | "toggle-panel" | "focus-chat" | "url-copied" | "stop" | "show-keys" | "board" | "board-fit" | "board-actual" | "board-move"
 
 /** Main → window: the reviewer clicked a note's pin on the page. */
 export type NoteFocus = { id: string }

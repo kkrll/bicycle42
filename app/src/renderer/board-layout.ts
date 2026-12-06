@@ -1,43 +1,108 @@
-// Where the board's panes go (board.tsx): pure, so it can be tested.
+// Where the board's frames go on its canvas, and how the canvas is seen (board.tsx): pure, so it
+// can be tested.
+//
+// The canvas has a space of its own, in CSS pixels of the pages: a frame is as big there as its
+// page is laid out (a desktop's 1280 wide, a phone's 390 or so; frameSize in shared/types.ts).
+// The window sees it through a camera: a point p of the canvas is at p·zoom + (x, y) in the room.
 
 import type { Rect } from "../shared/types"
 
-/** The panes in rows, in order, each pane's page box as wide as its `aspect` (width over height)
- *  says at its row's height, every pane with a head `head` px tall above its box, `gap` px
- *  between panes and rows, the whole centred in `room`. Of the ways to split them into rows
- *  (1, 2, … rows of as many each as it takes), the one that gives the pages the most area. The
- *  rectangles are the page boxes, without their heads. */
-export function boardLayout(aspects: number[], room: { width: number; height: number }, gap = 12, head = 28): Rect[] {
-  const n = aspects.length
-  if (!n || room.width <= 0 || room.height <= 0) return []
-  let best: { area: number; rows: Array<{ from: number; to: number; h: number }> } | undefined
-  for (let r = 1; r <= n; r++) {
-    const per = Math.ceil(n / r)
-    const rows: Array<{ from: number; to: number; h: number }> = []
-    for (let from = 0; from < n; from += per) rows.push({ from, to: Math.min(n, from + per), h: 0 })
-    const tall = (room.height - gap * (rows.length - 1)) / rows.length - head
-    if (tall <= 0) continue
-    let area = 0
-    for (const row of rows) {
-      const sum = aspects.slice(row.from, row.to).reduce((a, b) => a + b, 0)
-      const wide = room.width - gap * (row.to - row.from - 1)
-      row.h = Math.max(0, Math.min(tall, wide / sum))
-      area += sum * row.h * row.h
-    }
-    if (!best || area > best.area + 0.5) best = { area, rows }
+/** Canvas units between frames of a row, and between rows (below a row's name). */
+export const FRAME_GAP = 64
+export const ROW_GAP = 120
+/** Canvas units a row's name takes above its frames (drawn in the window's own size, but it needs
+ *  the room at every zoom: this is the room at zoom 1). */
+export const ROW_HEAD = 120
+
+export type Camera = { x: number; y: number; zoom: number }
+export const ZOOM_MIN = 0.05
+export const ZOOM_MAX = 2
+
+export type CanvasLayout = {
+  /** Each frame's place, in the frames' order. */
+  frames: Rect[]
+  /** Each row's name and where its name goes (the top left of its head). */
+  rows: Array<{ name: string; x: number; y: number }>
+  /** All of it. */
+  bounds: Rect
+}
+
+/** The frames in rows, in the order their rows first appear: each row left to right, top-aligned,
+ *  under its name. */
+export function canvasLayout(frames: Array<{ row: string; width: number; height: number }>): CanvasLayout {
+  const order: string[] = []
+  for (const f of frames) if (!order.includes(f.row)) order.push(f.row)
+  const out: Rect[] = new Array(frames.length)
+  const rows: CanvasLayout["rows"] = []
+  let y = 0
+  let wide = 0
+  for (const name of order) {
+    rows.push({ name, x: 0, y })
+    let x = 0
+    let tall = 0
+    frames.forEach((f, i) => {
+      if (f.row !== name) return
+      out[i] = { x, y: y + ROW_HEAD, width: f.width, height: f.height }
+      x += f.width + FRAME_GAP
+      tall = Math.max(tall, f.height)
+    })
+    wide = Math.max(wide, x - FRAME_GAP)
+    y += ROW_HEAD + tall + ROW_GAP
   }
-  if (!best) return []
-  const out: Rect[] = []
-  const total = best.rows.reduce((t, row) => t + row.h + head, 0) + gap * (best.rows.length - 1)
-  let y = Math.max(0, (room.height - total) / 2)
-  for (const row of best.rows) {
-    const widths = aspects.slice(row.from, row.to).map((a) => Math.floor(a * row.h))
-    let x = Math.max(0, (room.width - widths.reduce((a, b) => a + b, 0) - gap * (widths.length - 1)) / 2)
-    for (const w of widths) {
-      out.push({ x: Math.round(x), y: Math.round(y + head), width: w, height: Math.floor(row.h) })
-      x += w + gap
-    }
-    y += row.h + head + gap
-  }
+  return { frames: out, rows, bounds: { x: 0, y: 0, width: Math.max(0, wide), height: Math.max(0, y - ROW_GAP) } }
+}
+
+export const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
+
+/** The camera that shows `r` whole in `room`, centred, `pad` px of the room around it, no larger
+ *  than `most`. */
+export function fitCamera(r: Rect, room: { width: number; height: number }, pad = 32, most = 1): Camera {
+  if (r.width <= 0 || r.height <= 0 || room.width <= 0 || room.height <= 0) return { x: pad, y: pad, zoom: 1 }
+  const zoom = clampZoom(Math.min(most, (room.width - 2 * pad) / r.width, (room.height - 2 * pad) / r.height))
+  return { zoom, x: (room.width - r.width * zoom) / 2 - r.x * zoom, y: (room.height - r.height * zoom) / 2 - r.y * zoom }
+}
+
+/** The camera zoomed to `zoom` with the room's point `at` staying where it is (under the pointer). */
+export function zoomAt(c: Camera, zoom: number, at: { x: number; y: number }): Camera {
+  const z = clampZoom(zoom)
+  const k = z / c.zoom
+  return { zoom: z, x: at.x - (at.x - c.x) * k, y: at.y - (at.y - c.y) * k }
+}
+
+/** A canvas rectangle where the camera puts it in the room. */
+export function onScreen(r: Rect, c: Camera): Rect {
+  return { x: r.x * c.zoom + c.x, y: r.y * c.zoom + c.y, width: r.width * c.zoom, height: r.height * c.zoom }
+}
+
+/** The smallest zoom at which a frame is worth a live page: below it, text is too small to read
+ *  and a picture shows as much. */
+export const LIVE_ZOOM = 0.25
+/** At least this much of a live frame's height is in the room (window px). */
+const LIVE_TALLEST_CUT = 120
+
+/** Which frames go live at rest, `most` at most, nearest the middle of the room first: those the
+ *  room shows whole across and from their top (a live page can't be cut at its left, right or
+ *  top: it would be laid out narrower, or start lower, than its picture), at LIVE_ZOOM or more.
+ *  Its bottom may be cut: the page's view is then as tall as the room shows, and frames shown
+ *  whole go first. For each frame,
+ *  its view's rectangle in the room, or null. */
+export function liveRects(frames: Rect[], c: Camera, room: { width: number; height: number }, most: number): Array<Rect | null> {
+  const out: Array<Rect | null> = frames.map(() => null)
+  if (c.zoom < LIVE_ZOOM) return out
+  const mid = { x: room.width / 2, y: room.height / 2 }
+  const can = frames
+    .map((f, i) => {
+      const s = onScreen(f, c)
+      if (s.x < -0.5 || s.x + s.width > room.width + 0.5 || s.y < -0.5 || s.y > room.height - LIVE_TALLEST_CUT) return undefined
+      const r = { x: s.x, y: s.y, width: s.width, height: Math.min(s.height, room.height - s.y) }
+      // (Up and down counts thrice: the row across the middle stays together.)
+      const d = Math.hypot(r.x + r.width / 2 - mid.x, 3 * (r.y + r.height / 2 - mid.y))
+      return { i, r, d, cut: r.height < s.height - 0.5 }
+    })
+    .filter((x): x is { i: number; r: Rect; d: number; cut: boolean } => !!x)
+    // Whole frames before those cut at the bottom (the next row peeking in), then the nearest.
+    .sort((a, b) => Number(a.cut) - Number(b.cut) || a.d - b.d)
+    .slice(0, Math.max(0, most))
+  for (const { i, r } of can) out[i] = r
   return out
 }

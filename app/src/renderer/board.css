@@ -1,5 +1,5 @@
-/* The board (board.tsx): over the stage, where the page and its dock were. Each pane is a head
-   and a box; main draws the pane's page inside the box's hairline. */
+/* The board (board.tsx): over the stage, where the page and its dock were. A canvas of frames in
+   rows; each frame is its picture, under the view main draws over it while it is live. */
 .board {
   position: absolute;
   inset: 0;
@@ -13,7 +13,7 @@
 .board-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   height: 36px;
   flex: none;
 }
@@ -32,28 +32,121 @@
   white-space: nowrap;
 }
 
+.board-zoom {
+  font-variant-numeric: tabular-nums;
+  min-width: 48px;
+  justify-content: center;
+}
+
 .board-close {
   gap: 8px;
+}
+
+.board-add-wrap {
+  position: relative;
+}
+
+.board-add-form {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--background-05);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.board-add-address {
+  width: 240px;
+  font: inherit;
+  font-size: var(--text-control);
+  padding: 4px 8px;
+  border: 1px solid var(--background-05);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
+}
+
+.board-add-form select {
+  font: inherit;
+  font-size: var(--text-control);
+  border: 1px solid var(--background-05);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
 }
 
 .board-room {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 
-.board-pane {
+.board-room.dragging {
+  cursor: grabbing;
+}
+
+.board-world {
   position: absolute;
-  display: flex;
-  flex-direction: column;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.board-frame {
+  position: absolute;
+  overflow: hidden;
+  background: var(--background);
+  box-shadow: 0 0 0 1px var(--background-05);
+}
+
+.board-frame.dark {
+  background: #111;
+}
+
+.board-frame img {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+
+.board-error {
+  color: var(--muted);
+  font-size: 28px;
+  padding: 32px;
+  text-align: center;
+}
+
+.board-row-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-weight: 550;
+  font-size: var(--text-control);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .board-head {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 4px;
+  gap: 6px;
+  height: 22px;
+  padding: 0 2px;
   border: 0;
   background: none;
   color: inherit;
@@ -61,8 +154,9 @@
   font-size: var(--text-control);
   text-align: left;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 5px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .board-head:hover {
@@ -81,22 +175,6 @@
   white-space: nowrap;
   min-width: 0;
   flex: 1;
-}
-
-.board-box {
-  border: 1px solid var(--background-05);
-  border-radius: 10px;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: var(--surface);
-}
-
-.board-error {
-  color: var(--muted);
-  font-size: var(--text-control);
-  padding: 12px;
-  text-align: center;
 }
 
 /* Compare (compare.tsx): the page before a turn and after it. */
