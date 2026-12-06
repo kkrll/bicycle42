@@ -1104,12 +1104,20 @@ on its pin and in the chat. A note may be new CSS rules and nothing else.
 takes of one ask (`takes.ts`). Each is a git worktree of the project's repository under
 `takes/` in the data folder, made from a commit of the owner's files as they are (uncommitted
 changes and new files that are not ignored included; the commit is on no branch, and the owner's
-index and branches are not touched); `node_modules` is a link to the owner's (shared: fast,
-and the take's prompt says not to install or remove packages). Each take has its own agent
+index and branches are not touched); `node_modules` is a folder of the take's own whose entries
+are links to the owner's packages (`linkPackages`: scoped `@org` folders one level down, `.bin`
+copied, as its links are relative, pnpm's `.pnpm` linked; ~10 ms for this app's 260 packages),
+so a dependency cache a tool writes there (`.vite`) is the take's, while a package changed through
+a link is the owner's (the take's prompt says not to install or remove packages). Each take has its own agent
 session in its worktree (the agent in use, its events handed to `takes.event` by the
 controller, or another known agent started for the takes alone), told the port to serve on and
 asked for the `SITE:` line, as `startSite` is. Nobody watches a take's conversation, so its
-permission asks are allowed once and its questions dismissed. The window has a row of takes
+questions are dismissed and its permission asks answered by the app: allowed once, unless the ask
+names a path (its locations, the files of its changes) outside the take's worktree, the owner's
+`node_modules` and the system's temporary folder, which is refused. A shell command or a fetch
+names no path and is allowed. Each answer is in the app's log and in the take's conversation (a
+line where it was asked). The worktree shares the owner's `.git`, so a shell command can still
+reach it: the prompt, and this, are the only bounds. The window has a row of takes
 under the top bar (`renderer/takes.tsx`): a button and a number key each show that take in the
 page, which stays the reviewer's site meanwhile (`onPageChange` leaves a take's address alone).
 The number keys work with the keyboard in the page too: the overlay is told the takes
@@ -1117,9 +1125,32 @@ The number keys work with the keyboard in the page too: the overlay is told the 
 **Keep** brings the take's diff into the owner's folder with `git apply` and records it as one
 turn of the open conversation in the app's history, so `/undo` takes it back; then every take's
 session is ended, the processes working in its worktree (its dev server) are ended, and the
-worktree removed. **Drop all** does the same without bringing anything in. A record per set
+worktree removed. A file `git apply` can't write (`--check` does not try) fails the keep after
+the files before it were written: the folder is put back from the snapshot taken before (else
+what came in is recorded as the turn, for `/undo`), the error names the files, and the takes stay
+open. **Drop all** does the same without bringing anything in. A record per set
 (`takes/<id>.json`) is written before the worktrees are made; what a crash or a quit left is
-removed at the next start (`cleanStale`). This computer only, a git repository only.
+removed at the next start (`cleanStale`). A second `start` while one is being made is refused as
+one while a set is open. This computer only, a git repository only.
+
+What runs in a take is ended by `stopProcessesIn`: every process whose working folder is in the
+worktree, each one's descendants (one that went to `/` or another folder), and every process of a
+group led by one of them (a server that went to the background); never the app or what it runs
+under. SIGTERM, then SIGKILL after the grace to each pid still the same process (its start time),
+then whatever still listens on the take's port is found (`/proc/net/tcp`, `lsof -iTCP` on macOS)
+and ended. Linux reads `/proc`; macOS lists with `ps` and `lsof`, read whatever their exit code
+(`lsof` exits 1 with a partial listing); the parsing is pure (`parseLsofCwd`, `parsePs`,
+`parseStat`, `listeningInodes`, `toStop`) and tested with sample output, but has never been run
+on a Mac. On a quit (`dispose`) the processes are ended first (300 ms grace), the sessions ended
+alongside for at most 500 ms more, and the worktrees and the record left for `cleanStale`: the
+quit waits 3 s at most. The log says, per set, its base commit, worktrees and ports; per take that
+ends, the pids found, killed and still alive, and whether its port still answers; failures of
+`git worktree remove`.
+
+Disk: the commit the takes start from holds the owner's uncommitted and new files as objects in
+the owner's `.git`. Nothing refers to it once the set ends, but git has no way to remove one
+object, so it stays until the repository's own `git gc` prunes unreferenced objects (two weeks
+old by default): a 50 MB untracked file grows `.git` by about that much until then.
 `takes.panes()` is the ready takes as `{ label, address }`, for the board's row of takes. A failed
 take says why in its row, and each take's conversation opens from the row to read
 (`takeTranscript`, drawn by the chat's own turns: `ReadTranscript` in `renderer/chat.tsx`).
