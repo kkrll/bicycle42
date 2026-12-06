@@ -580,6 +580,39 @@ export type AppState = {
   context?: { used: number; limit?: number }
   /** A newer release of the app (the packaged app on macOS only): absent while none is known. */
   update?: UpdateInfo
+  /** Variations as isolated takes (main/takes.ts): absent when there are none. */
+  takes?: TakesState
+}
+
+/** One take of an ask: its own agent session in its own copy of the project, served on its own port. */
+export type TakeRow = {
+  id: string
+  /** 1-based: the key that shows it. */
+  n: number
+  label: string
+  /** The agent's name. */
+  agent: string
+  state: "making" | "ready" | "failed" | "kept" | "dropped"
+  /** Where it is served, once ready. */
+  address?: string
+  /** Why it failed, for the person. */
+  error?: string
+}
+
+export type TakesState = {
+  ask: string
+  takes: TakeRow[]
+  /** The take the page shows (its `n`), if one. */
+  shown?: number
+  busy?: "keeping" | "dropping"
+}
+
+/** A live pane of a take, for a board that lays out several. */
+export type TakePane = { label: string; address: string; width?: number; theme?: "light" | "dark" }
+
+/** The takes that are ready, as a board's panes. */
+export function takePanes(t: TakesState | undefined): TakePane[] {
+  return (t?.takes ?? []).flatMap((x) => (x.state === "ready" && x.address ? [{ label: `${x.label} · ${x.agent}`, address: x.address }] : []))
 }
 
 /** A newer release. `ready`: downloaded, put in place by a restart (`Commands.installUpdate`).
@@ -763,6 +796,16 @@ export type Commands = {
   dismissQuestion(id: string): void
   /** Restarts into the downloaded update, or opens the release page when there is none to install. */
   installUpdate(): void
+  // takes (main/takes.ts)
+  /** N takes of one ask (3 when not said), each by its own agent session in its own copy of the
+   *  project: `agents` by id per take, the agent in use where missing. This computer only. */
+  startTakes(input: { ask: string; n?: number; agents?: Array<string | undefined> }): void
+  /** The page shows take `n` (1-based), or with 0 the site it showed before. */
+  showTake(n: number): void
+  /** Brings that take's change into the project (one /undo takes it back) and ends every take. */
+  keepTake(id: string): string
+  /** Ends every take, bringing nothing in. */
+  dropTakes(): void
 }
 
 export type CommandName = keyof Commands

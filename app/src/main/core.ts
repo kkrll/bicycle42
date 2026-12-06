@@ -84,6 +84,7 @@ import { checkHost, connectSsh, ownerOf, type RemoteMachine } from "./ssh"
 import { opsOf } from "./ops"
 import { createSnapshots, EMPTY_TREE, Refused, type Restore, type Reversal, type Snapshots, type Turn } from "./snapshots"
 import { createStore, type SavedServer, type Settings } from "./store"
+import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
 
 type Level = "info" | "warn" | "error"
 
@@ -618,6 +619,7 @@ export function createCore(host: Host): Core {
       ...(backend ? { can: { ...backend.can } } : {}),
       ...(contextShown() ? { context: contextShown() } : {}),
       ...(update ? { update } : {}),
+      ...(takes.state() ? { takes: takes.state() } : {}),
     }
   }
 
@@ -1142,6 +1144,41 @@ export function createCore(host: Host): Core {
   /** How the known agents are started beyond what is installed: which adapters at their newest. */
   const startPrefs = (): StartPrefs => ({ latest: (id) => !!store.settings().agentLatest?.includes(id) })
 
+  // ── takes (takes.ts) ────────────────────────────────────────────────────────────────────────────
+
+  /** The page's address before it showed a take: where it goes back to. */
+  let takesFrom: string | undefined
+  function backFromTakes() {
+    const to = takesFrom
+    takesFrom = undefined
+    if (to !== undefined && page && takes.owns(page.state().url)) page.load(to)
+  }
+  /** The agent a take is made by: the one in use, or another known one on this computer, started
+   *  for the takes alone (its own ledger), its process ended with them. */
+  async function takeAgent(id?: string): Promise<TakeAgent> {
+    const saved = store.settings().server
+    const current = saved && "agent" in saved ? saved.agent : undefined
+    if (!id || id === current) {
+      if (!backend) throw new Error("No agent is connected.")
+      return { id: current ?? "agent", name: serverName() ?? "Agent", backend, shared: true }
+    }
+    const known = KNOWN_AGENTS.find((a) => a.id === id)
+    if (!known) throw new Error(`No agent is called ${id}.`)
+    const line = await prepareStart(id, thisMachine(), startPrefs(), { log })
+    if (!line) throw new Error(`${known.name} is not installed on this computer. ${known.install}.`)
+    const b = createAcp({
+      id: `${id}-takes`,
+      name: known.name,
+      command: line,
+      stateDir: path.join(host.dataDir, "agents"),
+      log,
+      ...(host.agentTransport ? { connect: () => host.agentTransport!(line) } : {}),
+    })
+    await b.info()
+    return { id, name: known.name, backend: b, shared: false }
+  }
+  const takes = createTakes({ dataDir: host.dataDir, agent: takeAgent, log, onChange: () => push() })
+
   /** Which agent a saved one is, what it is called and where it runs: by the reviewer's name for
    *  it, else its own ("Claude Code"; a custom command's program), never by its id. */
   function describe(x: NonNullable<Settings["server"]> & { computer?: string }): Harness {
@@ -1330,6 +1367,8 @@ export function createCore(host: Host): Core {
   // ── backend events ──────────────────────────────────────────────────────────────────────────────
 
   function onBackend(e: BackendEvent) {
+    // A take's conversation is the takes' own (takes.ts), not the reviewer's.
+    if (takes.event(e)) return
     switch (e.type) {
       case "connection": {
         // The agent's computer out of reach, or back, with the agent at work there all along:
@@ -1971,6 +2010,9 @@ export function createCore(host: Host): Core {
   /** The page's state changed: it loads, it is somewhere else. */
   function onPageChange() {
     const url = page?.state().url ?? ""
+    // A take's site is shown in the place of the reviewer's: it is not a site of its own, nor the
+    // address to come back to.
+    if (url && takes.owns(url)) return push()
     if (url) (blocked = undefined), (elsewhere = undefined)
     // The page went somewhere else (another address, or nothing): what it asked for there is not answered.
     if (download && pageAt() !== download.at) dropDownload("the page went elsewhere")
@@ -2379,6 +2421,7 @@ export function createCore(host: Host): Core {
     { name: "rename", description: "Name this conversation: /rename new name", builtin: true },
     { name: "fork", description: "Go on in a copy of this conversation", builtin: true },
     { name: "checkpoint", description: "Mark this point to come back to: /checkpoint name", builtin: true },
+    { name: "takes", description: "Three separate takes of an ask, each in its own copy of the project: /takes ask", builtin: true },
   ]
 
   /** A built-in the backend can't do is not offered: an agent's own command of that name is. */
@@ -2457,6 +2500,10 @@ export function createCore(host: Host): Core {
         throw new Error("The agent is working in this folder. Stop it first, then /redo.")
       await unrestore(dir, r, on)
       return { say: "Brought back what was taken back." }
+    },
+    async takes(_b, _current, args) {
+      await commands.startTakes({ ask: args })
+      return { say: `Making ${MAX_TAKES} takes, each in its own copy of the project. Keys 1 to ${MAX_TAKES} show one once it is ready.` }
     },
     async rename(b, current, args) {
       if (!args) throw new Error("Type the new name after /rename.")
@@ -3269,6 +3316,32 @@ export function createCore(host: Host): Core {
       await need().dismissQuestion(pendingSession(questions, id), id)
       if (questions.delete(id)) push()
     },
+    async startTakes(input) {
+      const dir = site && siteSettings(site.origin)?.directory
+      if (!dir) throw new Error("Open a project's site first: takes are copies of its folder.")
+      if (!machine.local) throw new Error("Takes work only with a project on this computer for now.")
+      if (!backend) throw new Error("Connect an agent first.")
+      await takes.start({ dir, ask: typeof input?.ask === "string" ? input.ask : "", ...(typeof input?.n === "number" ? { n: input.n } : {}), ...(Array.isArray(input?.agents) ? { agents: input.agents.map((a) => (typeof a === "string" ? a : undefined)) } : {}) })
+    },
+    showTake(n) {
+      const to = typeof n === "number" && n > 0 ? takes.show(n) : (takes.show(0), undefined)
+      if (to) {
+        if (!takesFrom) takesFrom = page?.state().url ?? ""
+        return void page?.load(to)
+      }
+      if (n === 0 || !takes.state()) backFromTakes()
+    },
+    async keepTake(id) {
+      if (typeof id !== "string") throw new Error("Which take?")
+      const said = await takes.keep(id, snapshots, session?.id)
+      backFromTakes()
+      showFiles(site)
+      return said
+    },
+    async dropTakes() {
+      await takes.drop()
+      backFromTakes()
+    },
     async installUpdate() {
       if (!host.installUpdate) throw new Error("This copy of the app does not update itself.")
       await host.installUpdate()
@@ -3349,6 +3422,7 @@ export function createCore(host: Host): Core {
     },
     start() {
       void reconnectSaved()
+      void takes.cleanStale().catch((err) => log("warn", "can't remove takes left from before", say(err)))
       if (store.readOnly)
         host.dialog({
           type: "warning",
@@ -3366,6 +3440,7 @@ export function createCore(host: Host): Core {
       const away = [...remotes.values()]
       remotes.clear()
       return Promise.all([
+        takes.dispose().catch((err) => log("warn", "can't end the takes", say(err))),
         outboxFiles.idle(),
         noteShots.idle(),
         Promise.all(finishing)

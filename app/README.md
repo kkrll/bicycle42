@@ -143,6 +143,7 @@ src/main/chat-items.ts  what a conversation is built with: a user message, a run
 src/main/patch.ts       an edit's old and new text as a unified diff (ACP says edits that way)
 src/main/asks.ts        what the app itself asks the agent (site, commit, take back), what it tells it, and the line the chat shows for it
 src/main/snapshots.ts   the app's own file history: a shadow git repository per folder, outside it; snapshots, diffs, exact take-backs
+src/main/takes.ts       variations as isolated takes: a git worktree, an agent session and a port each; keep one (one turn, /undo takes it back) or drop all
 src/main/ops.ts         the work done where the files are (vcs, the history's git side): by the app here, by the helper there, one call each
 src/main/pictures.ts    the conversation's pictures by address (b42-img:), served to the window by main
 src/main/store.ts       settings and notes on disk, versioned, atomic writes off the main thread (flushed at quit)
@@ -430,6 +431,7 @@ src/renderer/paths.ts   a path under the home folder as ~, and cut in the middle
   | `/redo` | brings back the newest take-back the agent was not told of yet |
   | `/rename name` | `rename` |
   | `/fork` | `fork` (where the agent offers it) |
+  | `/takes ask` | three takes of the ask, each in its own worktree and agent session (`takes.ts`, below) |
 
   How full the context is comes from the agent's own count (its `usage_update`: `ContextUse`,
   `AppState.context`), against the window it gives. The window shows it in the message box's
@@ -1095,6 +1097,28 @@ the notes list a canvas note has the sliders icon; its tooltip, and the note's o
 opened, list the edits in words. A canvas note sent without words is called by its edits
 (`3 canvas edits: moved "Card · Pricing", styled "Card · Features", 1 new CSS rule`) in the list,
 on its pin and in the chat. A note may be new CSS rules and nothing else.
+
+## Takes
+
+`/takes <ask>` (or `Commands.startTakes`, with `n` and an agent id per take) makes up to three
+takes of one ask (`takes.ts`). Each is a git worktree of the project's repository under
+`takes/` in the data folder, made from a commit of the owner's files as they are (uncommitted
+changes and new files that are not ignored included; the commit is on no branch, and the owner's
+index and branches are not touched); `node_modules` is a link to the owner's (shared: fast,
+and the take's prompt says not to install or remove packages). Each take has its own agent
+session in its worktree (the agent in use, its events handed to `takes.event` by the
+controller, or another known agent started for the takes alone), told the port to serve on and
+asked for the `SITE:` line, as `startSite` is. Nobody watches a take's conversation, so its
+permission asks are allowed once and its questions dismissed. The window has a row of takes
+under the top bar (`renderer/takes.tsx`): a button and a number key each show that take in the
+page, which stays the reviewer's site meanwhile (`onPageChange` leaves a take's address alone);
+**Keep** brings the take's diff into the owner's folder with `git apply` and records it as one
+turn of the open conversation in the app's history, so `/undo` takes it back; then every take's
+session is ended, the processes working in its worktree (its dev server) are ended, and the
+worktree removed. **Drop all** does the same without bringing anything in. A record per set
+(`takes/<id>.json`) is written before the worktrees are made; what a crash or a quit left is
+removed at the next start (`cleanStale`). This computer only, a git repository only.
+`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes.
 
 ## Not done yet
 

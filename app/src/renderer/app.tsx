@@ -19,6 +19,7 @@ import { frameOf } from "./phone"
 import { StatusStrip, surroundOf } from "./phone-frame"
 import { KeysSheet } from "./keys-sheet"
 import { Switcher } from "./switcher"
+import { TakesRow } from "./takes"
 import { Panel, RepoScreen, countNotes, countWords, shortWords } from "./panel"
 import {
   act,
@@ -626,6 +627,7 @@ function NotesStatus(props: { panelOpen: boolean; showNotes: () => void }) {
 function Strips() {
   return (
     <>
+      <TakesRow />
       <Show when={state.page.download}>
         {(d) => (
           <div class="strip download-ask" role="alert">
