@@ -151,7 +151,7 @@ test("the frames the window asks for are checked: web addresses only, http:// ad
   assert.equal(boardPanes(Array.from({ length: 99 }, () => ({ address: "localhost:1" }))).length, BOARD_FRAMES)
 })
 
-test("the board's rows: the list asked for first (the row of takes when it is the ready takes), the open page four ways, then the ready takes", () => {
+test("the board's rows: what was asked for first (the row of takes, or a list as a row of its own), the open page four ways, then the ready takes", () => {
   const four = [{ label: "Desktop · light", address: "http://localhost:5173/", width: 1280, row: "This page" }]
   const ready = [
     { label: "Take 1 · Claude", address: "http://localhost:4001" },
@@ -168,8 +168,17 @@ test("the board's rows: the list asked for first (the row of takes when it is th
   )
   // From the takes row's "Side by side": the takes first, once.
   assert.deepEqual(
+    boardRows({ takes: true }, four, ready).map((p) => [p.row, p.label]),
+    [
+      ["Takes", "Take 1 · Claude"],
+      ["Takes", "Take 2 · Codex"],
+      ["This page", "Desktop · light"],
+    ],
+  )
+  // A list that happens to be at the takes' addresses is still a list: nothing is guessed from them.
+  assert.deepEqual(
     boardRows(ready, four, ready).map((p) => p.row),
-    ["Takes", "Takes", "This page"],
+    ["Side by side", "Side by side", "This page", "Takes", "Takes"],
   )
   // Any other list: a row of its own.
   assert.deepEqual(

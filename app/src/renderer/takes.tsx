@@ -73,7 +73,7 @@ export function TakesRow() {
                 </span>
               )}
             </For>
-            <button class="btn" disabled={takePanes(t()).length < 2 || !!t().busy} title="The ready takes live, side by side" onClick={() => act("openBoard", takePanes(t()))}>
+            <button class="btn" disabled={takePanes(t()).length < 2 || !!t().busy} title="The ready takes live, side by side" onClick={() => act("openBoard", { takes: true })}>
               Side by side
             </button>
             <button class="btn primary" disabled={!shown() || !!t().busy} title={shown() ? `Bring ${shown()!.label}'s changes into the project` : "Show a take first"} onClick={() => shown() && act("keepTake", shown()!.id)}>

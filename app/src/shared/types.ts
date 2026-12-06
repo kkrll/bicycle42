@@ -635,6 +635,8 @@ export type Rect = { x: number; y: number; width: number; height: number }
  *  is any list of these: the open page four ways is one row, the site's other pages another,
  *  variations of a change at addresses of their own another. */
 export type BoardPane = { label: string; address: string; width?: number; height?: number; theme?: "light" | "dark"; row?: string }
+/** What the takes row's "Side by side" asks of `openBoard`: the ready takes, first. */
+export type BoardTakes = { takes: true }
 /** At most this many frames are live at once: each is a whole page, with a renderer of its own.
  *  The others are pictures of themselves. */
 export const BOARD_LIVE = 4
@@ -685,10 +687,11 @@ export type Commands = {
   back(): void
   forward(): void
   /** The board: a canvas of live frames in rows, the page under review hidden meanwhile. Its
-   *  rows: `panes` as a row of their own when given (Takes, when they are the ready takes), the
-   *  open page four ways (a phone's and a desktop's, light and dark), the site's other pages
-   *  linked from it, and the ready takes. One open already is closed first. */
-  openBoard(panes?: BoardPane[]): void
+   *  rows: what was asked for first (`{ takes: true }`: the ready takes, row Takes; a list of
+   *  panes: a row of their own), the open page four ways (a phone's and a desktop's, light and
+   *  dark), the site's other pages linked from it, and the ready takes (unless they were first).
+   *  One open already is closed first. */
+  openBoard(what?: BoardPane[] | BoardTakes): void
   /** Adds a frame to the open board, in its row "Added". */
   addBoardFrame(pane: BoardPane): void
   /** The last picture of the board's frame `id` (a JPEG's data: address), or null. */

@@ -10,6 +10,7 @@ import path from "node:path"
 import { afterEach, test } from "node:test"
 import { createAcp, timing } from "../src/main/acp"
 import { createSnapshots } from "../src/main/snapshots"
+import { takePanes } from "../src/shared/types"
 import { askPaths, createTakes, listeningInodes, parseLsofCwd, parsePids, parsePs, parseStat, siteSaid, stopProcessesIn, takePrompt, toStop, unwritten, type TakeAgent, type TakesDeps } from "../src/main/takes"
 import { fakeAgent, type FakeAgent } from "./fake-agent"
 
@@ -122,11 +123,12 @@ test("takes: three takes of one ask, each in its own copy with the owner's uncom
   for (const t of rows) {
     const body = await (await fetch(t.address!)).text()
     assert.equal(body, `<h1>Hello, owner</h1>\n<p>take ${t.n}</p>\n`)
-    assert.equal(takes.owns(t.address!), true)
+    assert.equal(takes.which(`${t.address!}deeper/page?x=1`), t.n, "any page of a take's site is that take")
   }
-  assert.equal(takes.owns("http://localhost:1/"), false)
+  assert.equal(takes.which("http://localhost:1/"), undefined)
+  assert.equal(takes.which("not a url"), undefined)
   // The board's list.
-  assert.deepEqual(takes.panes().map((p) => p.label), ["Take 1 · Fake Agent", "Take 2 · Fake Agent", "Take 3 · Fake Agent"])
+  assert.deepEqual(takePanes(takes.state()).map((p) => p.label), ["Take 1 · Fake Agent", "Take 2 · Fake Agent", "Take 3 · Fake Agent"])
   assert.equal(takes.show(2), rows[1]!.address)
   assert.equal(takes.state()!.shown, 2)
   // Each take has the owner's new file and packages (links), and its own worktree.
@@ -264,6 +266,39 @@ test("takes: two starts at once make one set, the other refused, and dropping it
   await takes.drop()
   assert.equal(worktrees(dir), 1)
   assert.deepEqual(fs.readdirSync(path.join(data, "takes")), [])
+})
+
+test("takes: a page at a take's address is known as that take, by its port before it is ready and by its address after", async () => {
+  const fake = fakeAgent()
+  const servers = new Map<string, http.Server>()
+  const ports = new Map<number, number>()
+  let go!: () => void
+  const gate = new Promise<void>((r) => (go = r))
+  fake.onPrompt = async (turn) => {
+    const cwd = fake.sessions.get(turn.session)!.cwd
+    const n = Number(/This is take (\d+) of/.exec(turn.text)?.[1])
+    const port = Number(/on port (\d+)/.exec(turn.text)?.[1])
+    ports.set(n, port)
+    await gate
+    const server = http.createServer((_req, res) => res.end("ok"))
+    await new Promise<void>((r) => server.listen(port, "127.0.0.1", r))
+    servers.set(cwd, server)
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `SITE: http://localhost:${port}/` }, messageId: "m1" })
+  }
+  const { dir, takes } = setup({ fake })
+  cleanups.push(() => servers.forEach((s) => s.close()))
+  await takes.start({ dir, ask: "x", n: 2 })
+  await until(() => ports.size === 2)
+  assert.ok(takes.state()!.takes.every((t) => t.state === "making"))
+  for (const [n, port] of ports) {
+    assert.equal(takes.which(`http://localhost:${port}/`), n, "before it is ready: its port")
+    assert.equal(takes.which(`http://127.0.0.1:${port}/about`), n)
+  }
+  go()
+  await until(() => takes.state()!.takes.every((t) => t.state === "ready"))
+  for (const t of takes.state()!.takes) assert.equal(takes.which(t.address!), t.n, "once ready: its address")
+  await takes.drop()
+  assert.equal(takes.which(`http://localhost:${ports.get(1)}/`), undefined, "dropped: no take")
 })
 
 test("takes: a keep that can't write every file puts the folder back, says which, and leaves the takes open", async () => {

@@ -34,6 +34,7 @@ import type {
   AppState,
   Backend,
   BoardPane,
+  BoardTakes,
   BackendEvent,
   CommandResult,
   ChatEvent,
@@ -206,25 +207,17 @@ export function boardPanes(raw: unknown): BoardPane[] {
   })
 }
 
-/** The board's frames, row by row: `asked` (the window's list) first, as the row of takes when
- *  they are the ready takes, else a row of their own; the open page four ways; the ready takes
- *  (unless they were asked for). Exported for the tests. */
-export function boardRows(asked: BoardPane[], four: BoardPane[], ready: BoardPane[]): BoardPane[] {
-  const areTakes = asked.length > 0 && asked.every((p) => ready.some((t) => sameOrigin(t.address, p.address)))
-  return [
-    ...asked.map((p) => ({ ...p, row: areTakes ? BOARD_ROWS.takes : BOARD_ROWS.chosen })),
-    ...four,
-    ...(areTakes ? [] : ready.map((p) => ({ ...p, row: BOARD_ROWS.takes }))),
-  ]
+/** The board's frames, row by row: what was asked for first (`{ takes: true }`: the ready takes,
+ *  as the row of takes; a list: a row of its own), the open page four ways, then the ready takes
+ *  (unless they came first). Exported for the tests. */
+export function boardRows(asked: BoardPane[] | BoardTakes, four: BoardPane[], ready: BoardPane[]): BoardPane[] {
+  const takes = ready.map((p) => ({ ...p, row: BOARD_ROWS.takes }))
+  if (!Array.isArray(asked)) return [...takes, ...four]
+  return [...asked.map((p) => ({ ...p, row: BOARD_ROWS.chosen })), ...four, ...takes]
 }
 
-function sameOrigin(a: string, b: string): boolean {
-  try {
-    return new URL(/^[a-z]+:\/\//i.test(a) ? a : `http://${a}`).origin === new URL(b).origin
-  } catch {
-    return false
-  }
-}
+/** The window asked for the takes' row (`{ takes: true }`), not a list. */
+const isBoardTakes = (x: unknown): x is BoardTakes => typeof x === "object" && x !== null && !Array.isArray(x) && (x as { takes?: unknown }).takes === true
 
 export function createCore(host: Host): Core {
   const { log } = host
@@ -1220,7 +1213,7 @@ export function createCore(host: Host): Core {
   function backFromTakes() {
     const to = takesFrom
     takesFrom = undefined
-    if (to !== undefined && page && takes.owns(page.state().url)) page.load(to)
+    if (to !== undefined && page && takes.which(page.state().url) !== undefined) page.load(to)
   }
   /** The agent a take is made by: the one in use, or another known one on this computer, started
    *  for the takes alone (its own ledger), its process ended with them. */
@@ -2095,7 +2088,7 @@ export function createCore(host: Host): Core {
     const url = page?.state().url ?? ""
     // A take's site is shown in the place of the reviewer's: it is not a site of its own, nor the
     // address to come back to.
-    if (url && takes.owns(url)) return push()
+    if (url && takes.which(url) !== undefined) return push()
     if (url) (blocked = undefined), (elsewhere = undefined)
     // The page went somewhere else (another address, or nothing): what it asked for there is not answered.
     if (download && pageAt() !== download.at) dropDownload("the page went elsewhere")
@@ -2747,12 +2740,13 @@ export function createCore(host: Host): Core {
       line.cancelled = true
       line.held.cancel()
     },
-    openBoard(panes) {
+    openBoard(what) {
       if (!host.board) throw new Error("This window can't show the board.")
-      // The rows: the list asked for (the ready takes, when it is them), the open page four
+      // The rows: what was asked for (the ready takes, or a list), the open page four
       // ways, the site's other pages (board.ts finds them), the ready takes.
       const four = fourWays()
-      const list = boardRows(panes === undefined ? [] : boardPanes(panes), four, takePanes(takes.state()))
+      const asked = what === undefined ? [] : isBoardTakes(what) ? what : boardPanes(what)
+      const list = boardRows(asked, four, takePanes(takes.state()))
       if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
       const at = page
       closeBoardNow()
@@ -2785,8 +2779,8 @@ export function createCore(host: Host): Core {
       push()
       if (!chosen || !page) return
       // A take's pane: that take is shown, as its number would.
-      const take = takes.state()?.takes.find((t) => t.state === "ready" && t.address && sameOrigin(t.address, chosen.url))
-      if (take) return void commands.showTake(take.n)
+      const take = takes.which(chosen.url)
+      if (take !== undefined) return void commands.showTake(take)
       // The pane chosen is the page under review: where it is, scrolled as it is, laid out as a
       // phone's or a desktop's as it was. (Its colour scheme is the system's again.)
       if (chosen.width) commands.setDevice(chosen.width <= PHONE_WIDEST ? "phone" : "desktop")

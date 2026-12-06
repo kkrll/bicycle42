@@ -48,7 +48,7 @@ const GONE = path.join(ROOT, "gone")
 /** The command the app is given for the fake agent; another word makes another agent. */
 const FAKE = "fake-agent"
 
-async function boot(opts: { settings?: Record<string, unknown>; reviews?: Record<string, unknown>; outbox?: Record<string, unknown>; docks?: Pane[]; agent?: (w: Played) => void; dir?: string; capture?: boolean } = {}) {
+async function boot(opts: { settings?: Record<string, unknown>; reviews?: Record<string, unknown>; outbox?: Record<string, unknown>; docks?: Pane[]; agent?: (w: Played) => void; dir?: string; capture?: boolean; board?: boolean } = {}) {
   const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-ctl-"))
   // What a note sends, as the app left it on disk (src/main/outbox.ts), by the note's id.
   for (const [id, payload] of Object.entries(opts.outbox ?? {})) {
@@ -75,7 +75,7 @@ async function boot(opts: { settings?: Record<string, unknown>; reviews?: Record
   if (!process.env.V) console.log = console.warn = console.error = () => {}
   const shells: TestShell[] = []
   const shellOn = () => {
-    const s = testShell(dir, { docks: opts.docks, capture: opts.capture, agent: (command) => agentOf(command.join(" ")).fa.connect() })
+    const s = testShell(dir, { docks: opts.docks, capture: opts.capture, board: opts.board, agent: (command) => agentOf(command.join(" ")).fa.connect() })
     shells.push(s)
     return s
   }
@@ -1771,11 +1771,11 @@ function gitRepo(name: string) {
 
 /** A site whose folder (20 lines of a.css) is on this computer, its conversation open; the app
  *  keeps its own history of the folder at every turn of the agent's. */
-async function historyOf(opts: { work?: string } = {}) {
+async function historyOf(opts: { work?: string; board?: boolean } = {}) {
   const work = opts.work ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "b42-work-")))
   const css = path.join(work, "a.css")
   if (!fs.existsSync(css)) fs.writeFileSync(css, Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n") + "\n")
-  const h = await boot()
+  const h = await boot({ board: opts.board })
   const root = path.join(h.dir, "snapshots")
   const log = () => {
     // The work folder's own (snapshots.ts: its name, then a hash of its path).
@@ -2324,7 +2324,7 @@ test("file history: the take-back question lists the files it puts back; a stale
 })
 
 test("takes: /takes makes three takes with the agent in use, each in its own copy; the page shows one without leaving the site; Keep brings it in as one turn /undo takes back, and nothing of the takes is left", async () => {
-  const t = await historyOf({ work: gitRepo("takes") })
+  const t = await historyOf({ work: gitRepo("takes"), board: true })
   const { h, s } = t
   const servers: http.Server[] = []
   try {
@@ -2357,6 +2357,17 @@ test("takes: /takes makes three takes with the agent in use, each in its own cop
     const loaded = () => h.page.calls.filter((c) => c[0] === "load").at(-1)?.[1]
     assert.equal(loaded(), take2.address)
     assert.equal(h.snap().takes!.shown, 2)
+    // The takes row's "Side by side": the takes first, as the row of takes; a take's frame chosen
+    // there shows that take, as its number would.
+    await h.cmd("openBoard", { takes: true })
+    const frames = h.snap().board!.panes
+    assert.deepEqual(frames.slice(0, 3).map((p) => [p.row, p.address]), h.snap().takes!.takes.map((x) => ["Takes", x.address]))
+    assert.ok(frames.slice(3).every((p) => p.row !== "Takes"), "the takes once")
+    await h.cmd("closeBoard", frames[2]!.id)
+    assert.equal(h.snap().board, undefined)
+    assert.equal(h.snap().takes!.shown, 3)
+    assert.equal(loaded(), h.snap().takes!.takes[2]!.address)
+    await h.cmd("showTake", 2)
     // The page's overlay is told the takes, so their number keys work with the keyboard in the
     // page: what it sends for one is the window's own key.
     await until(() => h.page.sent.some((m) => m.type === "takes" && m.count === 3 && m.shown === 2))

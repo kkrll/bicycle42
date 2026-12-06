@@ -1154,14 +1154,18 @@ Disk: the commit the takes start from holds the owner's uncommitted and new file
 the owner's `.git`. Nothing refers to it once the set ends, but git has no way to remove one
 object, so it stays until the repository's own `git gc` prunes unreferenced objects (two weeks
 old by default): a 50 MB untracked file grows `.git` by about that much until then.
-`takes.panes()` is the ready takes as `{ label, address }`, for the board's row of takes. A failed
+`takePanes(state)` (shared/types.ts) is the ready takes as `{ label, address }`, for the board's
+row of takes. `takes.which(url)` is the one test of "this page is a take": the take's `n` when the
+address is at a take's origin, or before it is ready at its port on this computer (the page
+showing a take is not another site; a take's frame picked on the board shows that take). A failed
 take says why in its row, and each take's conversation opens from the row to read
 (`takeTranscript`, drawn by the chat's own turns: `ReadTranscript` in `renderer/chat.tsx`).
 
 ### The board
 
 `openBoard` (mod+shift+B) hides the page and shows a canvas of frames in rows (`boardRows` in
-`core.ts`): a list the window asked for first (the takes row's "Side by side": the row of takes),
+`core.ts`): what the window asked for first (the takes row's "Side by side" asks
+`{ takes: true }`: the row of takes; a list of panes: a row of its own),
 the open page four ways, the site's other pages (up to 8 same-origin links found on it once a
 frame of it has loaded, `otherPages` in `board.ts`), the ready takes, and frames added with
 **+** (`addBoardFrame`). A frame is as big on the canvas as its page is laid out (`frameSize`:
