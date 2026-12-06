@@ -2347,6 +2347,11 @@ test("takes: /takes makes three takes with the agent in use, each in its own cop
     h.page.message({ type: "take", n: 2 })
     assert.equal(h.snap().takes!.shown, 2)
     assert.equal(loaded(), take2.address)
+    // A take's conversation, to read from its row.
+    const talk = (await h.cmd("takeTranscript", take2.id)) as Array<{ kind: string; text?: string }>
+    assert.match(talk.find((i) => i.kind === "user")?.text ?? "", /This is take 2 of 3/)
+    assert.ok(talk.some((i) => i.kind === "assistant"))
+    assert.deepEqual(await h.cmd("takeTranscript", "nope"), [])
     assert.equal(h.snap().site?.origin, SITE)
     assert.equal(h.snap().session?.id, s)
     assert.match((await h.cmd("keepTake", take2.id)) as string, /^Kept take 2/)
