@@ -6,6 +6,7 @@ import { applyAll } from "./apply.js";
 import { commit, countEdits, redo, reset, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
+import { staging, toggleStates } from "./states.js";
 import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
 import { editRows, removeEdit } from "./edits.js";
 import { elOf, STAMP, stampSel } from "./stamps.js";
@@ -138,7 +139,7 @@ const pretty = (v) =>
 
 const FULL = "This element's styles are full: shorten them first";
 
-const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch"];
+const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch", "states"];
 
 /** The mode is left: the elements kept here to tell what changed are let go, with the tree's
  *  rows (as those, they would keep what the page throws away afterwards). The view that went
@@ -176,6 +177,7 @@ export function hostView() {
   n.tree = tree(el, read);
   n.hover = C.hover && C.hover.isConnected ? idOf(C.hover) : 0;
   n.batch = batchView();
+  n.states = staging();
   let v = H.view;
   for (let i = 0; v && i < FIELDS.length; i++) if (n[FIELDS[i]] !== v[FIELDS[i]]) v = null;
   if (!v) H.view = { ...n };
@@ -495,6 +497,10 @@ function act(a) {
     }
     case "wrap":
       if (C.sel) wrapSel();
+      break;
+    case "states":
+      // (the key S's: the selection alone with its states, or the page back)
+      if (C.sel || staging()) toggleStates();
       break;
     case "show": {
       // A hidden element back: the unsent batch's "hide" of it is taken out (an undo step).

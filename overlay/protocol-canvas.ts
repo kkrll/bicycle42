@@ -111,6 +111,9 @@ export type CanvasView = {
   hover: number
   /** What the footer says: the batch's edits, undo and redo, the note, a refusal, the state. */
   batch: CanvasBatch
+  /** The states stage is up: the selection alone with its states side by side (the key S, or
+   *  the act "states"). */
+  states: boolean
 }
 
 export type CanvasBatch = {
@@ -192,5 +195,7 @@ export type CanvasAct =
   | { type: "move"; id: number; before: number }
   /** mod+G on the tree: the selection in a new div. */
   | { type: "wrap" }
+  /** The key S: the selection alone with its states side by side, or (while up) the page back. */
+  | { type: "states" }
   /** A hidden row's eye: the element shown again (the unsent batch's "hide" taken out). */
   | { type: "show"; id: number }

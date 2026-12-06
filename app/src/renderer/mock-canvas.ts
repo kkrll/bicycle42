@@ -92,5 +92,6 @@ export function canvasView(list = false): CanvasView {
     tree: { total: ROWS.length, first: 0, rows: ROWS, sel: 7 },
     hover: ROWS[11]!.id,
     batch: { edits: 3, undo: true, redo: false, note: "", msg: "", status: "", ...(list ? { list: EDITS } : {}) },
+    states: false,
   }
 }
