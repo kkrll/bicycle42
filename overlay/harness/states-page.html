@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>States test page</title><style>
+  /* Edit's states stage (canvas-states.test.mjs): a button with its states, a checkbox, a card that clips. */
+  body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, -apple-system, sans-serif; color: #111; background: #fafafa; }
+  .card { width: 260px; padding: 16px; overflow: hidden; border-radius: 12px; background: #1d2433; color: #e8ecf5; }
+  .btn { display: block; padding: 10px 18px; background: #2563eb; color: #fff; border: 0; border-radius: 8px; }
+  .btn:hover { background: rgb(30, 64, 175); }
+  .btn:active { background: rgb(23, 37, 84); }
+  .btn:focus-visible { outline: 3px solid rgb(250, 204, 21); }
+  .btn:disabled { opacity: 0.4; }
+  .card .btn .ic { margin-left: 6px; }
+  label { display: flex; gap: 8px; margin-top: 24px; }
+  label:has(:checked) { color: rgb(22, 163, 74); }
+  p { margin: 24px 0; }
+</style></head><body>
+  <div class="card"><p>Inside a dark card</p><button id="buy" class="btn">Buy <span class="ic">→</span></button></div>
+  <label id="opt"><input type="checkbox" name="opt"> Send me news</label>
+  <p id="words">Plain words, no states.</p>
+</body></html>

@@ -4,6 +4,7 @@ import { redo, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
 import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
+import { leave, staging, toggleStates } from "./states.js";
 import { cancelDrag, modKey } from "./drag.js";
 import { endEdit, hasWords, startEdit } from "./text.js";
 import { flash } from "./bar.js";
@@ -28,6 +29,7 @@ export function cvKey(e) {
   if (e.key === "Escape") {
     block(e);
     if (C.drag) cancelDrag();
+    else if (staging()) leave();
     else if (C.sel) select(null);
     else setMode("notes");
     return;
@@ -64,6 +66,11 @@ export function cvKey(e) {
   if (mod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g" && C.sel) {
     block(e);
     wrapSel();
+    return;
+  }
+  if (!mod(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && (C.sel || staging())) {
+    block(e);
+    toggleStates();
     return;
   }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && C.sel) {

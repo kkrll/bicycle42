@@ -8,10 +8,12 @@ import { syncFields } from "./host.js";
 import { gone } from "./frame.js";
 import { edges, gzEl, handles } from "./mount.js";
 import { kick, pool } from "../render.js";
+import { followSel, sourceOf } from "./states.js";
 import { hostEl } from "../mount.js";
 
 // ── selection and its geometry ──────────────────────────────────────────────────────────────
 export function select(el) {
+  el = sourceOf(el); // (a node of a states copy is the element's own)
   if (C.typeTimer) commit();
   hush();
   C.sel = el || null;
@@ -21,6 +23,7 @@ export function select(el) {
   C.zone = null;
   C.trail = C.deep = null; // (cvWalk and a mod+click say theirs again after this)
   if (el) reveal(el);
+  followSel(el);
   syncFields(true);
   kick();
 }

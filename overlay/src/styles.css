@@ -242,3 +242,10 @@ textarea::placeholder { color: #9ca3af; }
 .m-none.dark { color: rgb(255 255 255 / 0.6); }
 .m-none.dark > b { color: rgb(255 255 255 / 0.92); }
 .m-stage[hidden], .m-none[hidden] { display: none; }
+/* Edit's states stage (canvas/states.js): a label over each box, the chip at the top. */
+.st-labels[hidden], .st-label[hidden] { display: none; }
+.st-label { position: fixed; padding: 0 6px; border-radius: 4px; pointer-events: none; white-space: nowrap;
+  font: 500 11px/18px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; color: rgb(0 0 0 / 0.7); background: rgb(0 0 0 / 0.06); }
+.st-label.same { color: rgb(0 0 0 / 0.4); }
+.st-labels.dark .st-label { color: rgb(255 255 255 / 0.78); background: rgb(255 255 255 / 0.1); }
+.st-labels.dark .st-label.same { color: rgb(255 255 255 / 0.42); }

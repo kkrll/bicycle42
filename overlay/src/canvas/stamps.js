@@ -27,7 +27,7 @@ function pathSel(el) {
   return parts.join(" > ");
 }
 
-const copyNodes = () => new Set(C.copies.values());
+const copyNodes = () => new Set([...C.copies.values(), ...C.stage]);
 
 /** Where an element is, to be found by when its stamp is lost: its path, or, inside a copy, the
  *  copy's stamp and the child indices down from it (`[data-b42e="…"] >> 0 2`): the page's tree

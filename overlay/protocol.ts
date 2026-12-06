@@ -278,6 +278,9 @@ export type PageMessage =
   | ({ type: "panel" } & PanelPart)
   /** The answer to a hosted dock's "ping". */
   | { type: "panel"; panel: Pane; pong: number }
+  /** Edit's states stage (S) is up, its copies made anew, or down: the app forces, over the page's
+   *  debugger, the pseudo-classes each element with `data-b42f` names (CSS.forcePseudoState). */
+  | { type: "states"; on: boolean }
 
 /** host → page: window.__b42.receive(msg), the message or its JSON. */
 export type HostMessage =
