@@ -886,7 +886,7 @@ async function main() {
     check("a failed note puts the order and the text back", (await until(async () => (await order()) === "Free,Pro,Scale" && (await js("document.querySelector('#title').textContent")) === "Simple pricing", 2000)) === true)
     page.send({ type: "pins", pins: [] })
     // ── what admits a note: a real click or Enter, once; the mode is the host's to switch ──────
-    check("the layer says which mode it is in, for the host's switch", same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false }), JSON.stringify(messages.filter((m) => m.type === "mode").at(-1)))
+    check("the layer says which mode it is in, for the host's switch", same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false, edits: 0 }), JSON.stringify(messages.filter((m) => m.type === "mode").at(-1)))
     const realClick = async (at: Pt) => {
       // Real input, as Enter above: only that passes through before-mouse-event.
       wc.sendInputEvent({ type: "mouseMove", x: Math.round(at.x), y: Math.round(at.y) })
@@ -908,11 +908,11 @@ async function main() {
     check("a real click admits one note, not two", count("note") === had + 1)
     page.send({ type: "pins", pins: [] })
     page.send({ type: "mode", mode: "notes" })
-    check("the host's switch goes back to notes, and the layer says so", (await until(() => !inCanvas(), 2000)) === true && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: false }))
+    check("the host's switch goes back to notes, and the layer says so", (await until(() => !inCanvas(), 2000)) === true && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: false, edits: 0 }))
     page.send({ type: "mode", brush: true })
-    check("the host's brush is heard back", (await until(() => same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: true }), 2000)) === true)
+    check("the host's brush is heard back", (await until(() => same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: true, edits: 0 }), 2000)) === true)
     page.send({ type: "mode", mode: "canvas" })
-    check("…and edit mode turns it off", (await until(async () => inCanvas() && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false }), 2000)) === true)
+    check("…and edit mode turns it off", (await until(async () => inCanvas() && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false, edits: 0 }), 2000)) === true)
     wc.sendInputEvent({ type: "keyDown", keyCode: "P", modifiers: [mod] })
     check("mod+P goes back to notes", (await until(() => !inCanvas(), 2000)) === true)
     docks = []

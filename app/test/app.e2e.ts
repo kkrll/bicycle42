@@ -667,7 +667,7 @@ async function main() {
     const listed = items("Review").map((i) => `${i.label}${i.accelerator ? `=${i.accelerator}` : ""}`).join(", ")
     check(
       "the Review menu lists the modes, Draw, the page, the panel, the conversation and Stop, with their keys",
-      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation, Stop the Agent",
+      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Board: Phone and Desktop, Light and Dark=CmdOrCtrl+Shift+B, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation, Stop the Agent",
       listed,
     )
     check("…shown, not bound to the keys", items("Review").every((i) => !i.accelerator || i.registerAccelerator === false))
@@ -1475,7 +1475,7 @@ async function main() {
   check("…with no entrance: it keeps up with the keys", (await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`)) === "none", await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`))
   check(
     '"/" lists the built-in commands first, then the site\'s, and a built-in wins over a same-named one',
-    menu === JSON.stringify(["# Built in", "/compact", "/new", "/undo", "/redo", "/rename", "/fork", "/checkpoint", "# From this project", "/review"]),
+    menu === JSON.stringify(["# Built in", "/compact", "/new", "/undo", "/redo", "/rename", "/fork", "/checkpoint", "/takes", "# From this project", "/review"]),
     menu,
   )
   await typeBox("/comp")
@@ -2729,7 +2729,7 @@ async function main() {
   const partList = (await until(async () => (/A large page/.test(await mlist()) ? mlist() : null), 3000)) ?? ""
   check(
     "a page too large to look at whole: the dock says its list is of a part, lists what plays further down, and calls no keyframes unused",
-    /^#Animations\|spin\|rise\|pulse\|card-in\|/.test(partList) && /#Not seen playing\|wiggle\?Keyframes nothing was seen to play\|A large page/.test(partList) && !/Unused/.test(partList),
+    /^#Animations\|spin\|rise\|pulse\|card-in\|/.test(partList) && /#Not seen playing\d*\|wiggle\?Keyframes nothing was seen to play\|A large page/.test(partList) && !/Unused/.test(partList),
     partList || (await mlist()),
   )
   await js(`document.getElementById("b42-test-many").remove()`)
