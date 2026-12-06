@@ -7,6 +7,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, shell } from "electron"
 import fs from "node:fs"
 import path from "node:path"
+import { accelerator } from "../shared/keys"
 import type { Shortcut } from "../shared/types"
 import { timing as acpTiming, type Transport } from "./acp"
 import { createBoard, type BoardKey } from "./board"
@@ -169,7 +170,7 @@ function menu() {
           { type: "separator" },
           item("Reload the Page", "CmdOrCtrl+R", run("reload")),
           item("Copy the Page's Address", "CmdOrCtrl+Shift+C", copyPageUrl),
-          item("Board: Phone and Desktop, Light and Dark", "CmdOrCtrl+Shift+B", toWindow("board")),
+          item("Board: Phone and Desktop, Light and Dark", accelerator("board"), toWindow("board")),
           item("Go to the Address", "CmdOrCtrl+L", toWindow("focus-url")),
           { type: "separator" },
           item("Show or Hide Notes and Conversation", "CmdOrCtrl+J", toWindow("toggle-panel")),

@@ -19,6 +19,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
+import { isKey } from "../shared/keys"
 import type { Frame } from "./images"
 import { forceStates } from "./force-states"
 import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
@@ -1063,7 +1064,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     const is = (letter: string) => key === letter || input.code === `Key${letter.toUpperCase()}`
     if (input.shift) {
       if (is("c")) opts.onShortcut("copy-url")
-      else if (is("b")) opts.onShortcut("board")
+      else if (isKey("board", input, process.platform === "darwin")) opts.onShortcut("board")
       else return
       event.preventDefault()
       return

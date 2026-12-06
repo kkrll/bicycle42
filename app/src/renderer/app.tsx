@@ -9,6 +9,7 @@
 //   · the panel is being resized (the native view would swallow the drag)
 import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { PHONES, phoneOf, type CaptureKind, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
+import { isKey } from "../shared/keys"
 import { sizeOf } from "../shared/wire"
 import { DockRegion, PhoneAside, dockShown } from "./dock"
 import { DsSpace } from "./ds-space"
@@ -20,7 +21,7 @@ import { frameOf } from "./phone"
 import { StatusStrip, surroundOf } from "./phone-frame"
 import { KeysSheet } from "./keys-sheet"
 import { Switcher } from "./switcher"
-import { TakesRow } from "./takes"
+import { TakesRow, takeBeingRead } from "./takes"
 import { Panel, RepoScreen, countNotes, countWords, shortWords } from "./panel"
 import {
   act,
@@ -1137,14 +1138,29 @@ export function App() {
   }
   /** The board (mod+shift+B): the page four ways, live; again, back to the page. */
   const toggleBoard = () => (state.board ? act("closeBoard") : act("openBoard"))
+  /** Who Esc is for when several things are open, in this order; the first that applies has it,
+   *  and the window does what it says (nothing, for those that close themselves):
+   *   1. a field being typed in: the field's own (the address puts its draft away);
+   *   2. the first run's setup, Settings, the sheet of keys, the switcher: their own (a dialog's);
+   *   3. the board: it closes, from anywhere in the window (a take shown stays shown under it);
+   *   4. a take's conversation being read: the reader's;
+   *   5. a take shown: the site as it was (not with mod or alt held).
+   *  The only window listener for Esc beside the components' own (a menu, a popover, a note's
+   *  view, which come after this one and stand aside when it has taken the key). */
+  const escOwners: Array<[owns: (e: KeyboardEvent) => boolean, run?: () => void]> = [
+    [(e) => typing(e.target)],
+    [() => setup() || settings() || keysOpen() || !!switcherOpen()],
+    [() => !!state.board, () => act("closeBoard")],
+    [() => !!takeBeingRead()],
+    [(e) => !!state.takes?.shown && !e.metaKey && !e.ctrlKey && !e.altKey, () => act("showTake", 0)],
+  ]
   const onKey = (e: KeyboardEvent) => {
-    if (setup() || settings()) return
-    // Esc leaves the board, from anywhere in the window but a field.
-    if (e.key === "Escape" && state.board && !typing(e.target) && !keysOpen() && !switcherOpen()) {
-      e.preventDefault()
-      act("closeBoard")
+    if (e.key === "Escape") {
+      const run = escOwners.find(([owns]) => owns(e))?.[1]
+      if (run) (e.preventDefault(), run())
       return
     }
+    if (setup() || settings()) return
     const key = e.key.toLowerCase()
     // The page is reloaded from the window too (the chat box, the inspector): the keyboard is
     // here more often than in the page, which has the same two keys (main/page.ts).
@@ -1166,7 +1182,7 @@ export function App() {
     if (e.shiftKey) {
       if (e.code === "KeyP") act("toggleBrush")
       else if (e.code === "KeyC") void copyUrl()
-      else if (e.code === "KeyB") toggleBoard()
+      else if (isKey("board", e, mac())) toggleBoard()
       else return
     } else if (mode === "preview") act("toggleReview")
     else if (mode) act("setMode", mode)

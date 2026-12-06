@@ -140,6 +140,7 @@ src/main/ssh.ts         another computer over ssh as a Machine: ControlMaster, t
 src/helper/helper.ts    the app's helper on that computer (dist/helper.cjs): Machine's calls as JSON-RPC, and the agent's process kept with its output while the app is away
 src/shared/wire.ts      the wire between the app and that helper: lines read as bytes and decoded whole, LINE_MAX, the protocol's number
 src/main/model-facts.ts what an agent says of its models beyond their names (OpenCode's model list), how its errors about them read
+src/shared/keys.ts      the keys matched in several places (the board's mod+shift+B, shift+1/0; the takes' digits), named once; one matcher for Electron's Input and a DOM KeyboardEvent; the menu's accelerators
 src/shared/models.ts    how a model is named to the reviewer: its provider when another has its name, its labels (free, alpha)
 src/main/agents.ts      the ACP agents the app knows (Claude Code, Codex, Gemini CLI, OpenCode), how each starts and installs, whether a sign-in is found
 src/main/chat-items.ts  what a conversation is built with: a user message, a run's end, parseNote, reading untrusted JSON
