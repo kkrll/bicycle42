@@ -140,7 +140,8 @@ it would allow is folded away, the first `Enter` shows it. While the agent works
 beside **Send** when you type a follow-up.
 
 **Compare:** once a note's turn has ended and the page has settled, the note keeps the whole page
-as it was shown when the turn began and as it is then, at the same size and scroll. **Compare the
+as it was shown when the turn began and as it is then, at the same size and scroll (a turn of chat
+alone is not pictured, and the notes that finished in one turn share one pair). **Compare the
 page before and after**, in the note, shows them: a line to drag across (`←` `→`), one faded over
 the other, or the page greyed out with every pixel that changed marked.
 

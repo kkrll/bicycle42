@@ -5,9 +5,10 @@
 // frame, so it needs nothing from the page and survives reloads. It runs in the preload's script
 // world (WORLD), which is the page's DOM but not the page's scripts: they can't see the overlay's
 // globals or its way back to the app, window.__review, which sends over IPC. A debugger is
-// attached only while a phone's page is in Preview, for the pointer as a finger (setTouch), and
-// it only ever asks the Emulation domain: the page's console and the rest of its runtime events
-// never reach this process.
+// attached only while a phone's page is in Preview, for the pointer as a finger (setTouch, the
+// Emulation domain), or while Edit's states stage is up (force-states.ts, DOM and CSS), each by a
+// lease on it (debugger-lease.ts): the page's console and the rest of its runtime events never
+// reach this process.
 // This file knows nothing about notes: it hands the overlay's messages to the controller and
 // offers load / capture / send. `Page` is what the controller has of it: what a page under review
 // does, with no word of Electron in it. What is made of Electron (the view) is on `PageView`,
@@ -20,6 +21,7 @@ import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import type { Frame } from "./images"
 import { forceStates } from "./force-states"
+import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
 
 export type PageState = {
   url: string
@@ -570,40 +572,41 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   // The settings are the browser's, kept across documents and renderers; they are said again
   // after each commit all the same (a crashed renderer's, a debugger detached meanwhile). Like
   // the emulation above, never before the view's first commit, nor while its renderer is gone.
-  // Off, the debugger is detached, which undoes all of it; one attached by someone else (a test's
-  // that drives input, say) is used and left attached, told to stop.
+  // The debugger is the page's, shared by lease (debugger-lease.ts) with Edit's states stage. Off,
+  // the finger is told to stop and the lease given back, which detaches the debugger only if
+  // nothing else holds it; one attached by someone else (a test's that drives input, say) is used
+  // and left attached.
   let touch = false
-  /** The view whose debugger this page attached, while it is attached. */
-  let attachedTo: WebContents | undefined
+  /** The finger's lease on the view it was asked of, until it is told to stop. */
+  let touchLease: { w: WebContents; lease: DebuggerLease } | undefined
   let touchRefusedLogged = false
-  /** The view the finger was asked of, until it is told to stop. */
-  let touchedIn: WebContents | undefined
+  const dropTouch = () => {
+    const held = touchLease
+    touchLease = undefined
+    held?.lease.release()
+  }
   const applyTouch = () => {
     if (gone() || !committed || wc.isCrashed()) return
     const w = wc
-    const d = w.debugger
+    // (a lease on another view, or one whose debugger went from under it, holds nothing now)
+    if (touchLease && (touchLease.w !== w || touchLease.lease.lost)) dropTouch()
     // Off, and nothing of ours to undo: nothing is said (not to another's debugger either).
-    if (!touch && (touchedIn !== w || !d.isAttached())) return void (touchedIn = undefined)
-    if (touch && !d.isAttached()) {
+    if (!touch && !touchLease) return
+    if (touch && !touchLease) {
       try {
-        d.attach("1.3")
+        touchLease = { w, lease: leaseDebugger(w.debugger) }
       } catch (err) {
         if (!touchRefusedLogged) log("warn", "page: the debugger would not attach, the pointer stays a mouse", { error: String(err) })
         touchRefusedLogged = true
         return
       }
-      attachedTo = w
-      d.once("detach", () => void (attachedTo === w && (attachedTo = undefined)))
     }
-    if (!touch && attachedTo === w) {
-      attachedTo = touchedIn = undefined
-      d.detach()
-      return
-    }
-    touchedIn = touch ? w : undefined
-    const failed = (err: unknown) => void (!gone() && w === wc && log("warn", "page: the pointer as a finger was refused", { error: String(err) }))
-    d.sendCommand("Emulation.setTouchEmulationEnabled", touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false }).catch(failed)
-    d.sendCommand("Emulation.setEmitTouchEventsForMouse", touch ? { enabled: true, configuration: "mobile" } : { enabled: false }).catch(failed)
+    const lease = touchLease!.lease
+    const failed = (err: unknown) => void (!gone() && w === wc && touch && log("warn", "page: the pointer as a finger was refused", { error: String(err) }))
+    // Off: told to stop first (the stage may keep the debugger attached), then given back.
+    lease.send("Emulation.setTouchEmulationEnabled", touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false }).catch(failed)
+    lease.send("Emulation.setEmitTouchEventsForMouse", touch ? { enabled: true, configuration: "mobile" } : { enabled: false }).catch(failed)
+    if (!touch) dropTouch()
   }
 
   // ── the status bar's colour (a phone's page) ─────────────────────────────────────────────────
@@ -681,7 +684,12 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       }
     }
     // Edit's states stage: the page's own business, the app is not told (force-states.ts).
-    if ((msg as PageMessage).type === "states") return void forceStates(wc, (msg as { on?: unknown }).on === true, log)
+    if ((msg as PageMessage).type === "states") {
+      const on = (msg as { on?: unknown }).on === true
+      const w = wc
+      // Once forced, the overlay reads which states look the same (not before: they would all).
+      return void forceStates(w, on, log).then(() => void (on && !gone() && w === wc && send({ type: "states-forced" })))
+    }
     try {
       opts.onMessage(msg as PageMessage)
     } catch (err) {
@@ -1167,7 +1175,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     fitted = 1
     tint = undefined
     edgeSaid = ""
-    attachedTo = touchedIn = undefined
+    dropTouch()
     overlayError = undefined
     clearTimeout(probeTimer)
     enterAt = clickAt = 0
@@ -1255,9 +1263,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       nativeTheme.off("updated", themeChanged)
       if (inputHold) clearTimeout(inputHold.timer)
       dropWaiting()
-      // (Ours detached before the view closes: no command of it is left waiting on a renderer going away.)
-      if (attachedTo === wc && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
-      attachedTo = undefined
+      // (Ours given back before the view closes: no command of it is left waiting on a renderer going away.)
+      dropTouch()
+      void forceStates(wc, false, log)
       if (!window.isDestroyed()) window.contentView.removeChildView(view)
       if (!wc.isDestroyed()) wc.close()
     },

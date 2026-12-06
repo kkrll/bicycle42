@@ -85,6 +85,11 @@ async function force(cdp) {
     }
   }
 }
+/** The app's part, and then its word to the overlay that it is done (page.ts: "states-forced"). */
+async function forceAndSay(cdp, f) {
+  await force(cdp);
+  await f.evaluate(() => window.__b42.receive({ type: "states-forced" }));
+}
 
 const select = async (page, f, sel, dx = 8) => {
   const b = await f.locator(sel).boundingBox();
@@ -111,8 +116,7 @@ test("S shows the selection alone with its states side by side; the app's forcin
   await page.keyboard.press("s");
   await f.waitForFunction(() => document.querySelectorAll("[data-b42s]").length === 5);
   assert.deepEqual(await f.evaluate(() => window.__states), [true]);
-  await force(cdp);
-  await f.waitForTimeout(800); // (the "same" check reads after the app had its time)
+  await forceAndSay(cdp, f); // (the "same" check reads once the app says it has forced them)
   const s = await stage(f);
   const by = Object.fromEntries(s.copies.map((c) => [c.state, c]));
   assert.deepEqual(s.copies.map((c) => c.state), ["default", "hover", "focus-visible", "active", "disabled"]);
@@ -184,7 +188,7 @@ test("an edit of the element shows on every copy; a click on a copy edits the el
   await select(page, f, "#words");
   await page.keyboard.press("s");
   await f.waitForFunction(() => document.querySelectorAll("[data-b42s]").length === 3);
-  await force(cdp);
+  await forceAndSay(cdp, f);
   await f.waitForFunction(() => [...document.querySelector("b42-review").shadowRoot.querySelectorAll(".st-label")].filter((d) => !d.hidden).map((d) => d.textContent).join("|") === "default|hover · same|active · same");
   // Another element selected from the tree moves the stage to it: the checkbox's label, with checked
   await act(page, { type: "escape" });
@@ -218,6 +222,67 @@ test("the host's States button (the act \"states\") does what S does, and the vi
   await until(page, "(v) => v.states === false");
   assert.equal(await f.evaluate(() => document.querySelectorAll("[data-b42s]").length), 0);
   assert.deepEqual(await f.evaluate(() => window.__states), [true, false]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("with the stage up and the page idle, the stage asks for no frames; the labels follow a change of size", async () => {
+  const { page, f, errors, cdp } = await open();
+  await select(page, f, "#buy");
+  await until(page, "(v) => v.sel");
+  await page.keyboard.press("s");
+  await f.waitForFunction(() => document.querySelectorAll("[data-b42s]").length === 5);
+  await forceAndSay(cdp, f);
+  await f.waitForTimeout(300); // (the layer's own work after S settles)
+  // Every frame asked for in the page's world from now on, but the layer's own redraws (render.js
+  // kick(): its slow idle tick, a few a second, the same with or without the stage).
+  const asked = await f.evaluate(() => new Promise((done) => {
+    const was = window.requestAnimationFrame;
+    const by = [];
+    window.requestAnimationFrame = (cb) => {
+      const caller = new Error().stack.split("\n")[2] || "";
+      if (!/\bat kick\b/.test(caller)) by.push(caller.trim());
+      return was.call(window, cb);
+    };
+    setTimeout(() => ((window.requestAnimationFrame = was), done(by.length)), 1000);
+  }));
+  assert.equal(asked, 0, "no frame loop while the stage is up and nothing changes");
+  // A change of the element's size still puts each label over its box.
+  await f.evaluate(() => (document.querySelector("#buy").style.paddingLeft = "60px"));
+  await f.waitForFunction(() => {
+    const labels = [...document.querySelector("b42-review").shadowRoot.querySelectorAll(".st-label")].filter((d) => !d.hidden);
+    const boxes = [...document.querySelectorAll("[data-b42s]")];
+    return labels.length === boxes.length && boxes.every((b, i) => Math.abs(parseFloat(labels[i].style.left) - Math.round(b.getBoundingClientRect().left)) < 1);
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("an attribute the page writes inside the element reaches every copy, and the copies are not made again", async () => {
+  const { page, f, errors } = await open();
+  await select(page, f, "#buy");
+  await until(page, "(v) => v.sel");
+  await page.keyboard.press("s");
+  await f.waitForFunction(() => document.querySelectorAll("[data-b42s]").length === 5);
+  await f.evaluate(() => {
+    window.__copies = [...document.querySelectorAll("[data-b42s]:not([data-b42s=default])")];
+    window.__states.length = 0;
+  });
+  // (a framework's class on hover, inside the element, and one on the element itself)
+  await f.evaluate(() => {
+    document.querySelector("#buy .ic").classList.add("lit");
+    document.querySelector("#buy").setAttribute("data-tone", "loud");
+  });
+  await f.waitForFunction(() => window.__copies.every((c) => c.querySelector(".ic").classList.contains("lit") && c.getAttribute("data-tone") === "loud"));
+  await frames(f, 3);
+  assert.equal(await f.evaluate(() => window.__copies.every((c) => c.isConnected)), true, "the same copies");
+  assert.deepEqual(await f.evaluate(() => [...document.querySelectorAll("[data-b42s]:not([data-b42s=default])")].map((c) => window.__copies.indexOf(c))), [0, 1, 2, 3]);
+  assert.deepEqual(await f.evaluate(() => window.__states), [], "the app is not asked to force them again");
+  // Taken off again, it goes from the copies too; the copies keep what is theirs.
+  await f.evaluate(() => document.querySelector("#buy").removeAttribute("data-tone"));
+  await f.waitForFunction(() => window.__copies.every((c) => !c.hasAttribute("data-tone")));
+  assert.deepEqual(await f.evaluate(() => window.__copies.map((c) => [c.id, c.getAttribute("data-b42s")])), [["", "hover"], ["", "focus-visible"], ["", "active"], ["", "disabled"]]);
+  assert.equal(await f.evaluate(() => window.__copies[3].disabled), true);
   assert.deepEqual(errors, []);
   await page.close();
 });

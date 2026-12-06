@@ -5,6 +5,7 @@ import * as Notes from "./notes/api.js";
 import { finishCapture, refuseCapture } from "./sent.js";
 import { hostFrame, showPin } from "./picture.js";
 import * as Canvas from "./canvas/api.js";
+import { forced as statesForced } from "./canvas/states.js";
 import * as Motion from "./motion/api.js";
 import { hostMode, retellMode } from "./mode.js";
 import { hostAct, setHosted } from "./panel.js";
@@ -183,6 +184,9 @@ window.__b42 = {
         break;
       case "frame":
         hostFrame(msg);
+        break;
+      case "states-forced":
+        statesForced();
         break;
       case "show":
         showPin(msg.id);

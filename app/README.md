@@ -125,11 +125,14 @@ src/shared/types.ts     the contract: AppState, ChatEvent, Commands, Backend. Re
 src/main/core.ts        controller: owns AppState, wires the parts below; createCore(host), with nothing of Electron in it
 src/main/index.ts       the Electron shell around it: window, menu, the bridge's IPC, start and quit
 src/main/page.ts        the page: a WebContentsView with the overlay as its preload, in its own script world
+src/main/debugger-lease.ts the page's debugger shared by count: Preview's finger and Edit's states stage each lease it; the last given back detaches
 src/main/site-address.ts where an agent's `SITE:` address points, from the address alone: its computer's loopback, or elsewhere
 src/page-preload.ts     the overlay's way into the page and back to main (IPC), built with the overlay inside
 src/main/review.ts      a site's notes and their status rules (pure, no Electron)
 src/main/outbox.ts      what each unfinished note sends (prompt, pictures), on disk until it is done
 src/main/images.ts      a captured Frame → area crop + viewport thumbnail, each frame scaled once, yielding between steps
+src/main/turn-pictures.ts the page before and after a turn that carries a note (Compare), and the settled capture a note's own "after" shares
+src/main/shots.ts       a note's pictures on disk, and its turn's pair of pages, written once for all the turn's notes
 src/main/queue.ts       one file operation at a time per key (outbox, shots)
 src/main/acp.ts         the backend: an ACP agent the app runs, here or over ssh, JSON-RPC over its stdio → BackendEvents
 src/main/machine.ts     where the code is: commands, files, the agent's process and PATH of a computer (Machine); this one's (LocalMachine)

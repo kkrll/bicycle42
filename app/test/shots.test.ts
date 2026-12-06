@@ -46,3 +46,45 @@ test("a picture dropped while it is being written stays dropped; its bytes are t
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
+
+test("a turn's pair of pages is written once for every note that finished in it, and goes with the last of them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-shots-"))
+  try {
+    const shots = createShots(dir)
+    const uri = (text: string) => `data:image/jpeg;base64,${Buffer.from(text).toString("base64")}`
+    assert.equal(await shots.saveTurn(["a", "b"], uri("page before"), uri("page after")), true)
+    const pair = { before: uri("page before"), after: uri("page after") }
+    assert.deepEqual(await shots.read("a", "page"), pair)
+    assert.deepEqual(await shots.read("b", "page"), pair)
+    assert.deepEqual(await shots.read("a"), {}, "not the note's area")
+    const jpegs = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jpegs(path.join(d, e.name)) : e.name.endsWith(".jpg") ? [e.name] : []))
+    assert.deepEqual(jpegs(path.join(dir, "shots")).sort(), ["after.jpg", "before.jpg"], "one copy of each")
+    await shots.drop("a")
+    assert.deepEqual(await shots.read("a", "page"), {})
+    assert.deepEqual(await shots.read("b", "page"), pair, "kept while a note points to it")
+    await shots.drop("b")
+    assert.deepEqual(await shots.read("b", "page"), {})
+    assert.deepEqual(fs.readdirSync(path.join(dir, "shots", "turns")), [], "gone with the last note")
+    assert.deepEqual(jpegs(path.join(dir, "shots")), [])
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test("a note that kept its own copy of its turn's pages (before they were shared) is still read, and dropped", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-shots-"))
+  try {
+    const crypto = await import("node:crypto")
+    const name = crypto.createHash("sha1").update("old").digest("hex")
+    fs.mkdirSync(path.join(dir, "shots"))
+    fs.writeFileSync(path.join(dir, "shots", `${name}-page-before.jpg`), "b")
+    fs.writeFileSync(path.join(dir, "shots", `${name}-page-after.jpg`), "a")
+    const shots = createShots(dir)
+    const uri = (text: string) => `data:image/jpeg;base64,${Buffer.from(text).toString("base64")}`
+    assert.deepEqual(await shots.read("old", "page"), { before: uri("b"), after: uri("a") })
+    await shots.drop("old")
+    assert.deepEqual(fs.readdirSync(path.join(dir, "shots")), [])
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

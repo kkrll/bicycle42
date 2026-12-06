@@ -1983,6 +1983,25 @@ test("a turn's note keeps the whole page from when the turn began and from once 
   }
 })
 
+test("a turn of chat alone takes no picture of the page: only a turn that carries a note does", async () => {
+  const h = await boot()
+  try {
+    const s = await h.ready()
+    let pictures = 0
+    h.page.capture = () => (pictures++, shot("page"))
+    await h.cmd("send", "a question")
+    await until(() => h.w.prompts.length === 1)
+    const l = await h.agent.turn(s)
+    await sleep(300)
+    l.end()
+    await sleep(2500)
+    assert.equal(pictures, 0)
+    assert.equal(h.page.sent.some((m) => m.type === "frame"), false, "the layer is never hidden for it")
+  } finally {
+    await h.close()
+  }
+})
+
 test("the newest note is taken back and a checkpoint is returned to, from the app's history: the page shows the files again, and a note taken back gets no second picture", async () => {
   const t = await historyOf()
   const { h, s } = t

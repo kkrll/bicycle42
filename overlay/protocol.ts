@@ -322,6 +322,9 @@ export type HostMessage =
   /** Takes are open (`count` of them, `shown` the one in the page, 0 for none), or not (count 0):
    *  the overlay sends "take" for their number keys. Sent after "ready" and whenever it changes. */
   | { type: "takes"; count: number; shown: number }
+  /** The app has forced the states the copies of Edit's states stage ask for (after a "states"
+   *  with on: true): the stage reads which of them look as the element does. */
+  | { type: "states-forced" }
 
 /** What of a phone the overlay draws over its page, which the host shows running to the screen's
  *  bottom edge and cannot draw over: the home indicator, and the screen's two bottom corners.
