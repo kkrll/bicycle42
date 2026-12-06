@@ -584,8 +584,9 @@ export type AppState = {
   /** A newer release of the app (the packaged app on macOS only): absent while none is known. */
   update?: UpdateInfo
   /** The board is open (`openBoard`): its panes, in order. The page under review is hidden
-   *  meanwhile; the window lays the panes out and says where (`setBoardBounds`). */
-  board?: { panes: BoardPaneState[] }
+   *  meanwhile; the window lays the panes out and says where (`setBoardBounds`). `id`: this
+   *  board's, new each time one opens (the window keys its canvas on it). */
+  board?: { id: string; panes: BoardPaneState[] }
   /** Variations as isolated takes (main/takes.ts): absent when there are none. */
   takes?: TakesState
 }
@@ -641,6 +642,8 @@ export const BOARD_LIVE = 4
 export const BOARD_FRAMES = 40
 /** The width the board lays a desktop's frame out at. */
 export const BOARD_DESKTOP = 1280
+/** The widest frame the board offers (and its pictures are kept no wider than this). */
+export const BOARD_WIDE = 1440
 /** The board's rows, by name. Frames of a row scroll and follow links together (the same page,
  *  however it is shown), but for the rows in BOARD_APART: different pages. */
 export const BOARD_ROWS = { page: "This page", pages: "Pages", takes: "Takes", chosen: "Side by side", added: "Added" } as const
@@ -652,11 +655,25 @@ export function frameSize(p: Pick<BoardPane, "width" | "height">): { width: numb
 }
 /** A frame this wide or narrower is laid out as a phone's (a mobile viewport, its meta tag counted). */
 export const PHONE_WIDEST = 600
-/** A frame of the open board, as it stands: where its page is now, whether its page is live and
+/** The widths a frame added by address can be laid out at. */
+export const BOARD_WIDTHS: ReadonlyArray<{ name: string; width: number }> = [
+  { name: "Phone", width: PHONE.width },
+  { name: "Tablet", width: 768 },
+  { name: "Desktop", width: BOARD_DESKTOP },
+  { name: "Wide", width: BOARD_WIDE },
+]
+/** A frame of the open board, as it stands: `id`, its own on this board (pictures and picks go
+ *  by it, not by where it is in the list), where its page is now, whether its page is live and
  *  shown now (`live`; otherwise the window draws its picture), and its picture: `shot` counts
  *  the pictures taken (absent: none yet; `Commands.boardPicture` hands the last), `cover` how
  *  much of the frame's height, from its top, the picture shows. */
-export type BoardPaneState = BoardPane & { url: string; loading: boolean; error?: string; live: boolean; shot?: number; cover?: number }
+/** The board's canvas as the window says it is: `moving` (or something of the window's is over
+ *  it: every frame a picture, the views hidden at once), or at rest, and then where each frame
+ *  that is to be live sits inside the window (CSS px), in the frames' order, null for a picture.
+ *  At rest with none live is still at rest: frames get their pictures, views no longer wanted
+ *  are let go. The window may ask for more than can be live (BOARD_LIVE): the board decides. */
+export type BoardBounds = { board: string; moving: boolean; live: Array<Rect | null> }
+export type BoardPaneState = BoardPane & { id: string; url: string; loading: boolean; error?: string; live: boolean; shot?: number; cover?: number }
 
 export type DirEntry = { name: string; path: string }
 
@@ -674,15 +691,13 @@ export type Commands = {
   openBoard(panes?: BoardPane[]): void
   /** Adds a frame to the open board, in its row "Added". */
   addBoardFrame(pane: BoardPane): void
-  /** The last picture of the board's frame `i` (a JPEG's data: address), or null. */
-  boardPicture(i: number): string | null
+  /** The last picture of the board's frame `id` (a JPEG's data: address), or null. */
+  boardPicture(id: string): string | null
   /** Closes the board. `pick`: that pane's page (where it is, scrolled as it is, a phone's or a
    *  desktop's as it is laid out) becomes the page under review. */
-  closeBoard(pick?: number): void
-  /** Where each of the board's frames that is to be live sits inside the window, in CSS pixels,
-   *  in the frames' order; null for one that is a picture (or, for the list, all of them: the
-   *  canvas is moving, or something of the window's is over it). BOARD_LIVE at most are live. */
-  setBoardBounds(bounds: Array<Rect | null> | null): void
+  closeBoard(pick?: string): void
+  /** How the board's canvas is (BoardBounds), for the board open now (`board`, its id). */
+  setBoardBounds(at: BoardBounds): void
   /** Where the page sits inside the window, in CSS pixels. `null` hides it (a dialog is open). */
   setPageBounds(bounds: Rect | null): void
   /** A picture of the page as it is drawn now (a JPEG's data: address, in device pixels; the

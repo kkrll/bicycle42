@@ -6,6 +6,10 @@
 // most are, the frames nearest the middle; that while the canvas moves every frame is a picture;
 // that scrolling and following a link in one frame of the row moves the others; that a frame's
 // name makes it the page under review, and that the frames' pages are gone once the board closes.
+// Also: in a room too narrow for any frame to go live, every frame still gets its picture; a view
+// panned out and back within the keep time is the same page, not a new load; a rest with nothing
+// changed, and the pointer crossing a live frame, take no pictures; a board opened over another
+// shows each frame's own picture under its own name.
 // With BOARD_SHOTS=<folder> it leaves pictures of the window there (the window and the views over
 // it, put together).
 //
@@ -129,15 +133,35 @@ async function main() {
   await until(() => state().session && state().page.url === pageUrl && !state().page.loading, 15000)
   check("the app is up on the site", state().page.url === pageUrl, JSON.stringify([state().connection.status, state().page.url]))
   await until(() => page.view.getVisible() && page.view.getBounds().width > 100)
+
+  const panes = () => win.contentView.children.filter((v): v is WebContentsView => v instanceof WebContentsView && v !== page.view)
+  const row = () => state().board!.panes.filter((p) => p.row === "This page")
+  const pressBoard = () =>
+    ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", code: "KeyB", ctrlKey: ${process.platform !== "darwin"}, metaKey: ${process.platform === "darwin"}, shiftKey: true, bubbles: true, cancelable: true }))`)
+  const pressEsc = () => ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`)
+
+  // ── a room too narrow for any frame to be live ───────────────────────────────────────────────
+  win.setSize(760, 800)
+  await sleep(300)
+  await pressBoard()
+  await until(() => (state().board?.panes.length ?? 0) >= 4)
+  const narrow = await until(() => row().every((p) => p.shot), 20000)
+  const roomWidth = (await ui(`document.querySelector(".board-room")?.clientWidth`)) as number
+  const imgs = (await ui(`document.querySelectorAll(".board-frame img").length`)) as number
+  check(
+    "a room too narrow for a frame to be live: every frame of the row still gets its picture, drawn",
+    !!narrow && imgs >= 4 && row().every((p) => !p.live) && panes().every((v) => !v.getVisible()),
+    `room ${roomWidth}px, ${imgs} pictures, ${JSON.stringify(row().map((p) => [p.shot, p.live]))}, ${panes().length} views`,
+  )
+  await pressEsc()
+  await until(() => !state().board, 3000)
   win.setSize(1441, 900)
   await sleep(300)
 
   // ── the board, four ways ──────────────────────────────────────────────────────────────────────
   const before = win.contentView.children.length
-  await ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", code: "KeyB", ctrlKey: ${process.platform !== "darwin"}, metaKey: ${process.platform === "darwin"}, shiftKey: true, bubbles: true, cancelable: true }))`)
+  await pressBoard()
   await until(() => (state().board?.panes.length ?? 0) >= 4)
-  const panes = () => win.contentView.children.filter((v): v is WebContentsView => v instanceof WebContentsView && v !== page.view)
-  const row = () => state().board!.panes.filter((p) => p.row === "This page")
   check("mod+shift+B opens the board: the open page's row of four", row().length === 4, JSON.stringify(state().board?.panes.map((p) => p.label)))
   await until(() => panes().length === 4 && panes().every((v) => v.getVisible() && v.getBounds().width > 50), 10000)
   check("…live at rest, four views of their own where the window put them", win.contentView.children.length === before + 4 && row().every((p) => p.live), `${before} → ${win.contentView.children.length}`)
@@ -162,6 +186,40 @@ async function main() {
   check("the site's other page, linked from it, is found and pictured out of sight, not live", pages?.length === 1 && pages[0]!.url === `${origin}/two` && !pages[0]!.live && panes().length === 4, JSON.stringify(state().board?.panes.map((p) => [p.row, p.url, p.shot, p.live])))
   if (shots) fs.writeFileSync(path.join(shots, "board-row.png"), await windowPicture(win))
 
+  // ── kept views, and no pictures for nothing ─────────────────────────────────────────────────
+  const wheel = (dx: number, dy: number) => ui(`document.querySelector(".board-room").dispatchEvent(new WheelEvent("wheel", { deltaX: ${dx}, deltaY: ${dy}, bubbles: true, cancelable: true }))`)
+  const shown = () => panes().filter((v) => v.getVisible())
+  const shotsOf = () => JSON.stringify(row().map((p) => p.shot))
+  await sleep(1500)
+  const liveBefore = shown().map((v) => v.webContents.id).sort()
+  await Promise.all(shown().map((v) => v.webContents.executeJavaScript(`window.__kept = 1`)))
+  const shotsBefore = shotsOf()
+  // Out of the room and back, each followed by a rest.
+  await wheel(4000, 0)
+  await until(() => shown().length === 0, 2000)
+  await sleep(500)
+  const keptAway = panes().length
+  await wheel(-4000, 0)
+  await until(() => shown().length === liveBefore.length, 3000)
+  await sleep(1200)
+  const liveAfter = shown().map((v) => v.webContents.id).sort()
+  const marks = await Promise.all(shown().map((v) => v.webContents.executeJavaScript(`window.__kept`)))
+  check(
+    "a frame panned out of the room and back within the keep time is the same page, kept hidden meanwhile, not a new load",
+    liveBefore.length === 4 && JSON.stringify(liveAfter) === JSON.stringify(liveBefore) && marks.every((m) => m === 1) && keptAway >= 4,
+    `${JSON.stringify(liveBefore)} → ${JSON.stringify(liveAfter)}, marks ${JSON.stringify(marks)}, ${keptAway} views while away`,
+  )
+  check("…and those rests, nothing changed, took no pictures", shotsOf() === shotsBefore, `${shotsBefore} → ${shotsOf()}`)
+  // The pointer crossing a live frame: no picture; a press in it: one.
+  const v0 = shown()[0]!
+  for (const type of ["mouseEnter", "mouseMove", "mouseMove", "mouseLeave"] as const) v0.webContents.sendInputEvent({ type, x: 40, y: 40 })
+  await sleep(3200)
+  check("the pointer crossing a live frame takes no picture", shotsOf() === shotsBefore, `${shotsBefore} → ${shotsOf()}`)
+  v0.webContents.sendInputEvent({ type: "mouseDown", x: 40, y: 400, button: "left", clickCount: 1 })
+  v0.webContents.sendInputEvent({ type: "mouseUp", x: 40, y: 400, button: "left", clickCount: 1 })
+  const pressed = await until(() => shotsOf() !== shotsBefore, 4000)
+  check("…and a press in one does (within a few seconds)", !!pressed, `${shotsBefore} → ${shotsOf()}`)
+
   // ── more frames than can be live ─────────────────────────────────────────────────────────────
   for (const [w, n] of [
     [1280, 1],
@@ -172,7 +230,7 @@ async function main() {
     await ui(`window.b42.invoke("addBoardFrame", { label: "Added ${n}", address: "${origin}/two?n=${n}", width: ${w} })`)
   const all = await until(() => (state().board?.panes.length === 9 && state().board!.panes.every((p) => p.shot) ? state().board!.panes : undefined), 30000)
   check("frames added by address: a row of their own, each pictured once, a few at a time", !!all && all.slice(5).every((p) => p.row === "Added"), JSON.stringify(state().board?.panes.map((p) => [p.row, p.shot])))
-  check("…and never more live views than the cap", panes().length <= 4)
+  check("…and never more live views than the cap (views kept hidden aside, a few at most)", shown().length <= 4 && panes().length <= 6, `${shown().length} shown, ${panes().length} views`)
   const pressKey = (code: string, key: string) => ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", code: "${code}", shiftKey: true, bubbles: true, cancelable: true }))`)
   await pressKey("Digit1", "!")
   await sleep(600)
@@ -182,7 +240,7 @@ async function main() {
   await ui(`document.querySelectorAll(".board-frame")[6].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`)
   const one = await until(() => state().board!.panes[6]!.live && panes().some((v) => v.getVisible()), 8000)
   const liveNow = state().board!.panes.flatMap((p, i) => (p.live ? [i] : []))
-  check("a frame double-clicked is zoomed to and goes live, the cap at most", !!one && liveNow.includes(6) && liveNow.length <= 4 && panes().length <= 4, JSON.stringify(liveNow))
+  check("a frame double-clicked is zoomed to and goes live, the cap at most", !!one && liveNow.includes(6) && liveNow.length <= 4 && shown().length <= 4 && panes().length <= 6, JSON.stringify(liveNow))
   if (shots) fs.writeFileSync(path.join(shots, "board-one.png"), await windowPicture(win))
   // While the canvas moves, every frame is a picture; at rest the live ones are back.
   await ui(`(() => { const r = document.querySelector(".board-room"); for (let i = 0; i < 3; i++) r.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, deltaY: -10, bubbles: true, cancelable: true })) })()`)
@@ -190,8 +248,26 @@ async function main() {
   check("moving (a wheel over the canvas): no view shown", panes().every((v) => !v.getVisible()))
   if (shots) fs.writeFileSync(path.join(shots, "board-moving.png"), await windowPicture(win))
   check("…and at rest, live again", (await until(() => panes().some((v) => v.getVisible()), 3000)) === true)
+
+  // ── a board opened over the open one ─────────────────────────────────────────────────────────
+  const oldId = state().board!.id
+  await ui(`window.b42.invoke("openBoard", [{ label: "Take X", address: "${origin}/two?take=x", width: 1280 }])`)
+  const fresh = await until(() => state().board && state().board!.id !== oldId && state().board!.panes[0]!.shot, 15000)
+  await sleep(300)
+  const firstId = state().board!.panes[0]!.id
+  const drawn = (await ui(`(async () => {
+    const want = await window.b42.invoke("boardPicture", ${JSON.stringify(firstId)})
+    const img = document.querySelector(".board-world .board-frame img")
+    const label = document.querySelector(".board-head .board-label")?.textContent
+    return { same: !!img && img.getAttribute("src") === want, label }
+  })()`)) as { same: boolean; label: string }
+  check(
+    "a board opened over another: each frame's own picture under its own name",
+    !!fresh && drawn.same && drawn.label === "Take X" && state().board!.panes[0]!.label === "Take X",
+    JSON.stringify(drawn),
+  )
   // Closed and opened again: the open page's row in the room, live, as the board opens.
-  await ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`)
+  await pressEsc()
   await until(() => !state().board, 3000)
   await ui(`window.b42.invoke("openBoard")`)
   await until(() => row().length === 4 && row().every((p) => p.live && !p.loading), 10000)

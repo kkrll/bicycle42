@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fitOf, follow, otherPages } from "../src/main/board"
+import { fitOf, follow, otherPages, sharper, wanted } from "../src/main/board"
 import { boardPanes, boardRows } from "../src/main/core"
 import { canvasLayout, fitCamera, liveRects, onScreen, zoomAt, LIVE_ZOOM, ROW_HEAD } from "../src/renderer/board-layout"
 import { BOARD_FRAMES, BOARD_LIVE, frameSize } from "../src/shared/types"
@@ -94,6 +94,36 @@ test("at rest, the frames nearest the middle that the room shows whole across, f
   assert.deepEqual(liveRects([{ x: 0, y: 0, width: 400, height: 2000 }], { x: 10, y: -10, zoom: 1 }, room, 4), [null])
 })
 
+test("the board holds the cap: the first BOARD_LIVE frames the window asks for, in order, the rest pictures", () => {
+  const at = (x: number) => ({ x, y: 0, width: 100, height: 100 })
+  assert.deepEqual(
+    wanted([at(0), null, at(2), at(3), at(4), at(5), at(6)], 8).map((r) => r?.x ?? null),
+    [0, null, 2, 3, 4, null, null, null],
+  )
+  assert.equal(BOARD_LIVE, 4)
+  assert.deepEqual(wanted([], 2), [null, null])
+})
+
+test("a frame shown again is pictured again only when shown larger than its picture, or more of its height in sight", () => {
+  const frame = { width: 1280, height: 800 }
+  const at = (width: number, height = (width * 800) / 1280) => ({ x: 0, y: 0, width, height })
+  // Shown at the size it was pictured: none (an unchanged rest takes no pictures).
+  assert.equal(sharper({ width: 640, cover: 1 }, at(640), 1, frame), false)
+  assert.equal(sharper({ width: 1280, cover: 1 }, at(640), 2, frame), false)
+  // Smaller: none.
+  assert.equal(sharper({ width: 640, cover: 1 }, at(400), 1, frame), false)
+  // Larger (or on a sharper screen): again.
+  assert.equal(sharper({ width: 640, cover: 1 }, at(900), 1, frame), true)
+  assert.equal(sharper({ width: 640, cover: 1 }, at(640), 2, frame), true)
+  // A picture as wide as pictures are kept is wide enough at any size.
+  assert.equal(sharper({ width: 1440, cover: 1 }, at(1440), 2, frame), false)
+  // Its bottom was cut, and more is in sight now: again.
+  assert.equal(sharper({ width: 640, cover: 0.5 }, at(640), 1, frame), true)
+  assert.equal(sharper({ width: 640, cover: 0.5 }, at(640, 200), 1, frame), false)
+  // None yet: one.
+  assert.equal(sharper(undefined, at(100), 1, frame), true)
+})
+
 test("the site's other pages: same-origin links to other paths, each once, a few at most, as desktops in their row", () => {
   const pages = otherPages("http://localhost:5173/", [
     { href: "http://localhost:5173/", text: "Home" },
@@ -175,26 +205,36 @@ test("the board of the open page is it four ways, a phone's and a desktop's, lig
     )
     assert.equal(b.partition, s.page.partition)
     assert.equal(s.core.snapshot().board?.panes.length, 4)
-    // Where the window puts them, at its zoom.
-    s.core.commands.setBoardBounds([{ x: 10, y: 20, width: 300, height: 400 }, null, { x: 1, y: 2, width: 0, height: 5 }])
-    assert.deepEqual(b.bounds.at(-1), [{ x: 10, y: 20, width: 300, height: 400 }, null, null])
+    // Where the window puts them, at its zoom, said of this board only.
+    const id = s.core.snapshot().board!.id
+    s.core.commands.setBoardBounds({ board: id, moving: false, live: [{ x: 10, y: 20, width: 300, height: 400 }, null, { x: 1, y: 2, width: 0, height: 5 }] })
+    assert.deepEqual(b.bounds.at(-1), { moving: false, live: [{ x: 10, y: 20, width: 300, height: 400 }, null, null] })
+    s.core.commands.setBoardBounds({ board: "another", moving: true, live: [] })
+    assert.equal(b.bounds.length, 1, "what is said of another board's canvas is not this one's")
+    // At rest with no frame large enough to be live is said as at rest, not as moving.
+    s.core.commands.setBoardBounds({ board: id, moving: false, live: [null, null, null, null] })
+    assert.deepEqual(b.bounds.at(-1), { moving: false, live: [null, null, null, null] })
+    s.core.commands.setBoardBounds({ board: id, moving: true, live: [{ x: 1, y: 1, width: 9, height: 9 }] })
+    assert.deepEqual(b.bounds.at(-1), { moving: true, live: [] })
     assert.equal(b.discover, true, "the site's other pages are looked for from the open page")
     assert.ok(b.panes.every((p) => p.row === "This page"))
-    // More frames than can be live: the window's first BOARD_LIVE places stand, the rest are pictures.
+    // More frames asked live than can be: the controller passes them on, the board holds the cap
+    // (`wanted`, below).
     s.core.commands.addBoardFrame({ label: "Pricing", address: "localhost:5173/pricing", width: 1280 })
     s.core.commands.addBoardFrame({ label: "About", address: "localhost:5173/about", width: 390 })
     assert.deepEqual(s.core.snapshot().board?.panes.map((p) => p.row), ["This page", "This page", "This page", "This page", "Added", "Added"])
     const at = (x: number) => ({ x, y: 0, width: 100, height: 100 })
-    s.core.commands.setBoardBounds([at(0), at(1), at(2), at(3), at(4), at(5)])
-    assert.deepEqual(b.bounds.at(-1)!.map((r) => r?.x ?? null), [0, 1, 2, 3, null, null])
+    s.core.commands.setBoardBounds({ board: id, moving: false, live: [at(0), at(1), at(2), at(3), at(4), at(5)] })
+    assert.equal(b.bounds.at(-1)!.live.length, 6)
     // Esc in a pane.
     b.key()
     await new Promise((r) => setTimeout(r, 0))
     assert.equal(b.disposed, true)
     assert.equal(s.core.snapshot().board, undefined)
-    // Opened again, it is a new one; the window's last place for the panes is used at once.
+    // Opened again, it is a new one, with an id of its own; nothing is loaded until the window says.
     await s.core.commands.openBoard([{ label: "Take 1", address: "localhost:4001" }, { label: "Take 2", address: "localhost:4002" }])
     assert.equal(s.boards.length, 2)
+    assert.notEqual(s.core.snapshot().board?.id, id)
     // The list is a row of its own, first, and the open page's row after it.
     assert.deepEqual(
       s.boards[1]!.panes.map((p) => [p.row, p.address]),
@@ -204,7 +244,7 @@ test("the board of the open page is it four ways, a phone's and a desktop's, lig
         ...Array.from({ length: 4 }, () => ["This page", "http://localhost:5173/pricing"]),
       ],
     )
-    assert.equal(s.boards[1]!.bounds.length, 1)
+    assert.equal(s.boards[1]!.bounds.length, 0)
   } finally {
     await done()
   }
@@ -220,7 +260,8 @@ test("a pane picked becomes the page under review: its address, a phone's or a d
     ])
     s.boards[0]!.scrolls[0] = 0.75
     s.page.calls.length = 0
-    await s.core.commands.closeBoard(0)
+    // Picked by its id (not where it is in the list).
+    await s.core.commands.closeBoard(s.core.snapshot().board!.panes[0]!.id)
     assert.equal(s.boards[0]!.disposed, true)
     assert.equal(s.core.snapshot().page.device, "phone")
     assert.deepEqual(s.page.calls.filter(([k]) => k === "load" || k === "scroll"), [["load", "http://localhost:5173/about"], ["scroll", 0.75]])

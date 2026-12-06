@@ -1245,11 +1245,11 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         { label: "iPhone · dark", address: url, width: 402, theme: "dark" },
         { label: "Desktop · dark", address: url, width: 1280, theme: "dark" },
       ]
-      state.board = { panes: list.map((p) => ({ row: "This page", ...p, url: p.address, loading: false, live: false })) }
+      state.board = { id: `b${Date.now()}`, panes: list.map((p, i) => ({ row: "This page", ...p, id: `f${i + 1}`, url: p.address, loading: false, live: false })) }
       push()
     },
     addBoardFrame(pane: BoardPane) {
-      state.board?.panes.push({ ...pane, row: "Added", url: pane.address, loading: false, live: false })
+      state.board?.panes.push({ ...pane, row: "Added", id: `f${state.board.panes.length + 1}`, url: pane.address, loading: false, live: false })
       push()
     },
     boardPicture() {
