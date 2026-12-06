@@ -68,7 +68,7 @@ function bounds(el) {
  *  colour as it is; a gradient or a picture as { image, color, size, position, repeat }, to be
  *  drawn over the whole view as it was over that parent. "" when that is the page's own
  *  background (the body's and the root's stay as they are). */
-function behind(el) {
+export function behind(el) {
   for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
     const cs = getComputedStyle(p), c = cs.backgroundColor, m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(c) || /\/\s*([\d.]+)\s*\)$/.exec(c);
     const solid = (m ? +m[1] : 1) >= 0.9;
@@ -144,10 +144,10 @@ function sayNone(why) {
 const BACKDROP = { light: "#fafafa", dark: "#141414" };
 let ink = null;
 /** Whether a colour (any the page's CSS can say) is a dark one: drawn, and read back. */
-const dark = (c) => light(c) < 128;
+export const dark = (c) => light(c) < 128;
 /** Whether what the element lies on is dark. A gradient is as dark as its colours are together;
  *  of a picture nothing is known but what is written on it: light words are on a dark one. */
-function darkBehind(bg, el) {
+export function darkBehind(bg, el) {
   if (typeof bg === "string") return dark(bg);
   const stops = /url\(/i.test(bg.image) ? null : bg.image.match(/(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi);
   if (stops && stops.length) return stops.reduce((sum, c) => sum + light(c), 0) / stops.length < 128;
@@ -168,7 +168,7 @@ function light(c) {
   }
 }
 /** The page's own background: the body's colour, else the root's, else the white of no colour. */
-function pageBg() {
+export function pageBg() {
   for (const el of [document.body, document.documentElement]) {
     const c = getComputedStyle(el).backgroundColor;
     if (c && !/^rgba\(.*,\s*0\)$/.test(c) && c !== "transparent") return c;
@@ -184,7 +184,7 @@ function paint(bg) {
   const say = (prop, v) => (v ? ` background-${prop}: ${v} !important;` : "");
   return [` background: ${bg.color || pageBg()} !important;${say("image", bg.image)}${say("size", bg.size)}${say("position", bg.position)}${say("repeat", bg.repeat)} background-attachment: fixed !important;`, " background: transparent !important;"];
 }
-const rules = (transform, bg) => {
+export const rules = (transform, bg) => {
   const [root, body] = paint(bg);
   return `:root${BOOST} { overflow: hidden !important;${root} }\n` + `body${BOOST} { transform: ${transform} !important; transform-origin: 0 0 !important; transition: none !important;${body} }`;
 };

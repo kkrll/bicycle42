@@ -9,8 +9,9 @@ import { domVersion } from "../mount.js";
 // A flat list of the rows that are open, built by walking only the expanded elements. The host's
 // inspector draws it (host.js sends the rows it shows, and a screenful around them).
 export const T = { open: new WeakSet(), rows: [], ver: -1, at: 0 };
-/** (An element a wrap stands in for is not shown: its copy in the wrap's div is.) */
-const skip = (c) => SKIP.test(c.tagName) || C.wrapped.has(c);
+/** (An element a wrap stands in for is not shown: its copy in the wrap's div is. Nor are the
+ *  states stage's copies.) */
+const skip = (c) => SKIP.test(c.tagName) || C.wrapped.has(c) || C.stage.has(c);
 export const treeKids = (el) => [...el.children].filter((c) => !skip(c));
 const hasKids = (el) => {
   for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!skip(c)) return true;

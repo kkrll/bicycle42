@@ -17,6 +17,7 @@ import { bar, HTML, mountCanvas } from "./mount.js";
 import { setMode } from "../mode.js";
 import { pagePress } from "../input.js";
 import { animating, kick } from "../render.js";
+import { leave as leaveStates } from "./states.js";
 
 // ── on and off ──────────────────────────────────────────────────────────────────────────────
 /** Canvas mode's own part of switching it on or off. The switch is setMode (mode.js): it
@@ -37,6 +38,7 @@ function setOn(on) {
     C.on = true;
     select(el && el.isConnected ? el : null);
   } else {
+    leaveStates();
     endEdit(true);
     cancelDrag();
     if (C.typeTimer) commit();
@@ -67,6 +69,7 @@ function resumeCanvas() {
 
 /** Review is switched off: text being edited in place is kept, a drag is dropped. */
 function letGo() {
+  leaveStates(); // (Preview shows the page as it is)
   endEdit(true);
   cancelDrag();
 }

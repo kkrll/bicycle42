@@ -925,6 +925,20 @@ async function main() {
   check("with devtools open the overlay comes with the next load", (await readyAgain(() => page.reload())) && page.state().error === undefined && (await inOverlay("!!window.__b42")) === true)
   wc.closeDevTools()
 
+  // ── Edit's states stage: the app forces what each copy names (force-states.ts) ──────────────
+  // The overlay's copies say it in data-b42f; here a box stands in for one. Forced over the
+  // page's debugger, attached for it and let go after; the host is not told.
+  await js(`(() => { const s = document.createElement("style"); s.textContent = "#b42-st { width: 20px; height: 20px; background: rgb(0, 0, 255) } #b42-st:hover { background: rgb(255, 0, 0) } #b42-st:focus-visible { outline: 2px solid rgb(0, 128, 0) }"; document.head.append(s); const d = document.createElement("div"); d.id = "b42-st"; d.setAttribute("data-b42f", "hover focus-visible nonsense"); document.body.append(d); })(); 0`)
+  const stLook = () => js(`(() => { const cs = getComputedStyle(document.getElementById("b42-st")); return cs.backgroundColor + " " + cs.outlineStyle })()`) as Promise<string>
+  const statesSaid = count("states")
+  await inOverlay(`window.__review(JSON.stringify({ type: "states", on: true })); 0`)
+  const forced = await until(async () => (await stLook()) === "rgb(255, 0, 0) solid", 3000)
+  check("the states stage's copies are forced into the states they name, over a debugger attached for it", forced === true && wc.debugger.isAttached(), `${await stLook()} ${wc.debugger.isAttached()}`)
+  await inOverlay(`window.__review(JSON.stringify({ type: "states", on: false })); 0`)
+  const unforced = await until(async () => (await stLook()) === "rgb(0, 0, 255) none" && !wc.debugger.isAttached(), 3000)
+  check("…and let go when it is down: the debugger detached, the host never told", unforced === true && count("states") === statesSaid, `${await stLook()} ${wc.debugger.isAttached()}`)
+  await js(`document.getElementById("b42-st").remove(); 0`)
+
   // ── a dock the host draws itself: the overlay is told, and answers its ping ─────────────────
   page.send({ type: "docks", hosted: ["motion"] })
   page.send({ type: "panel", panel: "motion", act: { type: "ping", id: 3 } })

@@ -4,6 +4,7 @@ import { C, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { elOf, stableSel, STAMP, stampOf } from "./stamps.js";
 import { usable } from "./css.js";
 import { syncCopies } from "./copies.js";
+import { stageDups } from "./states.js";
 import { drawBar } from "./bar.js";
 import { kick } from "../render.js";
 import { hostEl } from "../mount.js";
@@ -130,7 +131,7 @@ function blockRules(prs, stack, L, kidsNow) {
 // it is made of now. A text edit is on one run, so what is inside the element stays as it is.
 // (A copy we put in is not the page's child: it parts no run.)
 export function runsOf(el) {
-  const ours = C.copies.size ? new Set(C.copies.values()) : null;
+  const ours = C.copies.size || C.stage.size ? new Set([...C.copies.values(), ...C.stage]) : null;
   const out = [{ nodes: [], end: null }];
   for (let n = el.firstChild; n; n = n.nextSibling) {
     if (n.nodeType === 3) out[out.length - 1].nodes.push(n);
@@ -231,6 +232,7 @@ export function applyAll() {
             wrapped.add(src);
           }
         }
+  dups.push(...stageDups()); // (the states stage's copies, the same way: states.js)
   const imagesOf = (rs) => {
     const el = dups.length && elOf(rs);
     if (!el) return [];

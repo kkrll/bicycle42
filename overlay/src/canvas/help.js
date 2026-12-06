@@ -33,6 +33,7 @@ export function editKeys(mac) {
     ["double-click text", "edit its words, around what is inside it · ↵ keep, esc revert"],
     ["Delete", "hide the selection · a copy: take it out"],
     [`${m}D`, "duplicate the selection: a copy right after it"],
+    ["S", "the selection alone, with its states side by side (hover, focus, active, disabled…) · S or esc leaves"],
     [`${m}G`, "wrap the selection in a new div · Delete on the div unwraps"],
     ["↑ ↓ in a computed value", `step its number · ${sh.replace("+", "")} 10, ${alt.replace("+", "")} 0.1, ${m.replace("+", "")} 100 · a keyword: the one before, after`],
     ["double-click a number or keyword in the style boxes, then ↑ ↓", "the same there"],

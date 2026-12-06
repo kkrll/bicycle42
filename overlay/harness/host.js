@@ -188,8 +188,8 @@ frame.addEventListener("load", inject);
 // ?page=canvas loads the canvas-mode test page instead of the default one; ?page=motion, the one
 // with animations, transitions and scripted motion; ?page=facts, the one the facts pane's tests
 // look at as a phone's (something too wide, small tap targets, a field that zooms); ?page=stage,
-// motion's stage cases (what is hidden, what nothing shows).
-const PAGES = { canvas: "./canvas.html", motion: "./motion-page.html", facts: "./facts.html", stage: "./stage-page.html" };
+// motion's stage cases (what is hidden, what nothing shows). ?page=states, Edit's states stage's (a button, a checkbox, a card that clips).
+const PAGES = { canvas: "./canvas.html", motion: "./motion-page.html", facts: "./facts.html", stage: "./stage-page.html", states: "./states-page.html" };
 const PAGE = PAGES[new URLSearchParams(location.search).get("page")] || "./page.html";
 frame.src = new URL(PAGE, import.meta.url).href;
 render();

@@ -45,6 +45,7 @@ export const C = {
   wrapped: new Set(), // the elements a wrap's div holds a copy of: hidden while the wrap is on
   copies: new Map(), // a copy's stamp (as a selector) → the copy, made by a "duplicate" edit (copies.js)
   copyRs: new Set(), // the stamps of every copy a batch names
+  stage: new Set(), // the copies the states stage shows (states.js): not the page's, nor an edit's
   note: "", // the words typed for the batch in the host's footer: they go with it, and come back with a refused one
   pop: "", // notes mode's keys list, open over its "?" ("help"), or not
   list: false, // the host's list of the unsent edits is open (host.js)
@@ -67,5 +68,5 @@ export const C = {
 export const num = (s) => parseFloat(s) || 0;
 export const px = (n) => `${Math.round(n * 100) / 100}px`;
 export const clean = (s) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ""); // tabs and line breaks stay
-export const kids = (P) => [...P.children].filter((c) => c !== hostEl);
+export const kids = (P) => [...P.children].filter((c) => c !== hostEl && !C.stage.has(c));
 

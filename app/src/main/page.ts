@@ -19,6 +19,7 @@ import path from "node:path"
 import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import type { Frame } from "./images"
+import { forceStates } from "./force-states"
 
 export type PageState = {
   url: string
@@ -150,7 +151,7 @@ type Options = {
   log(level: "info" | "warn" | "error", msg: string, data?: unknown): void
 }
 
-const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel"])
+const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states"])
 /** Exported so tests can shorten them. Milliseconds. */
 export const pageTiming = {
   /** After a note finishes, give the dev server a moment to write and rebuild before reloading. */
@@ -679,6 +680,8 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
         return
       }
     }
+    // Edit's states stage: the page's own business, the app is not told (force-states.ts).
+    if ((msg as PageMessage).type === "states") return void forceStates(wc, (msg as { on?: unknown }).on === true, log)
     try {
       opts.onMessage(msg as PageMessage)
     } catch (err) {
