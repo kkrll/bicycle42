@@ -681,7 +681,12 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       }
     }
     // Edit's states stage: the page's own business, the app is not told (force-states.ts).
-    if ((msg as PageMessage).type === "states") return void forceStates(wc, (msg as { on?: unknown }).on === true, log)
+    if ((msg as PageMessage).type === "states") {
+      const on = (msg as { on?: unknown }).on === true
+      const w = wc
+      // Once forced, the overlay reads which states look the same (not before: they would all).
+      return void forceStates(w, on, log).then(() => void (on && !gone() && w === wc && send({ type: "states-forced" })))
+    }
     try {
       opts.onMessage(msg as PageMessage)
     } catch (err) {

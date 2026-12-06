@@ -5,9 +5,12 @@ import type { WebContents } from "electron"
 // `data-b42f` which pseudo-classes it is to show. No script of the page can make an element
 // :hover or :focus-visible; Chromium's developer tools can, over the page's debugger, and so does
 // this: CSS.forcePseudoState on every element that says so, each time the overlay says "states"
-// (its copies are made anew when the element changes). Off, a debugger attached here is
-// detached, which takes every forced state with it; one attached by someone else is left as it is
-// (its forced states go with the copies, which are taken out of the page).
+// (its copies are made anew when what is in the element changes; an attribute the page writes is
+// copied onto them, and their forced states stay). DOM and CSS are enabled once per attach. Once
+// done, page.ts tells the overlay ("states-forced"), which then reads which states look the same.
+// Off, a debugger attached here is detached, which takes every forced state with it; one attached
+// by someone else is left as it is (its forced states go with the copies, which are taken out of
+// the page).
 
 /** The pseudo-classes a copy may ask for: nothing else is passed on. */
 const ALLOWED = new Set(["hover", "active", "focus", "focus-visible", "focus-within", "visited", "target"])
@@ -17,6 +20,8 @@ type Log = (level: "warn", msg: string, data?: Record<string, unknown>) => void
 
 /** The views whose debugger was attached here, and the last run on each (one at a time). */
 const owned = new WeakSet<WebContents>()
+/** The views whose debugger has DOM and CSS on: once per attach, not each time the copies are made. */
+const enabled = new WeakSet<WebContents>()
 const runs = new WeakMap<WebContents, Promise<void>>()
 let refusedLogged = false
 
@@ -47,12 +52,16 @@ async function once(wc: WebContents, on: boolean, log: Log): Promise<void> {
       return
     }
     owned.add(wc)
-    d.once("detach", () => void owned.delete(wc))
+    d.once("detach", () => void (owned.delete(wc), enabled.delete(wc)))
     // (a new document has no stage: what was attached for this one goes with it)
     wc.once("did-navigate", () => void (owned.has(wc) && d.isAttached() && (owned.delete(wc), d.detach())))
   }
-  await d.sendCommand("DOM.enable")
-  await d.sendCommand("CSS.enable")
+  // (another's debugger: who knows what it turned off since)
+  if (!owned.has(wc) || !enabled.has(wc)) {
+    await d.sendCommand("DOM.enable")
+    await d.sendCommand("CSS.enable")
+    enabled.add(wc)
+  }
   const { root } = (await d.sendCommand("DOM.getDocument", { depth: 0 })) as { root: { nodeId: number } }
   const { nodeIds } = (await d.sendCommand("DOM.querySelectorAll", { nodeId: root.nodeId, selector: `[${MARK}]` })) as { nodeIds: number[] }
   for (const nodeId of nodeIds.slice(0, 32)) {

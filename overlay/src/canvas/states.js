@@ -22,8 +22,16 @@ import { behind, dark, darkBehind, pageBg, rules } from "../motion/stage.js";
 //    and the app forces them on every element that says so. disabled and checked are attributes,
 //    written on the copy here.
 //  - Edit's style edits show on every copy: applyAll lists the copies with the element, as it
-//    does mod+D's (stageDups). A class or text edit writes the element: the copies are made
-//    again from it when it changes (a MutationObserver), and when the page re-renders them away.
+//    does mod+D's (stageDups). A class edit, or the page's own script writing an attribute in the
+//    element (a class on hover, a style an animation writes), is copied onto the same node of
+//    each copy (a MutationObserver): the copies stay, and so do the states forced on them. A
+//    change of what is in it (text, children) makes the copies again, at most once a frame, and
+//    so does the page re-rendering them away.
+//  - The labels are placed when something can have moved them: the stage laid out again, the
+//    element's size, the end of a transition, a scroll, the window's size. Nothing runs every
+//    frame while the page is idle.
+//  - Which states look as the element does is read once the app says it has forced them
+//    ("states-forced"), and again a moment after the page changes the element.
 //  - Leaving puts everything back: the copies out, the rules unadopted, the one attribute written
 //    on the element (`data-b42s`, which the rules find it by) off.
 // What it cannot show: a state the page's script sets (aria-expanded, data-state="open"), and a
@@ -48,7 +56,6 @@ const St = {
   obs: null,
   ro: null,
   queued: 0,
-  loop: 0,
   labels: null, // the layer's labels and chip
   same: new Set(), // the states that look as the element does
   sameTimer: 0,
@@ -149,7 +156,6 @@ function enter(el) {
   watch(true);
   applyAll(); // (the copies get the element's edits)
   restage();
-  St.loop = requestAnimationFrame(frame);
 }
 
 /** Leave: everything as it was. */
@@ -157,10 +163,9 @@ export function leave() {
   if (!St.on) return;
   St.on = false;
   watch(false);
-  cancelAnimationFrame(St.loop);
   cancelAnimationFrame(St.queued);
   clearTimeout(St.sameTimer);
-  St.queued = St.loop = 0;
+  St.queued = 0;
   for (const n of St.nodes) n.remove();
   St.nodes = [];
   C.stage.clear();
@@ -191,25 +196,85 @@ function build() {
   St.same.clear();
   if (St.obs) St.obs.takeRecords(); // (our own writes are not news)
   send({ type: "states", on: true });
+  // Read once the app says it has forced them ("states-forced"); this, for a host that never does.
+  sameSoon(1500);
+}
+
+/** The app has forced the states of the copies there are now: what looks the same is read. */
+export function forced() {
+  if (!St.on) return;
   clearTimeout(St.sameTimer);
-  // (after the app has forced them, and a transition has had its time)
-  St.sameTimer = setTimeout(readSame, 700);
+  readSame();
+  placeLabels();
+}
+function sameSoon(ms) {
+  clearTimeout(St.sameTimer);
+  St.sameTimer = setTimeout(() => (readSame(), placeLabels()), ms);
+}
+
+/** Attributes a copy has of its own: never copied over from the element. */
+const OWN = new Set([ATTR, STAMP, FORCE, "id", "autofocus"]);
+/** Attributes a state sets on a copy (or changes, as a radio's name): the page writing one of
+ *  them in the element makes the copies again. */
+const STATED = new Set(["name", "disabled", "checked", "aria-checked", "aria-pressed", "contenteditable"]);
+
+/** The page wrote an attribute of `x` (the element or in it): the same on each copy's node. */
+function copyAttr(x, name) {
+  for (const node of St.nodes) {
+    const y = x === St.src ? node : sameIn(node, St.src, x);
+    if (!y) return false;
+    const v = x.getAttribute(name);
+    if (v === null) y.removeAttribute(name);
+    else if (y.getAttribute(name) !== v) y.setAttribute(name, v);
+  }
+  return true;
 }
 
 function watch(on) {
   if (St.obs) St.obs.disconnect();
   if (St.ro) St.ro.disconnect();
-  if (!on) return;
+  if (!on) {
+    for (const [t, type] of MOVES) t.removeEventListener(type, moved, true);
+    cancelAnimationFrame(movedQueued);
+    movedQueued = 0;
+    return;
+  }
   St.obs = St.obs || new MutationObserver((recs) => {
     if (!St.on) return;
     const src = St.src;
-    // (the element's own change, or the page taking it or a copy away; never our stamp's)
-    if (recs.some((r) => r.type !== "attributes" || (r.attributeName !== ATTR && r.attributeName !== STAMP) || r.target !== src)) again(true);
+    let remake = false, patched = false;
+    for (const r of recs) {
+      if (r.type !== "attributes") {
+        // (what is in the element changed, or the page took it or a copy away)
+        remake = true;
+        continue;
+      }
+      const name = r.attributeName;
+      if (OWN.has(name) || !src.contains(/** @type {Node} */ (r.target))) continue;
+      if (STATED.has(name) || !copyAttr(r.target, name)) remake = true;
+      else patched = true;
+    }
+    // (the copies are beside the element, not in it: writing them is no news here)
+    if (remake) again(true);
+    else if (patched) (moved(), sameSoon(250));
   });
   St.obs.observe(St.src, { subtree: true, childList: true, characterData: true, attributes: true });
   if (St.src.parentElement) St.obs.observe(St.src.parentElement, { childList: true });
   St.ro = St.ro || new ResizeObserver(() => St.on && again(false));
   St.ro.observe(St.src, { box: "border-box" }); // (a padding edit changes no content box)
+  for (const [t, type] of MOVES) t.removeEventListener(type, moved, true);
+  for (const [t, type] of MOVES) t.addEventListener(type, moved, { capture: true, passive: true });
+}
+/** What can move a label without changing the element's size: placed again, once a frame at most.
+ *  @type {Array<[EventTarget, string]>} */
+const MOVES = [[document, "transitionend"], [document, "scroll"], [window, "resize"]];
+let movedQueued = 0;
+function moved() {
+  if (!St.on || movedQueued) return;
+  movedQueued = requestAnimationFrame(() => {
+    movedQueued = 0;
+    if (St.on) placeLabels();
+  });
 }
 
 let rebuild = false;
@@ -325,12 +390,11 @@ function showLabels(on, look) {
     d.hidden = i >= names.length;
     if (i < names.length) d.textContent = names[i];
   });
-  frame();
+  placeLabels();
 }
-/** Every frame while it is up: the labels over their boxes (an edit or a transition moves them). */
-function frame() {
+/** The labels over their boxes, each saying whether it looks the same. */
+function placeLabels() {
   if (!St.on) return;
-  St.loop = requestAnimationFrame(frame);
   const L = St.labels;
   if (!L) return;
   const boxes = [St.src, ...St.nodes];
