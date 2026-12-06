@@ -125,6 +125,7 @@ src/shared/types.ts     the contract: AppState, ChatEvent, Commands, Backend. Re
 src/main/core.ts        controller: owns AppState, wires the parts below; createCore(host), with nothing of Electron in it
 src/main/index.ts       the Electron shell around it: window, menu, the bridge's IPC, start and quit
 src/main/page.ts        the page: a WebContentsView with the overlay as its preload, in its own script world
+src/main/debugger-lease.ts the page's debugger shared by count: Preview's finger and Edit's states stage each lease it; the last given back detaches
 src/main/site-address.ts where an agent's `SITE:` address points, from the address alone: its computer's loopback, or elsewhere
 src/page-preload.ts     the overlay's way into the page and back to main (IPC), built with the overlay inside
 src/main/review.ts      a site's notes and their status rules (pure, no Electron)
