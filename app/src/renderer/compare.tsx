@@ -10,6 +10,7 @@ import { render } from "solid-js/web"
 import { mac, setPageCovered } from "./store"
 import { Icon } from "./icons"
 import "./board.css"
+import { changesCache, cssSize, type Mark } from "./changes"
 
 type Pictures = { title: string; before: string; after: string }
 type Way = "scrub" | "fade" | "changes"
@@ -20,36 +21,6 @@ const [at, setAt] = createSignal(0.5)
 const [fade, setFade] = createSignal(0.5)
 let dialog: HTMLDialogElement | undefined
 let opener: HTMLElement | null = null
-
-/** A channel that moved more than this (of 255) counts as changed: JPEG's own noise stays under. */
-const CHANGED = 40
-
-/** The share of pixels that changed, and a picture of `after` greyed out with them marked. */
-export function changesOf(before: ImageData, after: ImageData, mark: [number, number, number]): { share: number; image: ImageData } {
-  const w = Math.min(before.width, after.width)
-  const h = Math.min(before.height, after.height)
-  const out = new ImageData(w, h)
-  let changed = 0
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const a = (y * before.width + x) * 4
-      const b = (y * after.width + x) * 4
-      const o = (y * w + x) * 4
-      const d = Math.max(Math.abs(before.data[a]! - after.data[b]!), Math.abs(before.data[a + 1]! - after.data[b + 1]!), Math.abs(before.data[a + 2]! - after.data[b + 2]!))
-      if (d > CHANGED) {
-        changed++
-        out.data[o] = mark[0]
-        out.data[o + 1] = mark[1]
-        out.data[o + 2] = mark[2]
-      } else {
-        const grey = 0.299 * after.data[b]! + 0.587 * after.data[b + 1]! + 0.114 * after.data[b + 2]!
-        const v = Math.round(255 - (255 - grey) * 0.35)
-        out.data[o] = out.data[o + 1] = out.data[o + 2] = v
-      }
-      out.data[o + 3] = 255
-    }
-  return { share: w * h ? changed / (w * h) : 0, image: out }
-}
 
 function loaded(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -68,6 +39,13 @@ function pixels(img: HTMLImageElement, w: number, h: number): ImageData {
   g.drawImage(img, 0, 0, w, h)
   return g.getImageData(0, 0, w, h)
 }
+
+/** Each pair's changes, worked out once at the page's CSS size (see changes.ts). */
+const changes = changesCache<Pictures>(async (p) => {
+  const [b, a] = await Promise.all([loaded(p.before), loaded(p.after)])
+  const { width, height } = cssSize({ width: a.naturalWidth, height: a.naturalHeight }, window.devicePixelRatio)
+  return { before: pixels(b, width, height), after: pixels(a, width, height) }
+})
 
 function Stage(props: { p: Pictures }) {
   let room!: HTMLDivElement
@@ -90,19 +68,17 @@ function Stage(props: { p: Pictures }) {
     const s = Math.min(1, (r.width - 32) / n.width, (r.height - 16) / n.height)
     return { width: Math.round(n.width * s), height: Math.round(n.height * s) }
   })
-  // The changes, drawn once per pair of pictures at their own size.
+  // The changes, worked out once per pair of pictures, drawn on each switch to them.
   createEffect(() => {
     if (way() !== "changes" || !canvas || !natural().width) return
     const p = props.p
-    const { width, height } = natural()
-    void Promise.all([loaded(p.before), loaded(p.after)]).then(([b, a]) => {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--danger").trim() || "#e5484d"
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(accent)
+    const mark: Mark = m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : [229, 72, 77]
+    void changes(p, mark).then(({ share, image }) => {
       if (shown() !== p || !canvas) return
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--danger").trim() || "#e5484d"
-      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(accent)
-      const mark: [number, number, number] = m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : [229, 72, 77]
-      const { share, image } = changesOf(pixels(b, width, height), pixels(a, width, height), mark)
-      canvas.width = width
-      canvas.height = height
+      canvas.width = image.width
+      canvas.height = image.height
       canvas.getContext("2d")!.putImageData(image, 0, 0)
       setShare(share)
     })
