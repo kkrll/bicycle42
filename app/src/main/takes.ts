@@ -8,16 +8,17 @@
 //
 // What a take starts from: the owner's folder as it is, uncommitted changes and new files that are
 // not ignored included (the take is made from a commit of that state, outside every branch: the
-// owner's index, branches and files are never touched). `node_modules` is a link to the owner's,
-// shared: installing per take takes minutes, a link nothing. A take that installs a package
-// therefore installs it in the owner's folder too; that is said in the take's prompt.
+// owner's index, branches and files are never touched). `node_modules` is a folder of the take's
+// own whose entries are links to the owner's packages (`linkPackages`): installing per take takes
+// minutes, linking ~10 ms. What a tool writes in `node_modules` itself (Vite's `.vite`) is the
+// take's; a package installed or changed through a link is the owner's, which the prompt forbids.
 import { spawn } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { takePanes, type Backend, type BackendEvent, type ChatItem, type TakePane, type TakeRow, type TakesState } from "../shared/types"
+import { takePanes, type Backend, type BackendEvent, type ChatItem, type ChatMarker, type PermissionAsk, type TakePane, type TakeRow, type TakesState } from "../shared/types"
 import type { Snapshots } from "./snapshots"
 
 type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => void
@@ -42,8 +43,8 @@ export type TakesDeps = {
   /** The takes' state changed: the window is told. */
   onChange(): void
   // For tests: the parts that reach the system.
-  /** Ends the processes working in a folder (the take's dev server). */
-  stopProcessesIn?(dir: string): Promise<void>
+  /** Ends the processes working in a folder (the take's dev server), and what listens on its port. */
+  stopProcessesIn?(dir: string, opts?: StopOptions): Promise<StopReport | void>
   /** Whether something answers at the address. */
   answers?(url: string): Promise<boolean>
   freePort?(): Promise<number>
@@ -135,7 +136,14 @@ type Take = {
   error?: string
   /** Called once it is no longer being made. */
   settle?: () => void
+  /** What its agent asked to do and how the app answered (nobody watches it): its conversation
+   *  shows them. */
+  asks: TakeAsk[]
 }
+
+/** A permission a take's agent asked for, answered by the app. `outside`: the paths that are not
+ *  the take's, for which it was refused. */
+type TakeAsk = { time: number; action: string; title: string; paths: string[]; outside: string[] }
 
 type Set = {
   id: string
@@ -206,38 +214,288 @@ async function realGitPath(top: string, name: string) {
   return path.resolve(top, p)
 }
 
-/** Ends the processes whose working folder is in `dir` (and their own children with them): the
- *  take's dev server, a watcher it started. Never this process. */
-export async function stopProcessesIn(dir: string) {
-  let real: string
-  try {
-    real = fs.realpathSync(dir)
-  } catch {
-    return
+/** Runs a program to its end whatever its exit code: `lsof` exits 1 on any error with the rest of
+ *  its listing still written. Never rejects (a program that can't be started is code -1). */
+function runAll(cmd: string, args: string[], timeout = 20_000): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { cwd: "/", stdio: ["ignore", "pipe", "pipe"] })
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    const timer = setTimeout(() => p.kill("SIGKILL"), timeout)
+    p.stdout.on("data", (b: Buffer) => out.push(b))
+    p.stderr.on("data", (b: Buffer) => err.push(b))
+    p.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, out: "", err: e.message })))
+    p.on("close", (code) => (clearTimeout(timer), resolve({ code: code ?? -1, out: Buffer.concat(out).toString("utf8"), err: Buffer.concat(err).toString("utf8") })))
+  })
+}
+
+/** A process as the system lists it. `start` tells it apart from a later one given the same pid. */
+export type Proc = { pid: number; ppid: number; pgid: number; start: string }
+
+/** `lsof -nP -d cwd -F pn`'s listing: each process's working folder ("p<pid>" then "n<path>"),
+ *  partial listings included. */
+export function parseLsofCwd(out: string): Map<number, string> {
+  const cwds = new Map<number, string>()
+  let pid = 0
+  for (const line of out.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1)) || 0
+    else if (line.startsWith("n") && pid) cwds.set(pid, line.slice(1))
   }
-  const inside = (cwd: string) => cwd === real || cwd.startsWith(real + path.sep)
-  const pids: number[] = []
+  return cwds
+}
+
+/** `ps -A -o pid=,ppid=,pgid=,lstart=`'s listing (the start time last: it has spaces). */
+export function parsePs(out: string): Proc[] {
+  return out.split("\n").flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line)
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), start: m[4]! }] : []
+  })
+}
+
+/** Linux's `/proc/<pid>/stat`: its parent, group and start time (fields 4, 5 and 22; the name in
+ *  field 2 may hold spaces and brackets, so they are counted from its closing one). Undefined for a
+ *  zombie: it is gone but for its parent's reading of it. */
+export function parseStat(pid: number, text: string): Proc | undefined {
+  const f = text.slice(text.lastIndexOf(")") + 2).split(" ")
+  if (f.length < 20 || f[0] === "Z" || f[0] === "X") return undefined
+  return { pid, ppid: Number(f[1]), pgid: Number(f[2]), start: f[19]! }
+}
+
+/** The pids `lsof -t` lists, one a line. */
+export const parsePids = (out: string) => out.split("\n").flatMap((l) => (/^\s*\d+\s*$/.test(l) ? [Number(l)] : []))
+
+/** The sockets listening on `port` in a `/proc/net/tcp` or `tcp6` listing (their inodes). */
+export function listeningInodes(text: string, port: number): string[] {
+  const hex = port.toString(16).toUpperCase().padStart(4, "0")
+  return text.split("\n").flatMap((line) => {
+    const f = line.trim().split(/\s+/)
+    // sl local rem st … uid timeout inode; 0A is LISTEN.
+    return f[1]?.endsWith(`:${hex}`) && f[3] === "0A" && f[9] ? [f[9]] : []
+  })
+}
+
+/** What is ended along with `roots`: their descendants, and every process of a group led by one of
+ *  them (a server that went to the background keeps its group). Never `spared` (this app and the
+ *  processes it runs under). */
+export function toStop(procs: Proc[], roots: number[], spared: ReadonlySet<number>): number[] {
+  const children = new Map<number, number[]>()
+  for (const p of procs) children.set(p.ppid, [...(children.get(p.ppid) ?? []), p.pid])
+  const out = new Set<number>()
+  const add = (pid: number) => {
+    if (out.has(pid) || spared.has(pid)) return
+    out.add(pid)
+    for (const c of children.get(pid) ?? []) add(c)
+  }
+  for (const r of roots) add(r)
+  // A group's members, when its leader is one of these.
+  for (const p of procs) if (p.pgid !== p.pid && out.has(p.pgid)) add(p.pid)
+  return [...out]
+}
+
+/** Every process now, by pid. */
+async function processes(): Promise<Map<number, Proc>> {
+  const all = new Map<number, Proc>()
   if (process.platform === "linux") {
     for (const name of fs.readdirSync("/proc")) {
       const pid = Number(name)
-      if (!pid || pid === process.pid) continue
+      if (!pid) continue
       try {
-        if (inside(fs.readlinkSync(`/proc/${pid}/cwd`))) pids.push(pid)
+        const p = parseStat(pid, fs.readFileSync(`/proc/${pid}/stat`, "utf8"))
+        if (p) all.set(pid, p)
       } catch {}
     }
   } else {
-    // macOS: lsof says every process's working folder ("p<pid>" then "n<path>").
-    const out = await run("lsof", ["-nP", "-d", "cwd", "-F", "pn"], { cwd: "/", timeout: 20_000 }).catch(() => "")
-    let pid = 0
-    for (const line of out.split("\n")) {
-      if (line.startsWith("p")) pid = Number(line.slice(1))
-      else if (line.startsWith("n") && pid && pid !== process.pid && inside(line.slice(1))) pids.push(pid)
+    const r = await runAll("ps", ["-A", "-o", "pid=,ppid=,pgid=,lstart="])
+    for (const p of parsePs(r.out)) all.set(p.pid, p)
+  }
+  return all
+}
+
+/** Every process's working folder. */
+async function workingFolders(pids: Iterable<number>, log?: Log): Promise<Map<number, string>> {
+  if (process.platform === "linux") {
+    const cwds = new Map<number, string>()
+    for (const pid of pids)
+      try {
+        cwds.set(pid, fs.readlinkSync(`/proc/${pid}/cwd`))
+      } catch {}
+    return cwds
+  }
+  // macOS: lsof exits 1 when it could not read some process, with the rest listed.
+  const r = await runAll("lsof", ["-nP", "-d", "cwd", "-F", "pn"])
+  if (r.code !== 0) log?.("warn", "takes: lsof did not list every process's folder", { code: r.code, err: r.err.trim().slice(0, 500) })
+  return parseLsofCwd(r.out)
+}
+
+/** The processes listening on the port. */
+async function listeners(port: number): Promise<number[]> {
+  if (process.platform !== "linux") return parsePids((await runAll("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])).out)
+  const inodes = new Set<string>()
+  for (const f of ["/proc/net/tcp", "/proc/net/tcp6"])
+    try {
+      for (const i of listeningInodes(fs.readFileSync(f, "utf8"), port)) inodes.add(i)
+    } catch {}
+  if (!inodes.size) return []
+  const out: number[] = []
+  for (const name of fs.readdirSync("/proc")) {
+    const pid = Number(name)
+    if (!pid) continue
+    try {
+      if (fs.readdirSync(`/proc/${pid}/fd`).some((fd) => inodes.has(/^socket:\[(\d+)\]$/.exec(safeReadlink(`/proc/${pid}/fd/${fd}`))?.[1] ?? "")))
+        out.push(pid)
+    } catch {}
+  }
+  return out
+}
+
+function safeReadlink(p: string) {
+  try {
+    return fs.readlinkSync(p)
+  } catch {
+    return ""
+  }
+}
+
+/** Whether something takes a connection on the port on this computer, now (no waiting for it). */
+function listening(port: number): Promise<boolean> {
+  const one = (host: string) =>
+    new Promise<boolean>((resolve) => {
+      const s = net.connect({ port, host })
+      s.setTimeout(300, () => (s.destroy(), resolve(false)))
+      s.on("connect", () => (s.destroy(), resolve(true)))
+      s.on("error", () => resolve(false))
+    })
+  return Promise.all([one("127.0.0.1"), one("::1")]).then((x) => x.some(Boolean))
+}
+
+/** This app and the processes it runs under: never stopped. */
+function spared(all: Map<number, Proc>) {
+  const out = new Set<number>([process.pid])
+  for (let p = all.get(process.pid)?.ppid; p && !out.has(p); p = all.get(p)?.ppid) out.add(p)
+  return out
+}
+
+export type StopOptions = {
+  /** The take's port: whatever still listens there once the folder's processes are ended is
+   *  ended too. */
+  port?: number
+  /** How long a process has to end by itself after SIGTERM before SIGKILL (ms). */
+  grace?: number
+  log?: Log
+}
+
+/** What was ended: the processes found (and their descendants and groups), those killed after
+ *  the grace, those still there after that, and the port's owners. */
+export type StopReport = { found: number[]; killed: number[]; alive: number[]; portOwners: number[]; portAnswers?: boolean }
+
+/** SIGTERM, then SIGKILL after the grace to each that is still the same process (its start time:
+ *  a pid can be given to a new one meanwhile). */
+async function endProcesses(pids: number[], was: Map<number, Proc>, grace: number) {
+  for (const pid of pids) try { process.kill(pid, "SIGTERM") } catch {}
+  const same = (now: Map<number, Proc>) => pids.filter((pid) => now.get(pid)?.start === was.get(pid)?.start && now.has(pid))
+  // Ends as soon as they are all gone, the grace at most.
+  let left = pids
+  for (const end = Date.now() + grace; left.length && Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 50))
+    left = same(await processes())
+  }
+  for (const pid of left) try { process.kill(pid, "SIGKILL") } catch {}
+  if (left.length) await new Promise((r) => setTimeout(r, 100))
+  return { killed: left, alive: left.length ? same(await processes()) : [] }
+}
+
+/** Ends the processes working in `dir` (its dev server, a watcher it started), what each of them
+ *  started (one that went to another folder, or to the background, included), and with `port`
+ *  what still listens on the take's port after. Never this process or those it runs under. */
+export async function stopProcessesIn(dir: string, opts: StopOptions = {}): Promise<StopReport> {
+  const grace = opts.grace ?? 1500
+  const report: StopReport = { found: [], killed: [], alive: [], portOwners: [] }
+  let real: string | undefined
+  try {
+    real = fs.realpathSync(dir)
+  } catch {}
+  let all = await processes()
+  const keep = spared(all)
+  if (real) {
+    const inside = (cwd: string) => cwd === real || cwd.startsWith(real + path.sep)
+    const cwds = await workingFolders(all.keys(), opts.log)
+    const roots = [...cwds].flatMap(([pid, cwd]) => (inside(cwd) && all.has(pid) ? [pid] : []))
+    report.found = toStop([...all.values()], roots, keep)
+    if (report.found.length) Object.assign(report, await endProcesses(report.found, all, grace))
+  }
+  if (opts.port) {
+    report.portAnswers = await listening(opts.port)
+    if (report.portAnswers) {
+      all = await processes()
+      const owners = (await listeners(opts.port)).filter((pid) => !keep.has(pid) && all.has(pid))
+      report.portOwners = owners
+      if (owners.length) {
+        const r = await endProcesses(toStop([...all.values()], owners, keep), all, grace)
+        report.killed.push(...r.killed)
+        report.alive.push(...r.alive)
+        report.portAnswers = await listening(opts.port)
+      }
     }
   }
-  if (!pids.length) return
-  for (const pid of pids) try { process.kill(pid, "SIGTERM") } catch {}
-  await new Promise((r) => setTimeout(r, 1500))
-  for (const pid of pids) try { process.kill(pid, "SIGKILL") } catch {}
+  return report
+}
+
+/** `to` as a folder of the take's own whose entries are links to the packages in `from` (a scoped
+ *  `@org` folder is a folder of links one level down), so a package's files are the owner's but
+ *  what a tool writes in `node_modules` itself (`.vite`, `.cache`) is the take's. `.bin` is a copy
+ *  of the owner's (its links are relative: `../vite/bin/vite.js` finds the take's link to vite);
+ *  pnpm's store `.pnpm` is linked whole. Other dot-entries are left out: the take's tools make
+ *  their own. */
+export function linkPackages(from: string, to: string) {
+  fs.mkdirSync(to)
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, e.name)
+    const dst = path.join(to, e.name)
+    if (e.name === ".bin" && e.isDirectory()) {
+      fs.mkdirSync(dst)
+      for (const b of fs.readdirSync(src, { withFileTypes: true })) {
+        const at = path.join(src, b.name)
+        if (b.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(at), path.join(dst, b.name))
+        else if (b.isFile()) fs.copyFileSync(at, path.join(dst, b.name))
+      }
+    } else if (e.name === ".pnpm") fs.symlinkSync(src, dst, "dir")
+    else if (e.name.startsWith(".")) continue
+    else if (e.name.startsWith("@") && e.isDirectory()) {
+      fs.mkdirSync(dst)
+      for (const c of fs.readdirSync(src)) fs.symlinkSync(path.join(src, c), path.join(dst, c), "dir")
+    } else fs.symlinkSync(src, dst, e.isDirectory() ? "dir" : "file")
+  }
+}
+
+/** `p` with its links followed as far as it exists (the rest of it as written). */
+function realish(p: string): string {
+  try {
+    return fs.realpathSync(p)
+  } catch {
+    const up = path.dirname(p)
+    return up === p ? p : path.join(realish(up), path.basename(p))
+  }
+}
+
+/** The paths a permission ask names: its locations and the files of its changes (a shell
+ *  command's or a fetch's resources are not paths). A relative one is the take's folder's. */
+export function askPaths(ask: Pick<PermissionAsk, "action" | "resources" | "changes">, dir: string): string[] {
+  const named = [...(ask.action === "shell" || ask.action === "webfetch" ? [] : ask.resources), ...(ask.changes ?? []).map((c) => c.file)]
+  return [...new Set(named.filter((p) => p && !/^[a-z][a-z0-9+.-]*:\/\//i.test(p)).map((p) => path.resolve(dir, p)))]
+}
+
+/** Whether `p` is in one of `roots` (real paths), its links followed. */
+export function within(p: string, roots: string[]) {
+  const r = realish(p)
+  return roots.some((root) => r === root || r.startsWith(root + path.sep))
+}
+
+/** The files `git apply` says it could not write ("error: unable to write file 'sub/b.txt' mode
+ *  100644: Permission denied", "error: unable to create file x: …"). */
+export function unwritten(err: string): string[] {
+  const out = new Set<string>()
+  for (const m of err.matchAll(/^error: unable to (?:write|create|unlink)(?: file)? '?(.+?)'?(?: mode \d+)?: /gm)) out.add(m[1]!)
+  return [...out]
 }
 
 /** A port nothing listens on now. */
@@ -277,6 +535,8 @@ export function createTakes(deps: TakesDeps): Takes {
   const answer = deps.answers ?? answers
   const port = deps.freePort ?? freePort
   let set: Set | undefined
+  /** A set being made: a second `start` meanwhile is refused as one while a set is open. */
+  let starting: Promise<void> | undefined
 
   const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
   const changed = () => deps.onChange()
@@ -324,10 +584,26 @@ export function createTakes(deps: TakesDeps): Takes {
     const b = t.agent!.backend
     if (e.type === "run" && e.status !== "started") void finished(t, e.status === "succeeded", e.error)
     else if (e.type === "session-gone") fail(t, "The agent's conversation is gone.")
-    // Nobody watches a take's conversation: what it asks is answered here. Its folder is its own
-    // copy of the project, so what it may change is allowed once; a question is left to it.
-    else if (e.type === "permission") void b.replyPermission(e.ask.session, e.ask.id, "once").catch((err) => log("warn", "can't answer a take's permission", say(err)))
+    // Nobody watches a take's conversation: what it asks is answered here (a question is left to
+    // it). Its folder is its own copy of the project, so what it asks to do there is allowed once;
+    // what names a path outside it is refused. Each answer is logged and kept with the take.
+    else if (e.type === "permission") {
+      const paths = askPaths(e.ask, t.dir)
+      const outside = paths.filter((p) => !within(p, ownRoots(t)))
+      const ask: TakeAsk = { time: Date.now(), action: e.ask.action, title: e.ask.message ?? "", paths, outside }
+      t.asks.push(ask)
+      log(outside.length ? "warn" : "info", `takes: take ${t.n} ${outside.length ? "refused" : "allowed"} ${ask.action}`, { take: t.id, kind: ask.action, title: ask.title, paths, ...(outside.length ? { outside } : {}) })
+      void b.replyPermission(e.ask.session, e.ask.id, outside.length ? "reject" : "once").catch((err) => log("warn", "can't answer a take's permission", say(err)))
+    }
     else if (e.type === "question") void b.dismissQuestion(e.question.session, e.question.id).catch((err) => log("warn", "can't answer a take's question", say(err)))
+  }
+
+  /** Where a take's agent may act without asking anyone: its worktree, the owner's packages its
+   *  `node_modules` links to, and the system's temporary folder. */
+  function ownRoots(t: Take): string[] {
+    const s = set
+    const out = [t.tree, os.tmpdir(), ...(s ? [path.join(s.top, "node_modules"), path.join(s.dir, "node_modules")] : [])]
+    return [...new Set(out.map((p) => realish(p)))]
   }
 
   function sessionOf(e: BackendEvent): string | undefined {
@@ -390,43 +666,62 @@ export function createTakes(deps: TakesDeps): Takes {
     }
   }
 
-  /** Ends a take's agent session and what runs in its worktree, and removes the worktree. */
-  async function end(s: Set, t: Take) {
+  /** Ends a take's agent session and what runs in its worktree, and removes the worktree. On a
+   *  quit (`quick`) the processes are ended first and at once, the session alongside, and the
+   *  worktree is left for the next start's `cleanStale` (the set's record says where it is). */
+  async function end(s: Set, t: Take, quick = false) {
     const b = t.agent?.backend
-    if (b && t.session) {
+    const session = (async () => {
+      if (!b || !t.session) return
       await b.stop(t.session).catch(() => false)
       await b.remove(t.session).catch(() => b.archive(t.session!, true).catch(() => {}))
+    })()
+    if (!quick) await session
+    try {
+      const r = await stopIn(t.tree, { port: t.port, grace: quick ? 300 : 1500, log })
+      if (r) log(r.alive.length || r.portAnswers ? "warn" : "info", `takes: take ${t.n} ended`, { take: t.id, port: t.port, found: r.found, killed: r.killed, alive: r.alive, portOwners: r.portOwners, portAnswers: !!r.portAnswers })
+    } catch (err) {
+      log("warn", "can't stop what runs in a take", { take: t.id, err: say(err) })
     }
-    await stopIn(t.tree).catch((err) => log("warn", "can't stop what runs in a take", say(err)))
+    if (quick) return void (await Promise.race([session, new Promise((r) => setTimeout(r, 500))]))
     await removeTree(s.top, t.tree)
   }
 
   async function removeTree(top: string, tree: string) {
-    await git(top, ["worktree", "remove", "--force", "--force", tree]).catch(() => {})
-    fs.rmSync(path.dirname(tree), { recursive: true, force: true })
+    await git(top, ["worktree", "remove", "--force", "--force", tree]).catch((err) => {
+      // Gone already is fine (a crash before it was made, or `rmSync` below on an earlier try).
+      if (fs.existsSync(tree)) log("warn", "takes: git worktree remove failed", { tree, err: say(err) })
+    })
+    try {
+      fs.rmSync(path.dirname(tree), { recursive: true, force: true })
+    } catch (err) {
+      log("warn", "takes: can't remove a take's folder", { tree, err: say(err) })
+    }
   }
 
-  /** Every take goes: agents, servers, worktrees, the set's record. */
-  function endAll(s: Set): Promise<void> {
+  /** Every take goes: agents, servers, worktrees, the set's record. `quick` (a quit): what runs
+   *  is ended, the worktrees and the record are left for the next start. */
+  function endAll(s: Set, quick = false): Promise<void> {
     if (s.ending) return s.ending
     s.ending = (async () => {
       for (const t of s.takes) {
         if (t.state !== "kept") t.state = "dropped"
         t.settle?.()
       }
-      await Promise.all(s.takes.map((t) => end(s, t).catch((err) => log("warn", "can't end a take", say(err)))))
+      await Promise.all(s.takes.map((t) => end(s, t, quick).catch((err) => log("warn", "can't end a take", say(err)))))
       for (const u of s.unlisten.splice(0)) u()
-      await git(s.top, ["worktree", "prune"]).catch(() => {})
-      fs.rmSync(manifest(s.id), { force: true })
+      if (!quick) {
+        await git(s.top, ["worktree", "prune"]).catch((err) => log("warn", "takes: git worktree prune failed", say(err)))
+        fs.rmSync(manifest(s.id), { force: true })
+      }
       if (set === s) set = undefined
       changed()
     })()
     return s.ending
   }
 
-  const takes: Takes = {
-    async start(input) {
-      if (set) throw new Error("Takes are open already: keep one or drop them first.")
+  /** Makes a set of takes (`start`, once no other is open or being made). */
+  async function begin(input: StartTakes) {
       const ask = input.ask.trim()
       if (!ask) throw new Error("Say what the takes are of.")
       const n = Math.max(1, Math.min(MAX_TAKES, Math.floor(input.n ?? MAX_TAKES)))
@@ -456,7 +751,7 @@ export function createTakes(deps: TakesDeps): Takes {
         while (ports.has(p)) p = await port()
         ports.add(p)
         const tree = path.join(root, `${id}-${i}`, name)
-        s.takes.push({ id: `${id}-${i}`, n: i, ...(input.agents?.[i - 1] ? { agentId: input.agents[i - 1] } : {}), agentName: "", state: "making", port: p, tree, dir: rel ? path.join(tree, rel) : tree })
+        s.takes.push({ id: `${id}-${i}`, n: i, ...(input.agents?.[i - 1] ? { agentId: input.agents[i - 1] } : {}), agentName: "", state: "making", port: p, tree, dir: rel ? path.join(tree, rel) : tree, asks: [] })
       }
       // Written first, so that a crash while they are made still leaves a record to clean by.
       fs.mkdirSync(root, { recursive: true })
@@ -467,15 +762,17 @@ export function createTakes(deps: TakesDeps): Takes {
           await git(top, ["worktree", "add", "--detach", "--quiet", t.tree, base])
           // The owner's packages, shared (see the top of this file).
           for (const [from, to] of [[path.join(top, "node_modules"), path.join(t.tree, "node_modules")], ...(rel ? [[path.join(input.dir, "node_modules"), path.join(t.dir, "node_modules")]] : [])] as const)
-            if (fs.existsSync(from) && !fs.existsSync(to)) fs.symlinkSync(from, to, "dir")
+            if (fs.existsSync(from) && !fs.existsSync(to)) linkPackages(from, to)
         }
       } catch (err) {
+        log("warn", "takes: can't make the worktrees", say(err))
         for (const t of s.takes) await removeTree(top, t.tree)
         await git(top, ["worktree", "prune"]).catch(() => {})
         fs.rmSync(manifest(id), { force: true })
         throw new Error(`Can't make the takes' copies of the project: ${say(err)}`)
       }
       set = s
+      log("info", "takes: made", { id, dir: input.dir, base, takes: s.takes.map((t) => ({ tree: t.tree, port: t.port })) })
       changed()
       // At most `atOnce` agents at work; the rest wait for one to be done.
       const atOnce = Math.max(1, Math.min(n, input.atOnce ?? n))
@@ -484,6 +781,14 @@ export function createTakes(deps: TakesDeps): Takes {
         for (let t = queue.shift(); t; t = queue.shift()) if (set === s) await make(s, t)
       }
       for (let i = 0; i < atOnce; i++) void worker()
+  }
+
+  const takes: Takes = {
+    start(input) {
+      if (set || starting) return Promise.reject(new Error("Takes are open already: keep one or drop them first."))
+      const made = begin(input)
+      starting = made.finally(() => (starting = undefined)).catch(() => {})
+      return made
     },
 
     state() {
@@ -520,7 +825,23 @@ export function createTakes(deps: TakesDeps): Takes {
     async transcript(id) {
       const t = set?.takes.find((x) => x.id === id)
       if (!t?.agent || !t.session) return []
-      return (await t.agent.backend.transcript(t.session)).items
+      const items = (await t.agent.backend.transcript(t.session)).items
+      // What the app answered for it, each where it was asked.
+      const marks: ChatMarker[] = t.asks.map((a, i) => ({
+        kind: "marker",
+        id: `take-ask-${i}`,
+        time: a.time,
+        tone: a.outside.length ? "error" : "info",
+        text: a.outside.length
+          ? `Refused by Bicycle42: ${a.action} outside this take's folder (${a.outside.join(", ")})`
+          : `Allowed by Bicycle42: ${a.action}${a.title ? ` · ${a.title}` : a.paths.length ? ` · ${a.paths.join(", ")}` : ""}`,
+      }))
+      const out: ChatItem[] = []
+      for (const item of items) {
+        while (marks.length && marks[0]!.time < item.time) out.push(marks.shift()!)
+        out.push(item)
+      }
+      return [...out, ...marks]
     },
 
     owns(url) {
@@ -571,7 +892,23 @@ export function createTakes(deps: TakesDeps): Takes {
         } catch {
           throw new Error(`Your files changed since the takes began, where take ${t.n} changes them too, so nothing was brought in.`)
         }
-        await git(s.top, ["apply", "--binary", "--whitespace=nowarn"], { input: patch })
+        // `--check` does not try writing: a file that can't be written fails here, after the ones
+        // before it were. The folder is put back as it was; failing that, what came in is one turn.
+        try {
+          await git(s.top, ["apply", "--binary", "--whitespace=nowarn"], { input: patch })
+        } catch (err) {
+          const files = unwritten(say(err))
+          const which = files.length ? `: ${files.join(", ")} could not be written` : ` (${say(err).split("\n").pop()})`
+          const mid = await snapshots.snapshot(s.dir)
+          const back = !!before && !!mid && (mid === before || (await snapshots.apply(s.dir, mid, before).catch(() => false)))
+          log("warn", "takes: a kept take could not be written", { take: t.id, files, err: say(err), putBack: back })
+          if (back) throw new Error(`Take ${t.n} was not brought in${which}. Your files are as they were, and the takes are still open.`)
+          if (session && before && mid) {
+            await snapshots.addTurn(s.dir, { session, start, before, after: mid, messages: [] })
+            throw new Error(`Take ${t.n} came in only in part${which}. /undo takes back what came in; the takes are still open.`)
+          }
+          throw new Error(`Take ${t.n} came in only in part${which}, and could not be taken back. The takes are still open.`)
+        }
         const after = await snapshots.snapshot(s.dir)
         // One turn of the conversation, as an agent's: /undo takes it back.
         if (session && before && after && before !== after) await snapshots.addTurn(s.dir, { session, start, before, after, messages: [] })
@@ -597,7 +934,9 @@ export function createTakes(deps: TakesDeps): Takes {
     },
 
     async dispose() {
-      if (set) await endAll(set)
+      // A set still being made is ended once it is (its record is written before any worktree).
+      if (starting) await starting
+      if (set) await endAll(set, true)
     },
 
     async cleanStale() {
@@ -613,22 +952,29 @@ export function createTakes(deps: TakesDeps): Takes {
         try {
           const m = JSON.parse(fs.readFileSync(path.join(root, f), "utf8")) as { top: string; trees: string[] }
           tops.set(m.top, [...(tops.get(m.top) ?? []), ...m.trees])
-        } catch {}
+        } catch (err) {
+          log("warn", "takes: can't read a record of takes left from before", { file: f, err: say(err) })
+        }
         fs.rmSync(path.join(root, f), { force: true })
       }
       for (const [top, trees] of tops) {
         for (const tree of trees) {
-          await stopIn(tree).catch(() => {})
+          const r = await stopIn(tree, { log }).catch((err) => void log("warn", "can't stop what runs in a take", { tree, err: say(err) }))
+          if (r?.found.length) log("info", "takes: ended processes left from before", { tree, found: r.found, killed: r.killed, alive: r.alive })
           await removeTree(top, tree)
         }
-        await git(top, ["worktree", "prune"]).catch(() => {})
+        await git(top, ["worktree", "prune"]).catch((err) => log("warn", "takes: git worktree prune failed", { top, err: say(err) }))
       }
       // Folders with no record (a crash between the two) go too.
       for (const f of names) {
         if (f.endsWith(".json") || (set && f.startsWith(`${set.id}-`))) continue
         const p = path.join(root, f)
-        await stopIn(p).catch(() => {})
-        fs.rmSync(p, { recursive: true, force: true })
+        await stopIn(p, { log }).catch((err) => log("warn", "can't stop what runs in a take", { tree: p, err: say(err) }))
+        try {
+          fs.rmSync(p, { recursive: true, force: true })
+        } catch (err) {
+          log("warn", "takes: can't remove a take's folder", { tree: p, err: say(err) })
+        }
       }
       if (tops.size) log("info", "removed takes left by an earlier run", [...tops.keys()])
     },
