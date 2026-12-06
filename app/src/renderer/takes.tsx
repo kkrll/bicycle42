@@ -29,7 +29,8 @@ export function TakesRow() {
       const el = document.activeElement as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
       const n = Number(e.key)
-      if (e.key === "Escape" && t.shown) act("showTake", 0)
+      // (Esc with the board open is the board's: it closes, the take stays shown.)
+      if (e.key === "Escape" && t.shown && !state.board) act("showTake", 0)
       else if (Number.isInteger(n) && n >= 0 && n <= t.takes.length && e.key.length === 1) act("showTake", n)
       else return
       e.preventDefault()
