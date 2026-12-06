@@ -34,9 +34,9 @@ import type {
   Shortcut,
   SlashCommand,
 } from "../shared/types"
-import { PHONE, phoneEdge, phoneOf, type PhoneSurround } from "../shared/types"
+import { type BoardPane, PHONE, phoneEdge, phoneOf, type PhoneSurround } from "../shared/types"
 import { canvasView } from "./mock-canvas"
-import { setFocusedNote } from "./store"
+import { setFocusedNote, setOpenedNote } from "./store"
 import type { MotionView } from "../../../overlay/protocol-motion"
 import type { FactsView } from "../../../overlay/protocol-facts"
 import type { Token, TokensView } from "../../../overlay/protocol-tokens"
@@ -212,9 +212,9 @@ function notes(): NoteRow[] {
     ...extra,
   })
   return [
-    row(1, "pl-8", "done", { pictures: "both" }),
+    row(1, "pl-8", "done", { pictures: "both", compare: true }),
     row(2, "hide on mobile", "done", { pictures: "before", takenBack: "asked" }),
-    row(3, "make this the primary button style", "done", { pictures: "both" }),
+    row(3, "make this the primary button style", "done", { pictures: "both", compare: true }),
     row(4, "too much space between the heading and the paragraph, should match the cards below", "working"),
     row(5, "swap these two", "queued", { lost: true }),
     row(6, "logo is blurry on retina", "failed", { error: "The agent stopped answering (timeout after 30 s)." }),
@@ -1225,6 +1225,28 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       push()
       emit({ type: "reset", session: id, items: id === SESSION ? transcript() : [] })
     },
+    openBoard(panes?: BoardPane[]) {
+      const url = state.page.url
+      const list: BoardPane[] = panes ?? [
+        { label: "iPhone · light", address: url, width: 402, theme: "light" },
+        { label: "Desktop · light", address: url, width: 1280, theme: "light" },
+        { label: "iPhone · dark", address: url, width: 402, theme: "dark" },
+        { label: "Desktop · dark", address: url, width: 1280, theme: "dark" },
+      ]
+      state.board = { panes: list.map((p) => ({ ...p, url: p.address, loading: false })) }
+      push()
+    },
+    closeBoard() {
+      delete state.board
+      push()
+    },
+    setBoardBounds() {},
+    turnPictures(id) {
+      const note = state.review.notes.find((n) => n.id === id)
+      const page = (fill: string, h: number) =>
+        `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#f4f1ea"/><rect x="60" y="60" width="420" height="40" rx="6" fill="#222"/><rect x="60" y="140" width="700" height="16" rx="4" fill="#999"/><rect x="60" y="170" width="640" height="16" rx="4" fill="#999"/><rect x="60" y="240" width="220" height="${h}" rx="10" fill="${fill}"/></svg>`)}`
+      return note?.compare ? { before: page("#2563eb", 52), after: page("#16a34a", 64) } : {}
+    },
     notePictures(id) {
       const note = state.review.notes.find((n) => n.id === id)
       const picture = (fill: string, pad: number) =>
@@ -1333,6 +1355,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       shortcut: (s: Shortcut) => shortcutFns.forEach((fn) => fn(s)),
       // A pin clicked on the page, as main reports it.
       focusNote: (id: string) => setFocusedNote({ id, at: Date.now() }),
+      // A note's detail opened, as a click on its row does.
+      openNote: (id: string) => setOpenedNote(id),
       // The design system's variables changed by the page itself (a value another script set,
       // a theme flipped): the view is told as after any change.
       tokens: (act: unknown) => tokensAct({ panel: "tokens", act } as PanelAct, (msg) => panelFns.forEach((fn) => fn(msg))),

@@ -1,6 +1,7 @@
 // Builds the app into dist/:
 //   main.cjs      the Electron main process          (esbuild, src/main/index.ts)
 //   preload.cjs   the bridge into the app window      (esbuild, src/preload.ts)
+//   board-preload.cjs  the board's panes' preload (src/board-preload.ts): their scroll only
 //   page-preload.cjs  the page under review's preload (esbuild, src/page-preload.ts), with the
 //                 shared in-page review layer built into it (../overlay/src: the overlay's own
 //                 build does that part, see ../../overlay/scripts/build.mjs)
@@ -60,6 +61,8 @@ const entries = [
   // Runs in the page's renderer, which is Chromium, not Node. Main reads it again for every
   // document the page loads, so it goes without the inline source map.
   { entryPoints: ["src/page-preload.ts"], outfile: "dist/page-preload.cjs", plugins: [pageOverlay], target: "chrome140", sourcemap: false },
+  // The board's panes (main/board.ts): their scroll, said and set. No overlay.
+  { entryPoints: ["src/board-preload.ts"], outfile: "dist/board-preload.cjs", target: "chrome140", sourcemap: false },
   // Figma's and Paper's extensions (main/extensions.ts): in their background workers, and in the
   // windows they open. Both run in Chromium.
   { entryPoints: ["src/ext-worker-preload.ts"], outfile: "dist/ext-worker-preload.cjs", target: "chrome140", sourcemap: false },

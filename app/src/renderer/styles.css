@@ -1199,6 +1199,8 @@ details[open] > summary > .caret {
    under it. */
 .stage {
   flex: 1;
+  /* The board (board.css) lies over it. */
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;

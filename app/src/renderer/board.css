@@ -1,0 +1,242 @@
+/* The board (board.tsx): over the stage, where the page and its dock were. Each pane is a head
+   and a box; main draws the pane's page inside the box's hairline. */
+.board {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  padding: 0 8px 8px;
+}
+
+.board-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  flex: none;
+}
+
+.board-title {
+  font-weight: 550;
+}
+
+.board-hint {
+  color: var(--muted);
+  font-size: var(--text-control);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-close {
+  gap: 8px;
+}
+
+.board-room {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.board-pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-control);
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.board-head:hover {
+  background: var(--hover-fill);
+}
+
+.board-label {
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.board-where {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.board-box {
+  border: 1px solid var(--background-05);
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+
+.board-error {
+  color: var(--muted);
+  font-size: var(--text-control);
+  padding: 12px;
+  text-align: center;
+}
+
+/* Compare (compare.tsx): the page before a turn and after it. */
+.compare {
+  position: fixed;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  padding: 0;
+  border: 0;
+  background: var(--background);
+  color: var(--foreground);
+  display: none;
+  flex-direction: column;
+  --hover-fill: var(--surface-strong);
+}
+
+.compare[open] {
+  display: flex;
+}
+
+.compare::backdrop {
+  background: transparent;
+}
+
+.compare-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  flex: none;
+}
+
+.compare-head.mac {
+  padding-left: 84px;
+}
+
+.compare-name {
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.compare-modes {
+  display: inline-flex;
+  border: 1px solid var(--background-05);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.compare-modes button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-control);
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.compare-modes button[aria-pressed="true"] {
+  background: var(--surface-strong);
+}
+
+.compare-aside {
+  color: var(--muted);
+  font-size: var(--text-control);
+  flex: 1;
+  min-width: 0;
+}
+
+.compare-fade {
+  width: 160px;
+}
+
+.compare-room {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 16px 16px;
+}
+
+.compare-stack {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  user-select: none;
+  touch-action: none;
+  border: 1px solid var(--background-05);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.compare-stack img,
+.compare-stack canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.compare-stack > img:not(:first-child) {
+  position: absolute;
+  inset: 0;
+}
+
+.compare-stack.scrub {
+  cursor: ew-resize;
+}
+
+.compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 60%, transparent);
+  pointer-events: none;
+}
+
+.compare-tag {
+  position: absolute;
+  top: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--background) 80%, transparent);
+  font-size: var(--text-control);
+  pointer-events: none;
+}
+
+.compare-share {
+  flex: none;
+  margin: 0;
+  padding: 0 16px 8px;
+}

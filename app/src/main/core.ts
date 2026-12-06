@@ -33,6 +33,7 @@ import type {
   AgentInfo,
   AppState,
   Backend,
+  BoardPane,
   BackendEvent,
   CommandResult,
   ChatEvent,
@@ -69,7 +70,8 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { CAPTURE_KINDS, HOSTED_PANES, PHONE, ZOOMS, phoneOf, zoomStep } from "../shared/types"
+import { BOARD_MAX, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, zoomStep } from "../shared/types"
+import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
 import { parseNote } from "./chat-items"
@@ -116,6 +118,9 @@ export type Host = {
   /** For tests: the agent a command names, reached in this process instead of started (an agent
    *  on this computer only). */
   agentTransport?(command: string[]): Transport
+  /** Makes the board (board.ts): these panes live, in the page's session. Without it, there is
+   *  no board (openBoard says so). */
+  board?(panes: BoardPane[], opts: { partition: string; scroll?: number; onChange(): void; onKey(key: "close"): void }): Board
   log(level: Level, msg: string, data?: unknown): void
 }
 
@@ -175,6 +180,31 @@ type Client = Acp
 const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
 /** An offline state's `signIn` when the agent could not start for want of one (as acp's). */
 const signedOut = (err: unknown, command: string | undefined) => (needsSignIn(err) ? { signIn: command ? { command } : {} } : {})
+
+/** The width the board lays a desktop's pane out at. */
+const DESKTOP_WIDTH = 1280
+
+/** A board's panes as the window asked for them, checked: web addresses (http:// added when there
+ *  is no scheme), sane widths, BOARD_MAX at most. Throws a sentence for one that is not. */
+export function boardPanes(raw: unknown): BoardPane[] {
+  if (!Array.isArray(raw)) throw new Error("The board takes a list of panes.")
+  return raw.slice(0, BOARD_MAX).map((x: unknown, i) => {
+    const p = (x ?? {}) as Partial<Record<keyof BoardPane, unknown>>
+    let address = typeof p.address === "string" ? p.address.trim() : ""
+    // ("localhost:5173" reads as a scheme of its own: only an address with "//", or one of a
+    // scheme that is no host's, is taken as it is.)
+    if (address && !/^[a-z][a-z0-9+.-]*:\/\//i.test(address) && !/^(javascript|data|file|about|blob|mailto|view-source):/i.test(address)) address = `http://${address}`
+    let ok = false
+    try {
+      ok = /^https?:$/.test(new URL(address).protocol)
+    } catch {}
+    if (!ok) throw new Error(`Pane ${i + 1} has no web address.`)
+    const width = typeof p.width === "number" && Number.isFinite(p.width) ? Math.round(Math.min(3840, Math.max(240, p.width))) : undefined
+    const theme = p.theme === "light" || p.theme === "dark" ? p.theme : undefined
+    const label = typeof p.label === "string" && p.label.trim() ? p.label.trim().slice(0, 60) : `Pane ${i + 1}`
+    return { label, address, ...(width ? { width } : {}), ...(theme ? { theme } : {}) }
+  })
+}
 
 export function createCore(host: Host): Core {
   const { log } = host
@@ -248,7 +278,12 @@ export function createCore(host: Host): Core {
   }
   /** The page is put in the session of the computer `m`'s sites: when that is another than the
    *  one it is in, the page is made again there, with nothing loaded (page.ts). */
-  const sessionFor = (m: Machine) => page?.setPartition(partitionOf(m.local ? undefined : (m as RemoteMachine).host)) ?? false
+  const sessionFor = (m: Machine) => {
+    const moved = page?.setPartition(partitionOf(m.local ? undefined : (m as RemoteMachine).host)) ?? false
+    // Nothing of a site of one session is shown in another: the board's panes go with it.
+    if (moved && board) (closeBoardNow(), push())
+    return moved
+  }
 
   /** The address an agent on another computer said its site is at, opened here: a port on its
    *  loopback is forwarded over the ssh connection to one on this computer's 127.0.0.1 (the same
@@ -419,6 +454,9 @@ export function createCore(host: Host): Core {
   let page: Page | undefined
   /** Where the window last put the page (CSS px), or null while it has it away. */
   let pageShownAt: Rect | null = null
+  /** The board, while it is open (openBoard), and where the window last put its panes (CSS px). */
+  let board: Board | undefined
+  let boardShownAt: Array<Rect | null> | null = null
   /** What the window draws around a phone's screen (setPhoneSurround): the page's overlay paints it
    *  in the screen's bottom corners. Kept for a page made again. */
   let surround: PhoneSurround | undefined
@@ -618,6 +656,7 @@ export function createCore(host: Host): Core {
       ...(backend ? { can: { ...backend.can } } : {}),
       ...(contextShown() ? { context: contextShown() } : {}),
       ...(update ? { update } : {}),
+      ...(board ? { board: { panes: board.panes() } } : {}),
     }
   }
 
@@ -1387,6 +1426,7 @@ export function createCore(host: Host): Core {
           e.type === "inbox" ? s.review.inbox(e.session, e.id, e.status) : s.review.run(e.session, e.status, e.error)
         // The notes that finished here ran in the turn this ends.
         if (edge) turnEdge(e.session, edge, doneIds(s.review).flatMap((id) => (was.has(id) ? [] : (s.review.note(id)?.message ?? []))))
+        if (edge) turnPictureEdge(s, e.session, edge, doneIds(s.review).filter((id) => !was.has(id)))
         if (e.type === "run" && e.status !== "started" && s === site) void refreshRepo()
         if (e.type === "run" && e.status !== "started" && reversing.delete(e.session)) showFiles(s)
         // The conversation is free: the next waiting note goes. Not after an error, which leaves
@@ -1579,6 +1619,111 @@ export function createCore(host: Host): Core {
     } finally {
       frames()
     }
+  }
+
+  // ── the board (board.ts) ────────────────────────────────────────────────────────────────────────
+
+  function closeBoardNow() {
+    const b = board
+    board = undefined
+    b?.dispose()
+  }
+  const isRect = (r: unknown): r is Rect =>
+    !!r && typeof r === "object" && (["x", "y", "width", "height"] as const).every((k) => typeof (r as Rect)[k] === "number" && Number.isFinite((r as Rect)[k])) && (r as Rect).width >= 1 && (r as Rect).height >= 1
+  /** The open page four ways: a phone's and a desktop's, light and dark (light first). */
+  function fourWays(): BoardPane[] {
+    const url = page?.state().url
+    if (!url || !/^https?:/i.test(url)) return []
+    const w = phone().width
+    return [
+      { label: `${phone().name} · light`, address: url, width: w, theme: "light" },
+      { label: "Desktop · light", address: url, width: DESKTOP_WIDTH, theme: "light" },
+      { label: `${phone().name} · dark`, address: url, width: w, theme: "dark" },
+      { label: "Desktop · dark", address: url, width: DESKTOP_WIDTH, theme: "dark" },
+    ]
+  }
+
+  // ── the page before and after a turn ────────────────────────────────────────────────────────────
+  // Beside a note's own area: the whole page as it was shown when the turn the note ran in began,
+  // and once that turn had ended and the page had settled, at the same size and scroll, for the
+  // window to compare (a line to scrub, a fade, what changed). Taken of the page under review
+  // only, while it is on the site of the conversation, not mid-note (the layer could not be
+  // hidden), and not while the board is open (the page is hidden then). A turn the agent is handed
+  // right after another begins with the picture the last one ended with: the page is not settled
+  // the moment the next message goes. Kept with each note that finished in the turn
+  // (shots.ts: page-before, page-after), so they outlive a restart and go with the note.
+
+  type PageShot = { uri: string; scroll: [number, number]; width: number; url: string }
+  /** By conversation: the picture its turn under way began with (one being taken, maybe). */
+  const turnShots = new Map<string, Promise<PageShot | undefined>>()
+
+  /** The page as it is shown now (`at`: scrolled where that one was, and only at its width), with
+   *  the layer hidden for the two frames it takes. Undefined when it can't be taken. */
+  async function pageShot(p: Page, at?: PageShot): Promise<PageShot | undefined> {
+    if (board) return undefined
+    const frames = p.holdFrames()
+    try {
+      if (p.state().loading || (await p.busy())) return undefined
+      const where = at ? undefined : await p.scrolled()
+      const scroll: [number, number] = at ? at.scroll : where ? [where.x, where.y] : [0, 0]
+      let frame: Frame | undefined
+      let width: number | undefined
+      try {
+        width = await pageFrame(p, { hold: true, ...(at ? { scroll } : {}) })
+        if (width !== undefined && (!at || width === at.width)) frame = await p.capture()
+      } finally {
+        void pageFrame(p, { hold: false })
+      }
+      if (!frame || width === undefined || frame.getSize().width < 1) return undefined
+      return { uri: `data:image/jpeg;base64,${frame.toJPEG(82).toString("base64")}`, scroll, width, url: p.state().url }
+    } catch (err) {
+      log("warn", "no picture of the page at a turn's edge", say(err))
+      return undefined
+    } finally {
+      frames()
+    }
+  }
+
+  /** The page once a turn's changes have reached it: after the rebuild and the reload, settled. */
+  async function settledShot(s: Site, before: PageShot | undefined): Promise<PageShot | undefined> {
+    const p = page
+    if (!p) return undefined
+    const here = () => page === p && site === s && !board && (!before || samePage(p.state().url, before.url))
+    await sleep(AFTER_WAIT)
+    for (let i = 0; i < AFTER_TRIES && here() && (p.state().loading || (await p.busy())); i++) await sleep(500)
+    if (!here() || p.state().loading) return undefined
+    await sleep(AFTER_SETTLE)
+    return here() ? pageShot(p, before) : undefined
+  }
+
+  /** A turn's edge (turnEdge's), for the pictures: `finished`, the notes that ran in the turn it ends. */
+  function turnPictureEdge(s: Site, session: string, edge: "start" | "next" | "end", finished: string[]) {
+    const was = turnShots.get(session)
+    if (edge === "start" && was) return
+    let after: Promise<PageShot | undefined> | undefined
+    if (was && edge !== "start") {
+      after = was.then((before) => {
+        if (!before || !finished.length) return undefined
+        // One at a time with the notes' own pictures: each scrolls the page.
+        const job = afterPictures.then(() => settledShot(s, before)).catch(() => undefined)
+        afterPictures = job.then(() => undefined)
+        return job
+      })
+      void Promise.all([was, after]).then(async ([before, done]) => {
+        if (!before || !done) return
+        for (const id of finished) {
+          if (!s.review.note(id)) continue
+          const kept = (await noteShots.save(id, "page-before", before.uri)) && (await noteShots.save(id, "page-after", done.uri))
+          if (kept && s.review.mark(id, { compare: true })) changed(s)
+        }
+      })
+    }
+    turnShots.delete(session)
+    if (edge === "end") return
+    // The next turn begins where the last one ended, once that is settled; a first one, now.
+    const p = page
+    const start = after ? after.then((x) => x ?? (p && page === p && site === s ? pageShot(p) : undefined)) : s === site && p ? pageShot(p) : Promise.resolve(undefined)
+    turnShots.set(session, start)
   }
 
   // ── the repo: its branch, and what is not committed ─────────────────────────────────────────────
@@ -2610,6 +2755,54 @@ export function createCore(host: Host): Core {
       line.cancelled = true
       line.held.cancel()
     },
+    openBoard(panes) {
+      if (!host.board) throw new Error("This window can't show the board.")
+      const list = panes === undefined ? fourWays() : boardPanes(panes)
+      if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
+      const at = page
+      closeBoardNow()
+      const open = (scroll?: number) => {
+        // (Asked twice meanwhile: the later one stands.)
+        closeBoardNow()
+        board = host.board!(list, {
+          // The page's own session: a site's login is the same in every pane.
+          partition: partitionOf(machine.local ? undefined : (machine as RemoteMachine).host),
+          ...(scroll !== undefined ? { scroll } : {}),
+          onChange: push,
+          onKey: () => void commands.closeBoard(),
+        })
+        if (boardShownAt) board.setBounds(boardShownAt.map((r) => r && inWindow(r)))
+        push()
+      }
+      // The panes start where the page is scrolled.
+      return (at ? at.scrolled() : Promise.resolve(undefined)).then((where) => open(where?.fraction), () => open())
+    },
+
+    async closeBoard(pick) {
+      const b = board
+      if (!b) return
+      const chosen = typeof pick === "number" && Number.isInteger(pick) ? b.panes()[pick] : undefined
+      const scroll = chosen ? await b.scrollOf(pick!) : 0
+      if (board !== b) return
+      closeBoardNow()
+      push()
+      if (!chosen || !page) return
+      // The pane chosen is the page under review: where it is, scrolled as it is, laid out as a
+      // phone's or a desktop's as it was. (Its colour scheme is the system's again.)
+      if (chosen.width) commands.setDevice(chosen.width <= PHONE_WIDEST ? "phone" : "desktop")
+      if (chosen.url && /^https?:/i.test(chosen.url) && chosen.url !== page.state().url) commands.navigate(chosen.url)
+      page.scrollToFraction(scroll)
+    },
+
+    setBoardBounds(bounds) {
+      boardShownAt = Array.isArray(bounds) ? bounds.slice(0, BOARD_MAX).map((r) => (isRect(r) ? r : null)) : null
+      board?.setBounds((boardShownAt ?? []).map((r) => r && inWindow(r)))
+    },
+
+    turnPictures(id) {
+      return typeof id === "string" && site?.review.note(id)?.compare ? noteShots.read(id, "page") : {}
+    },
+
     setPageBounds(bounds) {
       pageShownAt = bounds
       page?.setBounds(bounds && inWindow(bounds))
@@ -3309,6 +3502,7 @@ export function createCore(host: Host): Core {
     },
     detach() {
       // (The page cancels what it held as it closes.)
+      closeBoardNow()
       page = undefined
       download = undefined
     },
@@ -3357,6 +3551,7 @@ export function createCore(host: Host): Core {
         })
     },
     dispose() {
+      closeBoardNow()
       unlisten?.()
       settleChanges()
       store.flush()
