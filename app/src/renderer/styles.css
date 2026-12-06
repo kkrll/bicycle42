@@ -1159,6 +1159,16 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
+/* The takes of an ask (takes.tsx): a button each, the one shown pressed. */
+.takes-take[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--foreground);
+}
+
+.takes-take kbd {
+  font: inherit;
+  color: var(--muted);
+}
+
 .download-progress {
   color: var(--muted);
   font-variant-numeric: tabular-nums;

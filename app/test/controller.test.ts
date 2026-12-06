@@ -11,6 +11,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
+import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { after, test } from "node:test"
@@ -1292,7 +1293,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await h.ready()
     await until(() => h.snap().can?.compact === true)
     const list = (await h.cmd("commands")) as { name: string; description?: string; builtin?: true }[]
-    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "review"])
+    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "*takes", "review"])
     assert.ok(list.every((c) => !c.builtin || c.description), "each says what it does")
   } finally {
     await h.close()
@@ -1303,7 +1304,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await none.ready()
     await sleep(100)
     const list = (await none.cmd("commands")) as { name: string }[]
-    assert.deepEqual(list.map((c) => c.name), ["new", "undo", "redo", "rename", "fork", "checkpoint"])
+    assert.deepEqual(list.map((c) => c.name), ["new", "undo", "redo", "rename", "fork", "checkpoint", "takes"])
   } finally {
     await none.close()
   }
@@ -2299,6 +2300,57 @@ test("file history: the take-back question lists the files it puts back; a stale
     fs.rmSync(lock)
     assert.equal(await t.h.cmd("takeBackWay", a), "restored")
   } finally {
+    await t.close()
+  }
+})
+
+test("takes: /takes makes three takes with the agent in use, each in its own copy; the page shows one without leaving the site; Keep brings it in as one turn /undo takes back, and nothing of the takes is left", async () => {
+  const t = await historyOf({ work: gitRepo("takes") })
+  const { h, s } = t
+  const servers: http.Server[] = []
+  try {
+    const said = (await h.cmd("runCommand", "takes", "Make line 2 better")) as { say: string }
+    assert.match(said.say, /^Making 3 takes/)
+    assert.equal(h.snap().takes?.takes.length, 3)
+    // Each take's agent: its own conversation in its own folder, which it changes and serves.
+    const done = new Set<string>()
+    for (let i = 0; i < 3; i++) {
+      await until(() => h.w.live.some((l) => !l.ended && l.session !== s && !done.has(l.session)))
+      const l = h.w.live.find((x) => !x.ended && x.session !== s && !done.has(x.session))!
+      done.add(l.session)
+      const cwd = h.w.fa.sessions.get(l.session)!.cwd
+      assert.notEqual(cwd, t.work)
+      const n = Number(/This is take (\d+) of 3/.exec(l.text)![1])
+      const port = Number(/on port (\d+)/.exec(l.text)![1])
+      const css = path.join(cwd, "a.css")
+      fs.writeFileSync(css, fs.readFileSync(css, "utf8").replace("line 2\n", `line 2 TAKE ${n}\n`))
+      const server = http.createServer((_q, r) => r.end(`take ${n}`))
+      await new Promise<void>((r) => server.listen(port, "127.0.0.1", r))
+      servers.push(server)
+      await l.say(`Done.\nSITE: http://localhost:${port}/`)
+      l.end()
+    }
+    await until(() => h.snap().takes?.takes.every((x) => x.state === "ready"), 15_000)
+    assert.equal(t.line(2), "line 2", "the owner's files wait")
+    // The page shows take 2; the site, its notes and conversation stay the reviewer's.
+    await h.cmd("showTake", 2)
+    const take2 = h.snap().takes!.takes[1]!
+    const loaded = () => h.page.calls.filter((c) => c[0] === "load").at(-1)?.[1]
+    assert.equal(loaded(), take2.address)
+    assert.equal(h.snap().takes!.shown, 2)
+    assert.equal(h.snap().site?.origin, SITE)
+    assert.equal(h.snap().session?.id, s)
+    assert.match((await h.cmd("keepTake", take2.id)) as string, /^Kept take 2/)
+    assert.equal(t.line(2), "line 2 TAKE 2")
+    assert.equal(loaded(), `${SITE}/`, "back at the site")
+    await until(() => h.snap().takes === undefined)
+    assert.equal(execFileSync("git", ["-C", t.work, "worktree", "list"], { encoding: "utf8" }).trim().split("\n").length, 1)
+    // One turn of the conversation: /undo takes it back.
+    await h.cmd("runCommand", "undo", "")
+    await h.cmd("runCommand", "undo", "yes")
+    assert.equal(t.line(2), "line 2")
+  } finally {
+    for (const x of servers) x.close()
     await t.close()
   }
 })

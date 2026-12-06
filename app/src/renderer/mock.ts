@@ -1343,6 +1343,12 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       push()
     },
     installUpdate() {},
+    startTakes() {},
+    showTake() {},
+    keepTake() {
+      return ""
+    },
+    dropTakes() {},
   }
 
   // What the window asked for, for the screenshot script to assert on.
