@@ -5,15 +5,20 @@
 // are to be live and where; this file makes them so.
 //
 // Each live frame is a whole page with a renderer of its own, so:
-//   · at most BOARD_LIVE are live (a WebContentsView each, over the window). Every other frame
-//     is a picture of itself, taken when it was last live, which the window draws. A view no
-//     longer wanted live, the canvas at rest, has its picture taken and its page ended;
-//   · while the canvas moves the window says so (no frame live): every view is hidden at once,
-//     and kept, for the window's pictures to move smoothly; a view's picture is kept fresh while
-//     it is shown (after a load, a scroll, and every few seconds after the reviewer did something
-//     in it), so the one moved is the page as it was;
+//   · at most BOARD_LIVE are live (a WebContentsView each, over the window), whatever the window
+//     asks for (this file holds the caps). Every other frame is a picture of itself, taken when
+//     it was last live, which the window draws. A view no longer wanted live, the canvas at rest,
+//     has its picture taken and is hidden but kept (KEPT views at most, live ones counted, for
+//     KEEP_MS): panning a frame out and back shows the same page again, not a new load;
+//   · while the canvas moves the window says so (`moving`): every view is hidden at once, and
+//     kept, for the window's pictures to move smoothly. At rest with no frame large enough to be
+//     live is still at rest: pictures are fetched and views let go as at any rest;
+//   · a view's picture is taken again only when it may have changed (a load, a scroll, input in
+//     it: a press, a key, a wheel; not the pointer crossing it) or is shown larger than its last
+//     picture: an unchanged board at rest takes none;
 //   · a frame that has never been live loads once, out of sight, for its picture (a "scout": an
-//     offscreen window at the frame's size), SCOUTS at a time, and ends;
+//     offscreen window at the frame's size, painting once a second while it loads and once more
+//     when it has settled, which is its picture), SCOUTS at a time, and ends;
 //   · no overlay: a frame is the plain page. Its preload (board-preload.ts) only says and sets
 //     the page's scroll;
 //   · throttled when hidden, muted, no new windows, no downloads (the session refuses a download
@@ -37,19 +42,20 @@
 //
 // The site's other pages (`discover`): once a frame of the open page's row has loaded, the
 // same-origin links on it, up to a few, become a row of their own.
-import { BrowserWindow, WebContentsView, type NativeImage, type WebContents } from "electron"
-import { BOARD_APART, BOARD_DESKTOP, BOARD_FRAMES, BOARD_LIVE, BOARD_ROWS, PHONE_WIDEST, frameSize, type BoardPane, type BoardPaneState, type Rect } from "../shared/types"
+import { BrowserWindow, WebContentsView, screen, type NativeImage, type WebContents } from "electron"
+import { BOARD_APART, BOARD_DESKTOP, BOARD_FRAMES, BOARD_LIVE, BOARD_ROWS, BOARD_WIDE, PHONE_WIDEST, frameSize, type BoardPane, type BoardPaneState, type Rect } from "../shared/types"
 
 /** What the controller has of the board: nothing of Electron. */
 export type Board = {
   panes(): BoardPaneState[]
-  /** Where each frame that is to be live goes in the window (the window's own pixels, DIP), in
-   *  order; null for a picture. All null: the canvas is moving (or covered). */
-  setBounds(rects: Array<Rect | null>): void
-  /** How far down frame `i` is scrolled now, as a fraction (0 when it can't be read). */
-  scrollOf(i: number): Promise<number>
-  /** Frame `i`'s last picture, a JPEG's data: address. */
-  picture(i: number): string | null
+  /** The canvas moving (or covered): every view hidden at once. At rest: where each frame that is
+   *  to be live goes in the window (the window's own pixels, DIP), in order, null for a picture
+   *  (all null: none large enough to be live; still at rest). */
+  setBounds(at: { moving: boolean; live: Array<Rect | null> }): void
+  /** How far down frame `id` is scrolled now, as a fraction (0 when it can't be read). */
+  scrollOf(id: string): Promise<number>
+  /** Frame `id`'s last picture, a JPEG's data: address. */
+  picture(id: string): string | null
   /** More frames, at the end. */
   add(panes: BoardPane[]): void
   /** Ends every frame's page and takes its view out of the window. */
@@ -88,11 +94,18 @@ const SCOUTS = 2
  *  or after SCOUT_MOST however far it got. */
 const SCOUT_SETTLE_MS = 700
 const SCOUT_MOST_MS = 15000
+/** A scout paints this often while it loads (each paint is a copy of its whole bitmap), and waits
+ *  this long for the one paint asked for once it has settled. */
+const SCOUT_FPS = 1
+const PAINT_WAIT_MS = 1500
+/** A view no longer live is kept hidden this long, KEPT views at most (the live ones counted). */
+const KEEP_MS = 10000
+const KEPT = BOARD_LIVE + 2
 /** A live frame's picture is taken again this often while it is shown and used. */
 const REFRESH_MS = 2500
 /** Pictures are kept no wider than this (device px): a frame that small on screen needs no more,
  *  and one larger is live. */
-const PICTURE_WIDEST = 1440
+const PICTURE_WIDEST = BOARD_WIDE
 /** The site's other pages: at most this many. */
 const PAGES_MOST = 8
 
@@ -146,6 +159,27 @@ export function otherPages(at: string, links: Array<{ href: string; text: string
   return out
 }
 
+/** Where the window wants frames live, the cap held: the first `most` asked for, in the frames'
+ *  order (the window asks for the nearest the middle); null for the rest. Exported for the tests. */
+export function wanted(asked: Array<Rect | null>, frames: number, most = BOARD_LIVE): Array<Rect | null> {
+  let n = 0
+  return Array.from({ length: frames }, (_, i) => {
+    const r = asked[i] ?? null
+    return r && ++n <= most ? r : null
+  })
+}
+
+/** Whether a picture `picWidth` device px wide (and showing `cover` of the frame's height) is too
+ *  small for the frame shown `shown` (its view's rect, DIP) at `sf` device px per DIP: shown
+ *  larger than it was taken (a picture as wide as PICTURE_WIDEST is wide enough), or more of
+ *  its height in sight. Exported for the tests. */
+export function sharper(pic: { width: number; cover: number } | undefined, shown: Rect, sf: number, frame: { width: number; height: number }): boolean {
+  if (!pic) return true
+  if (pic.width < PICTURE_WIDEST && shown.width * sf > pic.width * 1.1) return true
+  const scale = shown.width / frame.width
+  return Math.min(1, shown.height / scale / frame.height) > pic.cover + 0.02
+}
+
 /** The links of a page, read in an isolated world (the page's scripts don't see it). */
 const LINKS = `[...document.querySelectorAll("a[href]")].slice(0, 400).map((a) => ({ href: a.href, text: (a.innerText || a.getAttribute("aria-label") || "").slice(0, 80) }))`
 
@@ -172,12 +206,15 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     rect: Rect | null
     shown: boolean
     timers: Array<ReturnType<typeof setTimeout>>
-    /** A scout's last frame painted. */
-    painted?: NativeImage
-    /** The reviewer did something in it since its last picture (a view's). */
+    /** A scout's next paint is wanted: its picture. */
+    onPaint?: (image: NativeImage) => void
+    /** Its page may have changed since its last picture: a load, a scroll, input in it. */
     touched: boolean
+    /** Kept hidden, no longer live: until this ends it (a view's). */
+    keep?: ReturnType<typeof setTimeout>
   }
   type Frame = {
+    id: string
     spec: BoardPane
     row: string
     /** Where its page is (the last known, with no renderer). */
@@ -190,6 +227,8 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     /** Its own scroll (a frame of a row apart). */
     scroll: number
     picture?: string
+    /** Its picture's width, device px. */
+    picWidth: number
     shot: number
     cover: number
     /** Its picture is of another page than it is at now, or there is none: a scout is due. */
@@ -199,10 +238,12 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
   }
 
   const frames: Frame[] = []
+  let made = 0
+  const byId = (id: unknown) => frames.find((f) => f.id === id)
   const add = (list: BoardPane[]) => {
     for (const spec of list.slice(0, Math.max(0, BOARD_FRAMES - frames.length))) {
       const row = rowOf(spec)
-      frames.push({ spec: { ...spec, row }, row, url: spec.address, loading: false, want: null, scroll: 0, shot: 0, cover: 1, stale: true, scouted: false })
+      frames.push({ id: `f${++made}`, spec: { ...spec, row }, row, url: spec.address, loading: false, want: null, scroll: 0, picWidth: 0, shot: 0, cover: 1, stale: true, scouted: false })
       if (together(row) && !rowScroll.has(row)) rowScroll.set(row, opts.scroll ?? 0)
     }
   }
@@ -270,17 +311,23 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     const r = f.r
     if (gone(r) || !r.committed || r.wc.isCrashed() || (r.kind === "view" && !r.shown)) return
     const rect = r.rect
-    let img: NativeImage
+    // (Input from here on is after this picture.)
+    r.touched = false
+    let img: NativeImage | undefined
     try {
-      // (An offscreen window's capturePage is a pixel: its picture is its last frame painted.)
-      img = r.kind === "scout" ? (r.painted ?? (await r.wc.capturePage())) : await r.wc.capturePage()
+      // (An offscreen window's capturePage is a pixel: its picture is the next frame it paints.)
+      img = r.kind === "scout" ? await painted(r) : await r.wc.capturePage()
     } catch {
       return
     }
-    if (disposed || f.r !== r || img.isEmpty()) return
-    const size = img.getSize()
-    if (size.width > PICTURE_WIDEST) img = img.resize({ width: PICTURE_WIDEST, quality: "good" })
+    if (disposed || f.r !== r || !img || img.isEmpty()) return
+    let width = img.getSize().width
+    if (width > PICTURE_WIDEST) {
+      img = img.resize({ width: PICTURE_WIDEST, quality: "good" })
+      width = PICTURE_WIDEST
+    }
     f.picture = `data:image/jpeg;base64,${img.toJPEG(82).toString("base64")}`
+    f.picWidth = width
     f.shot++
     f.stale = false
     // A view cut at the room's bottom shows the frame's top part only.
@@ -289,6 +336,23 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       f.cover = Math.min(1, rect.height / scale / frameSize(f.spec).height)
     } else f.cover = 1
     opts.onChange()
+  }
+
+  /** A scout's next paint, all of it painted again, sooner than its loading pace. */
+  function painted(r: Renderer): Promise<NativeImage | undefined> {
+    return new Promise((done) => {
+      const t = setTimeout(() => {
+        r.onPaint = undefined
+        done(undefined)
+      }, PAINT_WAIT_MS)
+      r.onPaint = (image) => {
+        clearTimeout(t)
+        r.onPaint = undefined
+        done(image)
+      }
+      r.wc.setFrameRate(30)
+      r.wc.invalidate()
+    })
   }
 
   function later(r: Renderer, ms: number, fn: () => void) {
@@ -335,10 +399,11 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       // (A new window is no larger than the screen: a frame taller than it, or any in a headless
       // run, whose screen is a pixel. Said again, it is the frame's size.)
       scout.setContentSize(size.width, size.height)
-      scout.webContents.setFrameRate(4)
+      // (Each paint is a copy of the whole bitmap: few while it loads, only the one asked for kept.)
+      scout.webContents.setFrameRate(SCOUT_FPS)
       r = { kind, scout, wc: scout.webContents, committed: false, sent: true, ready: false, rect: null, shown: false, timers: [], touched: false }
       const s = r
-      scout.webContents.on("paint", (_e, _dirty, image) => void (s.painted = image))
+      scout.webContents.on("paint", (_e, _dirty, image) => s.onPaint?.(image))
     }
     f.r = r
     const { wc } = r
@@ -386,6 +451,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       f.loading = false
       const first = !r.ready
       r.ready = true
+      r.touched = true
       tellScroll(f)
       if (kind === "view") {
         if (first) place(f)
@@ -411,18 +477,22 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     wc.ipc.on(SAYS, (event, at: unknown) => {
       if (event.senderFrame !== wc.mainFrame || typeof at !== "number" || !Number.isFinite(at) || f.r !== r || kind === "scout") return
       const to = Math.min(1, Math.max(0, at))
+      r.touched = true
       resnap(f, 300)
       if (!together(f.row)) return void (f.scroll = to)
       rowScroll.set(f.row, to)
       for (const q of frames)
         if (q !== f && q.row === f.row) {
           tellScroll(q)
+          if (q.r) q.r.touched = true
+          // (Pictured now if shown; one kept hidden, once it is shown again.)
           resnap(q, 300)
         }
     })
     if (kind === "view") {
       wc.on("before-input-event", (event, input) => {
-        r.touched = true
+        // (Keys only: the pointer comes as before-mouse-event.)
+        if (input.type === "keyDown" || input.type === "keyUp" || input.type === "char") r.touched = true
         if (input.type !== "keyDown") return
         const mod = process.platform === "darwin" ? input.meta : input.control
         const board = mod && input.shift && !input.alt && (input.key.toLowerCase() === "b" || input.code === "KeyB")
@@ -438,7 +508,9 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       // the canvas, not the page: every view is hidden at once, so the rest of the gesture
       // reaches the window, and the window is told.
       wc.on("before-mouse-event", (event, mouse) => {
-        if (mouse.type !== "mouseMove" || mouse.button) r.touched = true
+        // A press, a release, a wheel may change the page; the pointer crossing it does not
+        // (hover styles aside: not worth a picture each time).
+        if (mouse.type === "mouseDown" || mouse.type === "mouseUp" || mouse.type === "mouseWheel") r.touched = true
         if (mouse.type !== "mouseWheel") return
         const m = mouse.modifiers ?? []
         if (!m.includes("control") && !m.includes("meta")) return
@@ -458,6 +530,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     clearTimeout(resnaps.get(f))
     resnaps.delete(f)
     if (!r) return
+    unkeep(f, r)
     for (const t of r.timers) clearTimeout(t)
     if (r.view && !window.isDestroyed()) window.contentView.removeChildView(r.view)
     if (!r.wc.isDestroyed()) {
@@ -468,6 +541,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
   }
 
   // ── live frames ───────────────────────────────────────────────────────────────────────────────
+  // (A frame's view is kept hidden while it is not wanted: `keep`, below.)
 
   /** A live frame's view where the window wants it, shown once its page has loaded. */
   function place(f: Frame) {
@@ -488,9 +562,60 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     if (!r.ready || r.shown) return
     r.view.setVisible(true)
     r.shown = true
-    // At this zoom, its picture as it is now (and a sharper one than a smaller view's).
-    resnap(f, 500)
+    // Its picture again only if the page may have changed since, or it is shown larger than its
+    // picture was taken: a rest after a pan, nothing else changed, takes none.
+    if (r.touched || sharper(f.shot ? { width: f.picWidth, cover: f.cover } : undefined, want, scaleFactor(), frameSize(f.spec))) resnap(f, 500)
     opts.onChange()
+  }
+
+  const scaleFactor = () => {
+    try {
+      return screen.getDisplayMatching(window.getBounds()).scaleFactor || 1
+    } catch {
+      return 1
+    }
+  }
+
+  // ── views kept hidden, no longer live ─────────────────────────────────────────────────────────
+
+  /** Kept, oldest first. */
+  const kept: Frame[] = []
+  function keep(f: Frame) {
+    const r = f.r
+    if (gone(r) || r.kind !== "view") return
+    if (r.shown) {
+      r.view!.setVisible(false)
+      r.shown = false
+    }
+    if (r.keep) return
+    kept.push(f)
+    r.keep = setTimeout(() => {
+      r.keep = undefined
+      if (f.r === r && !f.want) letGo(f)
+    }, KEEP_MS)
+  }
+  function unkeep(f: Frame, r: Renderer) {
+    clearTimeout(r.keep)
+    r.keep = undefined
+    const i = kept.indexOf(f)
+    if (i >= 0) kept.splice(i, 1)
+  }
+  /** A kept view's page ended: its picture is of what it showed, unless it changed out of sight
+   *  (a scroll of its row, a load), when a scout pictures it again. */
+  function letGo(f: Frame) {
+    const r = f.r
+    if (!gone(r) && (r.touched || !f.shot)) f.stale = true
+    free(f)
+    opts.onChange()
+    pump()
+  }
+  /** KEPT views at most: the longest kept go first. */
+  function trim() {
+    let views = frames.filter((f) => !gone(f.r) && f.r.kind === "view").length
+    while (views > KEPT && kept.length) {
+      letGo(kept[0]!)
+      views--
+    }
   }
 
   function hideAll() {
@@ -567,37 +692,33 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     panes: () =>
       frames.map((f) => ({
         ...f.spec,
+        id: f.id,
         url: gone(f.r) ? f.url : f.r.wc.getURL() || f.url,
         loading: f.loading,
         live: !gone(f.r) && f.r.kind === "view" && f.r.shown,
         ...(f.shot ? { shot: f.shot, cover: f.cover } : {}),
         ...(f.error ? { error: f.error } : {}),
       })),
-    setBounds(rects) {
+    setBounds({ moving, live }) {
       if (disposed) return
       told = true
-      let n = 0
-      for (const [i, f] of frames.entries()) {
-        const r = rects[i] ?? null
-        f.want = r && ++n <= BOARD_LIVE ? r : null
-      }
-      const moving = frames.every((f) => !f.want)
       if (moving) {
         // Moving (or covered): hidden at once, kept for when it stops.
+        for (const f of frames) f.want = null
         hideAll()
         return
       }
-      // At rest: a view no longer wanted is pictured as it is and ended.
+      // At rest (some frames live, or none large enough).
+      const want = wanted(live, frames.length)
+      for (const [i, f] of frames.entries()) f.want = want[i] ?? null
+      // Wanted again: a kept view is the frame's view again, as it was.
+      for (const f of frames) if (f.want && !gone(f.r) && f.r.kind === "view") unkeep(f, f.r)
+      // No longer wanted: pictured as it is (when shown), hidden, kept a while.
       for (const f of frames) {
         const r = f.r
-        if (f.want || gone(r) || r.kind !== "view") continue
-        const end = () => {
-          if (f.r === r && !f.want) free(f)
-          opts.onChange()
-          pump()
-        }
-        if (r.shown) void snap(f).then(end)
-        else end()
+        if (f.want || gone(r) || r.kind !== "view" || r.keep) continue
+        if (r.shown) void snap(f).then(() => f.r === r && !f.want && (keep(f), trim(), opts.onChange()))
+        else keep(f)
       }
       for (const f of frames) {
         if (!f.want) continue
@@ -606,11 +727,12 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
         if (!f.r) make(f, "view")
         place(f)
       }
+      trim()
       pump()
       opts.onChange()
     },
-    async scrollOf(i) {
-      const f = frames[i]
+    async scrollOf(id) {
+      const f = byId(id)
       if (!f) return 0
       const r = f.r
       if (gone(r) || !r.committed) return scrollFor(f)
@@ -619,7 +741,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
         .catch(() => 0)) as unknown
       return typeof at === "number" && Number.isFinite(at) ? Math.min(1, Math.max(0, at)) : 0
     },
-    picture: (i) => frames[i]?.picture ?? null,
+    picture: (id) => byId(id)?.picture ?? null,
     add(list) {
       if (disposed) return
       add(list)

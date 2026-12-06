@@ -18,7 +18,7 @@ export type TestShell = {
   saveDialog: { asked: string[]; answer?: string | Promise<string | undefined> }
   /** With `board`: each board made (its panes and session), where it was put, how far each
    *  pane is scrolled (the test sets it), and whether it was closed. */
-  boards: Array<{ panes: BoardPane[]; partition: string; scroll?: number; discover?: boolean; bounds: Array<Array<Rect | null>>; scrolls: number[]; disposed: boolean; key(): void }>
+  boards: Array<{ panes: BoardPane[]; partition: string; scroll?: number; discover?: boolean; bounds: Array<{ moving: boolean; live: Array<Rect | null> }>; scrolls: number[]; disposed: boolean; key(): void }>
   /** With `capture`: each press of a design tool's button and each unload of its extension. */
   captures: ["press" | "unload", CaptureKind][]
   page: {
@@ -64,11 +64,12 @@ export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (comm
             const made: TestShell["boards"][number] = { panes, partition: o.partition, ...(o.discover ? { discover: true } : {}), ...(o.scroll !== undefined ? { scroll: o.scroll } : {}), bounds: [], scrolls: panes.map(() => 0), disposed: false, key: () => o.onKey("close") }
             boards.push(made)
             return {
-              panes: () => panes.map((p) => ({ ...p, url: p.address, loading: false, live: false })),
+              // (Ids by place: frames are only added at the end here.)
+              panes: () => panes.map((p, i) => ({ ...p, id: `f${i}`, url: p.address, loading: false, live: false })),
               picture: () => null,
               add: (more: BoardPane[]) => void panes.push(...more),
-              setBounds: (rects: Array<Rect | null>) => void made.bounds.push(rects),
-              scrollOf: async (i: number) => made.scrolls[i] ?? 0,
+              setBounds: (at: { moving: boolean; live: Array<Rect | null> }) => void made.bounds.push(at),
+              scrollOf: async (id: string) => made.scrolls[Number(id.slice(1))] ?? 0,
               dispose: () => void (made.disposed = true),
             }
           },

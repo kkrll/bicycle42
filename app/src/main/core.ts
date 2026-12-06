@@ -70,7 +70,7 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_LIVE, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
+import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
 import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
@@ -473,9 +473,11 @@ export function createCore(host: Host): Core {
   let page: Page | undefined
   /** Where the window last put the page (CSS px), or null while it has it away. */
   let pageShownAt: Rect | null = null
-  /** The board, while it is open (openBoard), and where the window last put its panes (CSS px). */
+  /** The board, while it is open (openBoard), and its id (new each time one opens: the window
+   *  keys its canvas on it, and what it says of another board's canvas is not this one's). */
   let board: Board | undefined
-  let boardShownAt: Array<Rect | null> | null = null
+  let boardId = ""
+  let boards = 0
   /** What the window draws around a phone's screen (setPhoneSurround): the page's overlay paints it
    *  in the screen's bottom corners. Kept for a page made again. */
   let surround: PhoneSurround | undefined
@@ -675,7 +677,7 @@ export function createCore(host: Host): Core {
       ...(backend ? { can: { ...backend.can } } : {}),
       ...(contextShown() ? { context: contextShown() } : {}),
       ...(update ? { update } : {}),
-      ...(board ? { board: { panes: board.panes() } } : {}),
+      ...(board ? { board: { id: boardId, panes: board.panes() } } : {}),
       ...(takes.state() ? { takes: takes.state() } : {}),
     }
   }
@@ -2850,6 +2852,7 @@ export function createCore(host: Host): Core {
       const open = (scroll?: number) => {
         // (Asked twice meanwhile: the later one stands.)
         closeBoardNow()
+        boardId = `b${++boards}`
         board = host.board!(list, {
           // The page's own session: a site's login is the same in every pane.
           partition: partitionOf(machine.local ? undefined : (machine as RemoteMachine).host),
@@ -2858,7 +2861,7 @@ export function createCore(host: Host): Core {
           onChange: push,
           onKey: () => void commands.closeBoard(),
         })
-        if (boardShownAt) board.setBounds(boardShownAt.map((r) => r && inWindow(r)))
+        // (Nothing is loaded until the window, keyed on the new id, says where frames go.)
         push()
       }
       // The panes start where the page is scrolled.
@@ -2868,8 +2871,8 @@ export function createCore(host: Host): Core {
     async closeBoard(pick) {
       const b = board
       if (!b) return
-      const chosen = typeof pick === "number" && Number.isInteger(pick) ? b.panes()[pick] : undefined
-      const scroll = chosen ? await b.scrollOf(pick!) : 0
+      const chosen = typeof pick === "string" ? b.panes().find((p) => p.id === pick) : undefined
+      const scroll = chosen ? await b.scrollOf(chosen.id) : 0
       if (board !== b) return
       closeBoardNow()
       push()
@@ -2884,10 +2887,11 @@ export function createCore(host: Host): Core {
       page.scrollToFraction(scroll)
     },
 
-    setBoardBounds(bounds) {
-      let live = 0
-      boardShownAt = Array.isArray(bounds) ? bounds.slice(0, BOARD_FRAMES).map((r) => (isRect(r) && ++live <= BOARD_LIVE ? r : null)) : null
-      board?.setBounds((boardShownAt ?? []).map((r) => r && inWindow(r)))
+    setBoardBounds(at) {
+      // Of this board's canvas only; the caps are the board's (board.ts): here, only where in the window.
+      if (!board || !at || typeof at !== "object" || at.board !== boardId) return
+      const live = !at.moving && Array.isArray(at.live) ? at.live : []
+      board.setBounds({ moving: !!at.moving, live: live.map((r) => (isRect(r) ? inWindow(r) : null)) })
     },
 
     addBoardFrame(pane) {
@@ -2896,8 +2900,8 @@ export function createCore(host: Host): Core {
       push()
     },
 
-    boardPicture(i) {
-      return typeof i === "number" && Number.isInteger(i) ? (board?.picture(i) ?? null) : null
+    boardPicture(id) {
+      return typeof id === "string" ? (board?.picture(id) ?? null) : null
     },
 
     turnPictures(id) {

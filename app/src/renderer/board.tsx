@@ -17,7 +17,7 @@
 // closes the board; Esc, the board's key again (mod+shift+B) or Close closes it as it was.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
-import { BOARD_DESKTOP, BOARD_LIVE, frameSize, type BoardPaneState, type Rect, type Shortcut } from "../shared/types"
+import { BOARD_DESKTOP, BOARD_LIVE, BOARD_WIDTHS, frameSize, type BoardPaneState, type Rect, type Shortcut } from "../shared/types"
 import { ROW_HEAD, canvasLayout, fitCamera, liveRects, onScreen, zoomAt, type Camera } from "./board-layout"
 import { Icon, Kbd } from "./icons"
 import { act, b42, mac } from "./store"
@@ -41,7 +41,8 @@ function where(url: string, hosts: boolean) {
 
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
 
-export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
+/** `id`: the board's (app.tsx keys this on it: a board opened over another is a new canvas). */
+export function Board(props: { id: string; panes: BoardPaneState[]; hidden: boolean }) {
   let room!: HTMLDivElement
   const [size, setSize] = createSignal({ width: 0, height: 0 })
   const [cam, setCam] = createSignal<Camera>({ x: 0, y: 0, zoom: 0.3 })
@@ -160,22 +161,25 @@ export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
   // ── where the live frames go: at rest only, one call per frame at most, none when nothing changed ──
   let said = ""
   let frame = 0
-  /** `now`: hidden at once (the canvas started moving, or something is over it). */
+  /** `now`: hidden at once (the canvas started moving, or something is over it). At rest, said
+   *  as at rest even with no frame large enough to be live: main fetches pictures then. */
   function report(now = false) {
     if (now) cancelAnimationFrame(frame)
     frame = 0
-    let rects: Array<Rect | null> | null = null
-    if (!props.hidden && !moving() && !now) {
+    const hold = now || props.hidden || moving()
+    // (Not before the room has a size and the camera its first place: nothing to say yet.)
+    if (!hold && (!placed || size().width <= 0)) return
+    let live: Array<Rect | null> = []
+    if (!hold) {
       const at = room.getBoundingClientRect()
-      rects = liveRects(layout().frames, cam(), size(), BOARD_LIVE).map((r) =>
+      live = liveRects(layout().frames, cam(), size(), BOARD_LIVE).map((r) =>
         r ? { x: Math.round(at.x + r.x), y: Math.round(at.y + r.y), width: Math.round(r.width), height: Math.round(r.height) } : null,
       )
-      if (rects.every((r) => !r)) rects = null
     }
-    const next = JSON.stringify(rects)
+    const next = JSON.stringify([hold, live])
     if (next === said) return
     said = next
-    act("setBoardBounds", rects)
+    act("setBoardBounds", { board: props.id, moving: hold, live })
   }
   createEffect(() => {
     layout()
@@ -189,25 +193,27 @@ export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
   onMount(() => {
     const moved = () => void (frame || (frame = requestAnimationFrame(() => report())))
     window.addEventListener("resize", moved)
+    // (Nothing to say once gone: main reads what is said of this board's canvas only.)
     onCleanup(() => {
       window.removeEventListener("resize", moved)
       cancelAnimationFrame(frame)
       clearTimeout(rest)
-      act("setBoardBounds", null)
     })
   })
 
   // ── pictures ─────────────────────────────────────────────────────────────────────────────────
-  const [pics, setPics] = createStore<Record<number, string>>({})
-  const asked: Record<number, number> = {}
+  // By each frame's id: a frame is its own wherever it is in the list.
+  const [pics, setPics] = createStore<Record<string, string>>({})
+  const asked: Record<string, number> = {}
   createEffect(() => {
-    props.panes.forEach((p, i) => {
-      if (!p.shot || asked[i] === p.shot) return
-      const n = (asked[i] = p.shot)
-      void b42.invoke("boardPicture", i).then((url) => {
-        if (url && asked[i] === n) setPics(i, url)
+    for (const p of props.panes) {
+      const id = p.id
+      if (!p.shot || asked[id] === p.shot) continue
+      const n = (asked[id] = p.shot)
+      void b42.invoke("boardPicture", id).then((url) => {
+        if (url && asked[id] === n) setPics(id, url)
       }, () => {})
-    })
+    }
   })
 
   // ── a frame added by address ─────────────────────────────────────────────────────────────────
@@ -254,10 +260,7 @@ export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
             <form class="board-add-form" onSubmit={addFrame} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setAdding(false))}>
               <input ref={addField} class="board-add-address" placeholder="localhost:3000/pricing" aria-label="Address" spellcheck={false} />
               <select aria-label="Width" value={addWidth()} onChange={(e) => setAddWidth(Number(e.currentTarget.value))}>
-                <option value={390}>Phone · 390</option>
-                <option value={768}>Tablet · 768</option>
-                <option value={1280}>Desktop · 1280</option>
-                <option value={1440}>Wide · 1440</option>
+                <For each={BOARD_WIDTHS}>{(w) => <option value={w.width}>{`${w.name} · ${w.width}`}</option>}</For>
               </select>
               <button class="btn" type="submit">
                 Add
@@ -281,7 +284,7 @@ export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
                     style={{ left: `${f().x}px`, top: `${f().y}px`, width: `${f().width}px`, height: `${f().height}px` }}
                     onDblClick={() => (stir(), fitFrame(i()))}
                   >
-                    <Show when={pics[i()]}>{(src) => <img src={src()} alt="" draggable={false} style={{ height: `${(pane.cover ?? 1) * 100}%` }} />}</Show>
+                    <Show when={pics[pane.id]}>{(src) => <img src={src()} alt="" draggable={false} style={{ height: `${(pane.cover ?? 1) * 100}%` }} />}</Show>
                     <Show when={pane.error}>
                       <p class="board-error">{pane.error}</p>
                     </Show>
@@ -313,7 +316,7 @@ export function Board(props: { panes: BoardPaneState[]; hidden: boolean }) {
                     class="board-head"
                     style={{ transform: `translate(${s().x}px, ${s().y - HEAD}px)`, width: `${Math.max(48, s().width)}px` }}
                     title={`Open ${pane.label} on its own: ${pane.url}`}
-                    onClick={() => act("closeBoard", i())}
+                    onClick={() => act("closeBoard", pane.id)}
                   >
                     <span class="board-label">{pane.label}</span>
                     <span class="board-where">{where(pane.url, hosts())}</span>

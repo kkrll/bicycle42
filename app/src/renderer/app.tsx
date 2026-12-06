@@ -1280,8 +1280,9 @@ export function App() {
         <Show when={ds()}>
           <DsSpace />
         </Show>
-        <Show when={state.board}>
-          {(b) => <Board panes={b().panes} hidden={setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || pageCovered()} />}
+        {/* Keyed on the board's id: one opened over another is a new canvas (its camera, its pictures). */}
+        <Show when={state.board?.id} keyed>
+          {(id) => <Board id={id} panes={state.board?.panes ?? []} hidden={setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || pageCovered()} />}
         </Show>
         {/* A phone's page has a column of its own: in the middle of it, with air around, and
             which phone it is above it. (A desktop's page is the stage's own child: the wrapper

@@ -1139,14 +1139,23 @@ the canvas moves (`renderer/board.tsx`: a drag, a wheel, a pinch) every frame is
 moved by one CSS transform, and main hides the views at once; 150 ms after the last input the
 window picks the frames to go live (`liveRects` in `board-layout.ts`: shown whole across and from
 their top, at 25% or more, whole ones first, nearest the middle with up and down counting
-thrice) and says where (`setBoardBounds`); main places their views at those rectangles, scaled
-by device emulation, and shows each once its page has loaded. A view no longer wanted is pictured
-and ended; a shown view is pictured again after a load, a scroll, and every 2.5 s after the reviewer did something in it, so the picture
-that moves is the page as it was. A frame never live is loaded once out of sight for its picture
-(an offscreen window at its size, its last painted frame kept: an offscreen `capturePage` is one
-pixel), two at a time. Frames of a row scroll and follow links together, but for the rows of
+thrice) and says where (`setBoardBounds`, `{ board, moving, live }`: moving, or at rest with a
+rectangle or null per frame; at rest with none large enough is still at rest, so a narrow room
+gets pictures). The window may ask for more; `board.ts` holds the caps and places the views at
+those rectangles, scaled by device emulation, showing each once its page has loaded. A view no
+longer wanted is pictured (if shown), hidden and kept: six views at most, live ones counted, for
+10 s, so a frame panned out and back is the same page, not a new load. A view's picture is taken
+again only when it may have changed (a load, a scroll, a press, a key, a wheel in it; not the
+pointer crossing it, and then at most every 2.5 s) or is shown larger than its last picture
+(`sharper`): a rest with nothing changed takes none. A frame never live is loaded once out of
+sight for its picture (an offscreen window at its size, painting once a second while it loads
+and once more when it has settled, which is kept: an offscreen `capturePage` is one pixel), two at
+a time. Frames are known by an id (`BoardPaneState.id`: pictures and picks go by it), and the
+board by its own (`AppState.board.id`), which the window keys its canvas on: a board opened over
+another is a new canvas. Frames of a row scroll and follow links together, but for the rows of
 other pages ("Pages", "Added"). A pinch or mod+wheel over a live view is stopped there and told
-to the window (`board-move`), as are shift+1, shift+0, Esc and mod+shift+B pressed in one.
+to the window (`board-move`), as are shift+1, shift+0, Esc and mod+shift+B pressed in one. Esc in
+the window with a take shown closes the board only; the take stays shown.
 
 ## Not done yet
 
