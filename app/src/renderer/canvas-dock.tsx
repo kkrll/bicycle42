@@ -1114,6 +1114,16 @@ export function CanvasDock() {
         <span class="cd-path" title={sel() ? `${sel()!.label}${sel()!.tag !== sel()!.label ? ` · ${sel()!.tag}` : ""}` : ""}>
           {sel() ? `${sel()!.label}${sel()!.hidden ? " · hidden" : ""}` : "Nothing selected"}
         </span>
+        <button
+          type="button"
+          class="btn cd-states"
+          aria-pressed={!!view()?.states}
+          disabled={!sel() && !view()?.states}
+          title={view()?.states ? "Back to the page (S)" : sel() ? "The selection alone, with its states side by side: hover, focus, active, disabled… (S)" : "Select an element to see its states (S)"}
+          onClick={() => send({ type: "states" })}
+        >
+          States
+        </button>
         <span class="cd-batch">
         <button
           type="button"

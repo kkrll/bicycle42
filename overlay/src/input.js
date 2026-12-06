@@ -174,8 +174,30 @@ export function onKeyDown(e) {
     S.modeAfter = want;
     return send({ type: "toggle", enabled: true });
   }
+  if (takeKey(e)) return;
   if (!S.enabled) return;
   current().key(e);
+}
+
+// ── the takes' keys ─────────────────────────────────────────────────────────────────────────
+// While the host has takes open, their number keys work with the keyboard here as in the window
+// (renderer/takes.tsx): 1..N shows that take, 0 the site as it was; so does Esc, in Preview only
+// (in a mode, Esc is the mode's). Not while a field has the keyboard, the page's or the layer's.
+function inField() {
+  let el = /** @type {HTMLElement | null} */ (document.activeElement);
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = /** @type {HTMLElement} */ (el.shadowRoot.activeElement);
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
+function takeKey(e) {
+  const t = S.takes;
+  if (!t.count || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || inField()) return false;
+  const n = e.key.length === 1 ? Number(e.key) : NaN;
+  if (e.key === "Escape" && t.shown && !S.enabled) send({ type: "take", n: 0 });
+  else if (Number.isInteger(n) && n >= 0 && n <= t.count) send({ type: "take", n });
+  else return false;
+  block(e);
+  return true;
 }
 
 export function setEnabled(on) {

@@ -837,6 +837,8 @@ export type Commands = {
   keepTake(id: string): string
   /** Ends every take, bringing nothing in. */
   dropTakes(): void
+  /** What take `id`'s agent said and did so far, to read (empty before its session starts). */
+  takeTranscript(id: string): ChatItem[]
 }
 
 export type CommandName = keyof Commands

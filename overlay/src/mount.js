@@ -201,6 +201,9 @@ window.__b42 = {
       case "device":
         setDevice(msg.phone);
         break;
+      case "takes":
+        S.takes = { count: Math.max(0, Math.floor(Number(msg.count) || 0)), shown: Math.max(0, Math.floor(Number(msg.shown) || 0)) };
+        break;
     }
   },
 };

@@ -19,6 +19,7 @@ import type {
   SessionSummary,
 } from "../shared/types"
 import { Composer, openModelPicker } from "./composer"
+import { openCompare } from "./compare"
 import { CopyButton } from "./copy"
 import { Icon, toolIcon } from "./icons"
 import { openLightbox } from "./lightbox"
@@ -460,7 +461,7 @@ const still = () => paused() || held()
  *  the one place the transcript says it. Its counts wait until it is done: while it is open, the
  *  rows right under it say them. When it is done it closes, unless the reader opened or closed
  *  it. */
-function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow }) {
+function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow; done?: NoteRow }) {
   // The turn's parts, in order. The store's own objects: rows are kept as parts are added.
   const parts = createMemo(() => props.items.flatMap((it) => it.parts))
   // The reply: the text the turn ends with. While it works, the newest words are the reply until
@@ -601,12 +602,70 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow 
           {model()}
         </div>
       </Show>
-      <Show when={!live() && words()}>
+      <Show when={!live() && (words() || props.done?.compare)}>
         <div class="msg-tools">
-          <CopyButton text={words} label="Copy this reply" />
+          <Show when={words()}>
+            <CopyButton text={words} label="Copy this reply" />
+          </Show>
+          <Show when={props.done?.compare && props.done}>{(n) => <CompareButton note={n()} />}</Show>
         </div>
       </Show>
     </div>
+  )
+}
+
+/** A conversation only to read (a take's, takes.tsx): what the agent was sent, folded as the
+ *  app's own asks are, and each of its turns as the transcript draws them. */
+export function ReadTranscript(props: { items: ChatItem[] }) {
+  const rows = createMemo(() => {
+    const out: (ChatUser | ChatAssistant[])[] = []
+    let run: ChatAssistant[] | undefined
+    for (const item of props.items) {
+      if (item.kind === "assistant") {
+        if (run) run.push(item)
+        else out.push((run = [item]))
+        continue
+      }
+      run = undefined
+      if (item.kind === "user") out.push(item)
+    }
+    return out
+  })
+  return (
+    <div class="transcript-content">
+      <For each={rows()}>
+        {(row) =>
+          Array.isArray(row) ? (
+            <Turn items={row} current={false} />
+          ) : (
+            <div class="msg user" data-item={row.id}>
+              <Asked title={row.text.split("\n")[0] || "What the agent was sent"} text={row.text} />
+            </div>
+          )
+        }
+      </For>
+    </div>
+  )
+}
+
+/** The page before and after a note's turn, as the note's own view has it (note-detail.tsx): at
+ *  the end of the turn that answered it, once there are pictures of both. */
+function CompareButton(props: { note: NoteRow }) {
+  return (
+    <button
+      class="copy-btn turn-compare"
+      title="The whole page when the agent's turn for this note began, and once it had ended: scrub, fade, or see what changed"
+      onClick={() => {
+        const n = props.note
+        b42
+          .invoke("turnPictures", n.id)
+          .then((p) => (p.before && p.after ? openCompare({ title: `Note ${n.n}: before and after its turn`, before: p.before, after: p.after }) : setNotice("The pictures of the page are gone.")))
+          .catch((err) => setNotice(message(err)))
+      }}
+    >
+      <Icon name="compare" />
+      Compare before and after
+    </button>
   )
 }
 
@@ -1446,17 +1505,21 @@ export function Chat(props: {
   const rows = createMemo(() => {
     const out: ChatItem[] = []
     const turns = new Map<string, ChatAssistant[]>()
+    // A turn → the note it answered: the note of the message right before it.
+    const notes = new Map<string, number>()
     let run: ChatAssistant[] | undefined
+    let said: number | undefined
     for (const item of ordered()) {
       if (item.kind === "assistant") {
         if (run) run.push(item)
-        else (run = [item]), turns.set(item.id, run), out.push(item)
+        else (run = [item]), turns.set(item.id, run), out.push(item), said !== undefined && notes.set(item.id, said)
         continue
       }
       run = undefined
+      said = item.kind === "user" ? item.note?.n : undefined
       out.push(item)
     }
-    return { out, turns }
+    return { out, turns, notes }
   })
   /** A turn's steps, as one array as long as they are the same steps: its row is not redrawn. */
   const stepsOf = (lead: ChatAssistant) =>
@@ -1612,7 +1675,12 @@ export function Chat(props: {
                     {(i) => {
                       const steps = stepsOf(i())
                       const current = () => underway() === i().id
-                      return <Turn items={steps()} current={current()} note={current() ? workingNote() : undefined} />
+                      // (its note, once that is done with pictures of the page to compare)
+                      const done = () => {
+                        const n = rows().notes.get(i().id)
+                        return n === undefined ? undefined : noteByNumber().get(n)
+                      }
+                      return <Turn items={steps()} current={current()} note={current() ? workingNote() : undefined} done={done()} />
                     }}
                   </Match>
                   <Match when={item.kind === "marker" && item}>

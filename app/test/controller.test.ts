@@ -2338,6 +2338,20 @@ test("takes: /takes makes three takes with the agent in use, each in its own cop
     const loaded = () => h.page.calls.filter((c) => c[0] === "load").at(-1)?.[1]
     assert.equal(loaded(), take2.address)
     assert.equal(h.snap().takes!.shown, 2)
+    // The page's overlay is told the takes, so their number keys work with the keyboard in the
+    // page: what it sends for one is the window's own key.
+    await until(() => h.page.sent.some((m) => m.type === "takes" && m.count === 3 && m.shown === 2))
+    h.page.message({ type: "take", n: 0 })
+    assert.equal(h.snap().takes!.shown, undefined)
+    assert.equal(loaded(), `${SITE}/`, "the site as it was")
+    h.page.message({ type: "take", n: 2 })
+    assert.equal(h.snap().takes!.shown, 2)
+    assert.equal(loaded(), take2.address)
+    // A take's conversation, to read from its row.
+    const talk = (await h.cmd("takeTranscript", take2.id)) as Array<{ kind: string; text?: string }>
+    assert.match(talk.find((i) => i.kind === "user")?.text ?? "", /This is take 2 of 3/)
+    assert.ok(talk.some((i) => i.kind === "assistant"))
+    assert.deepEqual(await h.cmd("takeTranscript", "nope"), [])
     assert.equal(h.snap().site?.origin, SITE)
     assert.equal(h.snap().session?.id, s)
     assert.match((await h.cmd("keepTake", take2.id)) as string, /^Kept take 2/)

@@ -202,3 +202,22 @@ test("an edit of the element shows on every copy; a click on a copy edits the el
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("the host's States button (the act \"states\") does what S does, and the view says the stage is up", async () => {
+  const { page, f, errors } = await open();
+  await act(page, { type: "states" }); // (nothing selected: nothing happens)
+  await frames(f);
+  assert.equal(await f.evaluate(() => document.querySelectorAll("[data-b42s]").length), 0);
+  assert.equal((await view(page)).states, false);
+  await select(page, f, "#buy");
+  await until(page, "(v) => v.sel");
+  await act(page, { type: "states" });
+  await f.waitForFunction(() => document.querySelectorAll("[data-b42s]").length === 5);
+  await until(page, "(v) => v.states === true");
+  await act(page, { type: "states" });
+  await until(page, "(v) => v.states === false");
+  assert.equal(await f.evaluate(() => document.querySelectorAll("[data-b42s]").length), 0);
+  assert.deepEqual(await f.evaluate(() => window.__states), [true, false]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

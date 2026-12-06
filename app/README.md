@@ -1111,14 +1111,18 @@ controller, or another known agent started for the takes alone), told the port t
 asked for the `SITE:` line, as `startSite` is. Nobody watches a take's conversation, so its
 permission asks are allowed once and its questions dismissed. The window has a row of takes
 under the top bar (`renderer/takes.tsx`): a button and a number key each show that take in the
-page, which stays the reviewer's site meanwhile (`onPageChange` leaves a take's address alone);
+page, which stays the reviewer's site meanwhile (`onPageChange` leaves a take's address alone).
+The number keys work with the keyboard in the page too: the overlay is told the takes
+(`"takes"`) and sends `"take"` for 1..N and 0 (Esc as well, in Preview) when no field has it;
 **Keep** brings the take's diff into the owner's folder with `git apply` and records it as one
 turn of the open conversation in the app's history, so `/undo` takes it back; then every take's
 session is ended, the processes working in its worktree (its dev server) are ended, and the
 worktree removed. **Drop all** does the same without bringing anything in. A record per set
 (`takes/<id>.json`) is written before the worktrees are made; what a crash or a quit left is
 removed at the next start (`cleanStale`). This computer only, a git repository only.
-`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes.
+`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes. A failed
+take says why in its row, and each take's conversation opens from the row to read
+(`takeTranscript`, drawn by the chat's own turns: `ReadTranscript` in `renderer/chat.tsx`).
 
 ## Not done yet
 
