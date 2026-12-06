@@ -10,7 +10,7 @@ import path from "node:path"
 import { afterEach, test } from "node:test"
 import { createAcp, timing } from "../src/main/acp"
 import { createSnapshots } from "../src/main/snapshots"
-import { createTakes, siteSaid, stopProcessesIn, takePrompt, type TakeAgent, type TakesDeps } from "../src/main/takes"
+import { askPaths, createTakes, listeningInodes, parseLsofCwd, parsePids, parsePs, parseStat, siteSaid, stopProcessesIn, takePrompt, toStop, unwritten, type TakeAgent, type TakesDeps } from "../src/main/takes"
 import { fakeAgent, type FakeAgent } from "./fake-agent"
 
 timing.save = 0
@@ -129,14 +129,14 @@ test("takes: three takes of one ask, each in its own copy with the owner's uncom
   assert.deepEqual(takes.panes().map((p) => p.label), ["Take 1 · Fake Agent", "Take 2 · Fake Agent", "Take 3 · Fake Agent"])
   assert.equal(takes.show(2), rows[1]!.address)
   assert.equal(takes.state()!.shown, 2)
-  // Each take has the owner's new file and packages (a link), and its own worktree.
+  // Each take has the owner's new file and packages (links), and its own worktree.
   assert.equal(worktrees(dir), 4)
   const trees = fs.readdirSync(path.join(data, "takes")).filter((f) => !f.endsWith(".json"))
   assert.equal(trees.length, 3)
   for (const t of trees) {
     const tree = path.join(data, "takes", t, path.basename(dir))
     assert.equal(read(tree, "new.css"), "h1 { color: black }\n")
-    assert.equal(fs.lstatSync(path.join(tree, "node_modules")).isSymbolicLink(), true)
+    assert.equal(fs.lstatSync(path.join(tree, "node_modules", "pkg")).isSymbolicLink(), true)
   }
   // The owner's files are untouched while the takes are made.
   assert.equal(read(dir, "index.html"), "<h1>Hello, owner</h1>\n<p>one</p>\n")
@@ -251,4 +251,192 @@ test("takes: the processes working in a take's folder are ended, others are not"
   await stopProcessesIn(inside)
   await gone
   assert.equal(b.exitCode, null)
+})
+
+// ── review findings ─────────────────────────────────────────────────────────────────────────────
+
+test("takes: two starts at once make one set, the other refused, and dropping it leaves nothing", async () => {
+  const { dir, data, takes } = setup()
+  const [a, b] = await Promise.allSettled([takes.start({ dir, ask: "one", n: 2 }), takes.start({ dir, ask: "two", n: 2 })])
+  assert.deepEqual([a.status, b.status].sort(), ["fulfilled", "rejected"])
+  const refused = (a.status === "rejected" ? a : b) as PromiseRejectedResult
+  assert.match(String(refused.reason), /open already/)
+  await takes.drop()
+  assert.equal(worktrees(dir), 1)
+  assert.deepEqual(fs.readdirSync(path.join(data, "takes")), [])
+})
+
+test("takes: a keep that can't write every file puts the folder back, says which, and leaves the takes open", async () => {
+  const fake = fakeAgent()
+  const servers = new Map<string, http.Server>()
+  fake.onPrompt = async (turn) => {
+    const cwd = fake.sessions.get(turn.session)!.cwd
+    const port = Number(/on port (\d+)/.exec(turn.text)?.[1])
+    fs.writeFileSync(path.join(cwd, "a.txt"), "A by the take\n")
+    fs.writeFileSync(path.join(cwd, "sub", "b.txt"), "B by the take\n")
+    const server = http.createServer((_req, res) => res.end("ok"))
+    await new Promise<void>((r) => server.listen(port, "127.0.0.1", r))
+    servers.set(cwd, server)
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `SITE: http://localhost:${port}/` }, messageId: "m1" })
+  }
+  const { dir, takes } = setup({ fake })
+  cleanups.push(() => servers.forEach((s) => s.close()))
+  fs.writeFileSync(path.join(dir, "a.txt"), "a\n")
+  fs.mkdirSync(path.join(dir, "sub"))
+  fs.writeFileSync(path.join(dir, "sub", "b.txt"), "b\n")
+  await takes.start({ dir, ask: "x", n: 1 })
+  await until(() => takes.state()!.takes[0]!.state === "ready")
+  fs.chmodSync(path.join(dir, "sub"), 0o555)
+  cleanups.push(() => fs.chmodSync(path.join(dir, "sub"), 0o755))
+  await assert.rejects(takes.keep(takes.state()!.takes[0]!.id, createSnapshots(tmp("snaps")), "s1"), (err: Error) => {
+    assert.match(err.message, /sub\/b\.txt/)
+    assert.match(err.message, /as they were/)
+    return true
+  })
+  assert.equal(read(dir, "a.txt"), "a\n")
+  assert.equal(read(dir, "sub/b.txt"), "b\n")
+  assert.equal(takes.state()!.takes[0]!.state, "ready")
+  assert.equal(takes.state()!.busy, undefined)
+})
+
+test("takes: a process that left the take's folder, a child of one working there, is ended too", async () => {
+  const inside = tmp("inside")
+  const sh = spawn("bash", ["-c", "(cd / && exec sleep 1001) & echo $!; wait"], { cwd: inside, stdio: ["ignore", "pipe", "ignore"] })
+  const pid = Number(await new Promise<string>((r) => sh.stdout.once("data", (b: Buffer) => r(b.toString()))))
+  cleanups.push(() => {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {}
+  })
+  assert.ok(pid > 0)
+  const report = await stopProcessesIn(inside, { grace: 500 })
+  assert.ok(report && report.found.includes(pid), "the child that left is found")
+  await sleep(50)
+  assert.throws(() => process.kill(pid, 0), "the child that left is gone")
+})
+
+test("takes: what still listens on a take's port after its folder's processes end is ended too", async () => {
+  const outside = tmp("outside")
+  const srv = spawn(process.execPath, ["-e", "const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port))"], { cwd: outside, stdio: ["ignore", "pipe", "ignore"] })
+  cleanups.push(() => void srv.kill("SIGKILL"))
+  const port = Number(await new Promise<string>((r) => srv.stdout.once("data", (b: Buffer) => r(b.toString()))))
+  const gone = new Promise((r) => srv.on("exit", r))
+  const report = await stopProcessesIn(tmp("inside"), { port, grace: 500 })
+  await Promise.race([gone, sleep(3000).then(() => assert.fail("the port's owner is still running"))])
+  assert.deepEqual(report?.portOwners, [srv.pid])
+  assert.equal(report?.portAnswers, false)
+})
+
+test("takes: a take's node_modules is its own folder of links to the owner's packages, and what it writes there stays its own", async () => {
+  const { dir, data, takes } = setup()
+  fs.mkdirSync(path.join(dir, "node_modules", "@org", "a"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "node_modules", "@org", "a", "index.js"), "module.exports = 'a'\n")
+  fs.mkdirSync(path.join(dir, "node_modules", ".bin"))
+  fs.symlinkSync("../pkg/index.js", path.join(dir, "node_modules", ".bin", "pkg"))
+  fs.mkdirSync(path.join(dir, "node_modules", ".vite"))
+  await takes.start({ dir, ask: "x", n: 1 })
+  await until(() => takes.state()!.takes[0]!.state === "ready")
+  const tree = path.join(data, "takes", fs.readdirSync(path.join(data, "takes")).find((f) => !f.endsWith(".json"))!, path.basename(dir))
+  const nm = path.join(tree, "node_modules")
+  assert.equal(fs.lstatSync(nm).isDirectory(), true)
+  assert.equal(fs.lstatSync(path.join(nm, "pkg")).isSymbolicLink(), true)
+  assert.equal(fs.lstatSync(path.join(nm, "@org")).isDirectory(), true)
+  assert.equal(read(nm, "@org/a/index.js"), "module.exports = 'a'\n")
+  assert.equal(read(nm, ".bin/pkg"), "module.exports = 1\n")
+  assert.equal(fs.existsSync(path.join(nm, ".vite")), false)
+  // A dependency cache written in the take is the take's.
+  fs.mkdirSync(path.join(nm, ".vite", "deps"), { recursive: true })
+  fs.writeFileSync(path.join(nm, ".vite", "deps", "x.js"), "x")
+  assert.equal(fs.existsSync(path.join(dir, "node_modules", ".vite", "deps")), false)
+  await takes.drop()
+  assert.equal(read(dir, "node_modules/pkg/index.js"), "module.exports = 1\n")
+  assert.equal(read(dir, "node_modules/@org/a/index.js"), "module.exports = 'a'\n")
+  assert.equal(fs.readlinkSync(path.join(dir, "node_modules", ".bin", "pkg")), "../pkg/index.js")
+})
+
+test("takes: a take's agent is refused what names a path outside its folder, allowed the rest, and both are logged and shown in its conversation", async () => {
+  const fake = fakeAgent()
+  const answers: unknown[] = []
+  const options = [
+    { optionId: "yes", kind: "allow_once", name: "Allow" },
+    { optionId: "no", kind: "reject_once", name: "Reject" },
+  ]
+  fake.onPrompt = async (turn) => {
+    const cwd = fake.sessions.get(turn.session)!.cwd
+    const ask = (id: string, kind: string, title: string, paths: string[], rawInput: object = {}) =>
+      turn.ask({ toolCall: { toolCallId: id, kind, title, locations: paths.map((p) => ({ path: p })), rawInput }, options })
+    answers.push(await ask("t1", "edit", "Edit index.html", [path.join(cwd, "index.html")]))
+    answers.push(await ask("t2", "edit", "Edit the owner's file", [path.join(os.homedir(), "elsewhere.txt")]))
+    answers.push(await ask("t3", "execute", "npm run dev", [], { command: "npm run dev" }))
+    answers.push(await ask("t4", "edit", "A dependency cache", [path.join(os.tmpdir(), "x", "y.js")]))
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "no site" }, messageId: "m1" })
+  }
+  const { dir, takes, deps } = setup({ fake })
+  const logged: string[] = []
+  deps.log = (_level, msg) => void logged.push(msg)
+  deps.answers = async () => false
+  const t = createTakes(deps)
+  cleanups.push(() => t.dispose())
+  await t.start({ dir, ask: "x", n: 1 })
+  await until(() => t.state()!.takes[0]!.state !== "making")
+  assert.deepEqual(answers.map((a) => (a as { outcome: { optionId: string } }).outcome.optionId), ["yes", "no", "yes", "yes"])
+  assert.deepEqual(logged.filter((l) => /allowed|refused/.test(l)), ["takes: take 1 allowed edit", "takes: take 1 refused edit", "takes: take 1 allowed shell", "takes: take 1 allowed edit"])
+  const marks = (await t.transcript(t.state()!.takes[0]!.id)).flatMap((i) => (i.kind === "marker" ? [i.text] : []))
+  assert.equal(marks.length, 4)
+  assert.match(marks[1]!, /^Refused by Bicycle42: edit outside this take's folder \(.*elsewhere\.txt\)/)
+  assert.match(marks[2]!, /^Allowed by Bicycle42: shell/)
+  void takes
+})
+
+test("takes: the paths a permission ask names", () => {
+  assert.deepEqual(askPaths({ action: "edit", resources: ["/a/b.txt", "rel.txt"], changes: [{ file: "c.txt", patch: "", additions: 0, deletions: 0 }] }, "/t"), ["/a/b.txt", "/t/rel.txt", "/t/c.txt"])
+  assert.deepEqual(askPaths({ action: "shell", resources: ["rm -rf /"] }, "/t"), [])
+  assert.deepEqual(askPaths({ action: "webfetch", resources: ["https://x.dev/"] }, "/t"), [])
+})
+
+test("takes: the listings the processes are found in are read whatever the program's exit", () => {
+  // lsof exits 1 on any process it could not read, with the rest listed.
+  assert.deepEqual([...parseLsofCwd("p1\nn/\np412\nfcwd\nn/Users/k/takes/a-1/site\np500\n")], [[1, "/"], [412, "/Users/k/takes/a-1/site"]])
+  assert.deepEqual(parsePs("    1     0     1 Sat Dec  6 09:00:01 2026\n  412     1   412 Sat Dec  6 10:12:13 2026\nbad line\n"), [
+    { pid: 1, ppid: 0, pgid: 1, start: "Sat Dec  6 09:00:01 2026" },
+    { pid: 412, ppid: 1, pgid: 412, start: "Sat Dec  6 10:12:13 2026" },
+  ])
+  assert.deepEqual(parsePids("412\n413\n"), [412, 413])
+  const stat = "77 (a (weird) name) S 70 77 70 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 123456 1000 10"
+  assert.deepEqual(parseStat(77, stat), { pid: 77, ppid: 70, pgid: 77, start: "123456" })
+  assert.equal(parseStat(78, "78 (z) Z 70 70 70 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 0 0"), undefined)
+  const tcp = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1\n   1: 0100007F:1F90 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1000        0 4343 1\n"
+  assert.deepEqual(listeningInodes(tcp, 8080), ["4242"])
+  assert.deepEqual(unwritten("warning: unable to unlink 'sub/b.txt': Permission denied\nerror: unable to write file 'sub/b.txt' mode 100644: Permission denied\n"), ["sub/b.txt"])
+})
+
+test("takes: what is ended with a take's processes: their descendants and the groups they lead, never the app", () => {
+  const procs = [
+    { pid: 1, ppid: 0, pgid: 1, start: "" },
+    { pid: 10, ppid: 1, pgid: 10, start: "" }, // the app
+    { pid: 20, ppid: 10, pgid: 10, start: "" }, // the agent, in the app's group
+    { pid: 30, ppid: 20, pgid: 30, start: "" }, // the take's shell, in the worktree
+    { pid: 31, ppid: 30, pgid: 30, start: "" }, // a child that went to /
+    { pid: 40, ppid: 1, pgid: 30, start: "" }, // a server that went to the background
+    { pid: 50, ppid: 20, pgid: 10, start: "" }, // another of the agent's
+  ]
+  assert.deepEqual(toStop(procs, [30], new Set([10, 1])).sort(), [30, 31, 40])
+  assert.deepEqual(toStop(procs, [10], new Set([10, 1])), [])
+})
+
+test("takes: a quit ends what runs at once and leaves the worktrees to the next start", async () => {
+  const { dir, data, deps, stopped } = setup()
+  const first = createTakes(deps)
+  await first.start({ dir, ask: "x", n: 2 })
+  await until(() => first.state()!.takes.every((t) => t.state === "ready"))
+  const t0 = Date.now()
+  await first.dispose()
+  assert.ok(Date.now() - t0 < 1500, `quick: ${Date.now() - t0} ms`)
+  assert.equal(first.state(), undefined)
+  assert.equal(stopped.length, 2)
+  assert.equal(worktrees(dir), 3)
+  assert.equal(fs.readdirSync(path.join(data, "takes")).filter((f) => f.endsWith(".json")).length, 1)
+  await createTakes(deps).cleanStale()
+  assert.equal(worktrees(dir), 1)
+  assert.deepEqual(fs.readdirSync(path.join(data, "takes")), [])
 })
