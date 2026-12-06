@@ -1120,7 +1120,9 @@ session is ended, the processes working in its worktree (its dev server) are end
 worktree removed. **Drop all** does the same without bringing anything in. A record per set
 (`takes/<id>.json`) is written before the worktrees are made; what a crash or a quit left is
 removed at the next start (`cleanStale`). This computer only, a git repository only.
-`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes.
+`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes. A failed
+take says why in its row, and each take's conversation opens from the row to read
+(`takeTranscript`, drawn by the chat's own turns: `ReadTranscript` in `renderer/chat.tsx`).
 
 ## Not done yet
 

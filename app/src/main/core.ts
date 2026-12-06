@@ -3565,6 +3565,9 @@ export function createCore(host: Host): Core {
       await takes.drop()
       backFromTakes()
     },
+    takeTranscript(id) {
+      return typeof id === "string" ? takes.transcript(id) : []
+    },
     async installUpdate() {
       if (!host.installUpdate) throw new Error("This copy of the app does not update itself.")
       await host.installUpdate()

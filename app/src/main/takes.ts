@@ -17,7 +17,7 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { takePanes, type Backend, type BackendEvent, type TakePane, type TakeRow, type TakesState } from "../shared/types"
+import { takePanes, type Backend, type BackendEvent, type ChatItem, type TakePane, type TakeRow, type TakesState } from "../shared/types"
 import type { Snapshots } from "./snapshots"
 
 type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => void
@@ -74,6 +74,8 @@ export type Takes = {
   event(e: BackendEvent): boolean
   /** Whether the address is one of the takes' (the page showing it is not another site). */
   owns(url: string): boolean
+  /** Take `id`'s conversation as it is so far, to read: empty before its session starts. */
+  transcript(id: string): Promise<ChatItem[]>
   /** Take `n`'s address (1-based), when it is ready. Marks it as the one shown; 0 or none: none. */
   show(n: number): string | undefined
   /** Brings take `id`'s change into the owner's folder as one turn of `session` (undo takes it
@@ -513,6 +515,12 @@ export function createTakes(deps: TakesDeps): Takes {
       if (!t || !t.agent?.shared) return false
       onEvent(t, e)
       return true
+    },
+
+    async transcript(id) {
+      const t = set?.takes.find((x) => x.id === id)
+      if (!t?.agent || !t.session) return []
+      return (await t.agent.backend.transcript(t.session)).items
     },
 
     owns(url) {

@@ -614,6 +614,40 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
   )
 }
 
+/** A conversation only to read (a take's, takes.tsx): what the agent was sent, folded as the
+ *  app's own asks are, and each of its turns as the transcript draws them. */
+export function ReadTranscript(props: { items: ChatItem[] }) {
+  const rows = createMemo(() => {
+    const out: (ChatUser | ChatAssistant[])[] = []
+    let run: ChatAssistant[] | undefined
+    for (const item of props.items) {
+      if (item.kind === "assistant") {
+        if (run) run.push(item)
+        else out.push((run = [item]))
+        continue
+      }
+      run = undefined
+      if (item.kind === "user") out.push(item)
+    }
+    return out
+  })
+  return (
+    <div class="transcript-content">
+      <For each={rows()}>
+        {(row) =>
+          Array.isArray(row) ? (
+            <Turn items={row} current={false} />
+          ) : (
+            <div class="msg user" data-item={row.id}>
+              <Asked title={row.text.split("\n")[0] || "What the agent was sent"} text={row.text} />
+            </div>
+          )
+        }
+      </For>
+    </div>
+  )
+}
+
 /** The page before and after a note's turn, as the note's own view has it (note-detail.tsx): at
  *  the end of the turn that answered it, once there are pictures of both. */
 function CompareButton(props: { note: NoteRow }) {

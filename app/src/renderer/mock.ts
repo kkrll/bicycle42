@@ -853,6 +853,18 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       // The page started a download: held, and asked about.
       state.page.download = { id: "d1", site: "localhost:5173", file: "orders-2026-11.csv", from: "files.example.com", size: 12_480 }
       break
+    case "takes":
+      // Three takes of an ask: one shown, one still being made, one that failed.
+      state.takes = {
+        ask: "make the pricing cards feel calmer",
+        shown: 1,
+        takes: [
+          { id: "k1", n: 1, label: "Take 1", agent: "Claude Code", state: "ready", address: "http://localhost:41001/" },
+          { id: "k2", n: 2, label: "Take 2", agent: "Codex", state: "making" },
+          { id: "k3", n: 3, label: "Take 3", agent: "OpenCode", state: "failed", error: "The agent did not say where its take is served, and nothing answers on its port." },
+        ],
+      }
+      break
     case "refused":
       // The page tried to open an app's link, and was stopped.
       state.page.refused = "zoommtg:"
@@ -1349,6 +1361,25 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       return ""
     },
     dropTakes() {},
+    takeTranscript(id) {
+      const t = Date.now() - 4 * 60_000
+      if (id === "k2") return []
+      return [
+        { kind: "user", id: `${id}-u`, time: t, text: "make the pricing cards feel calmer\n\nThis is take 3 of 3: separate attempts at the same ask are being made at the same time…", images: [] },
+        {
+          kind: "assistant",
+          id: `${id}-a`,
+          time: t,
+          ended: t + 95_000,
+          done: true,
+          parts: [
+            { kind: "tool", key: "t1", name: "read", status: "done", title: "read src/components/pricing/PlanCard.tsx", detail: "64 lines" },
+            { kind: "tool", key: "t2", name: "bash", status: "error", title: "npm run dev -- --port 41003", error: "Error: Cannot find module 'vite'" },
+            { kind: "text", key: "x1", text: "I softened the cards' borders and shadows, but the dev server would not start here: `vite` is missing from this copy's `node_modules`." },
+          ],
+        },
+      ] satisfies ChatItem[]
+    },
   }
 
   // What the window asked for, for the screenshot script to assert on.

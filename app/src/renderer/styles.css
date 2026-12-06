@@ -1169,6 +1169,59 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
+/* A take: its button, why it failed (in a few words, the whole on hover), and its conversation. */
+.takes-one {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.takes-why {
+  max-width: 220px;
+  margin: 0 2px 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-bad);
+  user-select: text;
+}
+
+.takes-talk {
+  color: var(--muted);
+}
+
+/* A take's conversation (takes.tsx TakeTalk): the chat's turns, read only, in a sheet. */
+.dialog.take-talk {
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  flex-direction: column;
+}
+
+.dialog.take-talk[open] {
+  display: flex;
+}
+
+.take-talk-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.take-talk-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--ink-bad);
+  user-select: text;
+}
+
+.take-talk-aside {
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
 .download-progress {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
