@@ -1118,7 +1118,31 @@ session is ended, the processes working in its worktree (its dev server) are end
 worktree removed. **Drop all** does the same without bringing anything in. A record per set
 (`takes/<id>.json`) is written before the worktrees are made; what a crash or a quit left is
 removed at the next start (`cleanStale`). This computer only, a git repository only.
-`takes.panes()` is the ready takes as `{ label, address }`, for a board of live panes.
+`takes.panes()` is the ready takes as `{ label, address }`, for the board's row of takes.
+
+### The board
+
+`openBoard` (mod+shift+B) hides the page and shows a canvas of frames in rows (`boardRows` in
+`core.ts`): a list the window asked for first (the takes row's "Side by side": the row of takes),
+the open page four ways, the site's other pages (up to 8 same-origin links found on it once a
+frame of it has loaded, `otherPages` in `board.ts`), the ready takes, and frames added with
+**+** (`addBoardFrame`). A frame is as big on the canvas as its page is laid out (`frameSize`:
+a desktop's 1280 wide, a phone's its viewport), so zooming out shows more of them.
+
+Each live frame is a native view over the window (`main/board.ts`), so at most `BOARD_LIVE` (4)
+are live; every other frame is a JPEG picture of itself the window draws (`boardPicture`). While
+the canvas moves (`renderer/board.tsx`: a drag, a wheel, a pinch) every frame is its picture,
+moved by one CSS transform, and main hides the views at once; 150 ms after the last input the
+window picks the frames to go live (`liveRects` in `board-layout.ts`: shown whole across and from
+their top, at 25% or more, whole ones first, nearest the middle with up and down counting
+thrice) and says where (`setBoardBounds`); main places their views at those rectangles, scaled
+by device emulation, and shows each once its page has loaded. A view no longer wanted is pictured
+and ended; a shown view is pictured again after a load, a scroll, and every 2.5 s after the reviewer did something in it, so the picture
+that moves is the page as it was. A frame never live is loaded once out of sight for its picture
+(an offscreen window at its size, its last painted frame kept: an offscreen `capturePage` is one
+pixel), two at a time. Frames of a row scroll and follow links together, but for the rows of
+other pages ("Pages", "Added"). A pinch or mod+wheel over a live view is stopped there and told
+to the window (`board-move`), as are shift+1, shift+0, Esc and mod+shift+B pressed in one.
 
 ## Not done yet
 

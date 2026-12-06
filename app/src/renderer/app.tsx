@@ -1116,6 +1116,8 @@ export function App() {
     if (s === "stop") return act("stop")
     if (s === "show-keys") return void setKeysOpen(true)
     if (s === "board") return toggleBoard()
+    // (The board's own, pressed in a live frame: board.tsx has them.)
+    if (s.startsWith("board-")) return
     if (s === "focus-url") focusUrl()
     else if (s === "toggle-panel") togglePanel()
     else focusChat()

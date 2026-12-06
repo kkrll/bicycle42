@@ -70,7 +70,7 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { BOARD_MAX, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, zoomStep } from "../shared/types"
+import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_LIVE, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
 import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
@@ -121,7 +121,7 @@ export type Host = {
   agentTransport?(command: string[]): Transport
   /** Makes the board (board.ts): these panes live, in the page's session. Without it, there is
    *  no board (openBoard says so). */
-  board?(panes: BoardPane[], opts: { partition: string; scroll?: number; onChange(): void; onKey(key: "close"): void }): Board
+  board?(panes: BoardPane[], opts: { partition: string; scroll?: number; discover?: boolean; onChange(): void; onKey(key: "close"): void }): Board
   log(level: Level, msg: string, data?: unknown): void
 }
 
@@ -182,14 +182,12 @@ const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
 /** An offline state's `signIn` when the agent could not start for want of one (as acp's). */
 const signedOut = (err: unknown, command: string | undefined) => (needsSignIn(err) ? { signIn: command ? { command } : {} } : {})
 
-/** The width the board lays a desktop's pane out at. */
-const DESKTOP_WIDTH = 1280
-
-/** A board's panes as the window asked for them, checked: web addresses (http:// added when there
- *  is no scheme), sane widths, BOARD_MAX at most. Throws a sentence for one that is not. */
+/** A board's frames as the window asked for them, checked: web addresses (http:// added when
+ *  there is no scheme), sane widths, BOARD_FRAMES at most. Their rows are the controller's to
+ *  say. Throws a sentence for one that is not. */
 export function boardPanes(raw: unknown): BoardPane[] {
   if (!Array.isArray(raw)) throw new Error("The board takes a list of panes.")
-  return raw.slice(0, BOARD_MAX).map((x: unknown, i) => {
+  return raw.slice(0, BOARD_FRAMES).map((x: unknown, i) => {
     const p = (x ?? {}) as Partial<Record<keyof BoardPane, unknown>>
     let address = typeof p.address === "string" ? p.address.trim() : ""
     // ("localhost:5173" reads as a scheme of its own: only an address with "//", or one of a
@@ -205,6 +203,18 @@ export function boardPanes(raw: unknown): BoardPane[] {
     const label = typeof p.label === "string" && p.label.trim() ? p.label.trim().slice(0, 60) : `Pane ${i + 1}`
     return { label, address, ...(width ? { width } : {}), ...(theme ? { theme } : {}) }
   })
+}
+
+/** The board's frames, row by row: `asked` (the window's list) first, as the row of takes when
+ *  they are the ready takes, else a row of their own; the open page four ways; the ready takes
+ *  (unless they were asked for). Exported for the tests. */
+export function boardRows(asked: BoardPane[], four: BoardPane[], ready: BoardPane[]): BoardPane[] {
+  const areTakes = asked.length > 0 && asked.every((p) => ready.some((t) => sameOrigin(t.address, p.address)))
+  return [
+    ...asked.map((p) => ({ ...p, row: areTakes ? BOARD_ROWS.takes : BOARD_ROWS.chosen })),
+    ...four,
+    ...(areTakes ? [] : ready.map((p) => ({ ...p, row: BOARD_ROWS.takes }))),
+  ]
 }
 
 function sameOrigin(a: string, b: string): boolean {
@@ -1677,16 +1687,18 @@ export function createCore(host: Host): Core {
   }
   const isRect = (r: unknown): r is Rect =>
     !!r && typeof r === "object" && (["x", "y", "width", "height"] as const).every((k) => typeof (r as Rect)[k] === "number" && Number.isFinite((r as Rect)[k])) && (r as Rect).width >= 1 && (r as Rect).height >= 1
-  /** The open page four ways: a phone's and a desktop's, light and dark (light first). */
+  /** The open page four ways: a phone's and a desktop's, light and dark (light first), in the
+   *  board's row of the open page. */
   function fourWays(): BoardPane[] {
     const url = page?.state().url
     if (!url || !/^https?:/i.test(url)) return []
-    const w = phone().width
+    const { width: w, height: h } = viewportOf(phone())
+    const row = BOARD_ROWS.page
     return [
-      { label: `${phone().name} · light`, address: url, width: w, theme: "light" },
-      { label: "Desktop · light", address: url, width: DESKTOP_WIDTH, theme: "light" },
-      { label: `${phone().name} · dark`, address: url, width: w, theme: "dark" },
-      { label: "Desktop · dark", address: url, width: DESKTOP_WIDTH, theme: "dark" },
+      { label: `${phone().name} · light`, address: url, width: w, height: h, theme: "light", row },
+      { label: "Desktop · light", address: url, width: BOARD_DESKTOP, theme: "light", row },
+      { label: `${phone().name} · dark`, address: url, width: w, height: h, theme: "dark", row },
+      { label: "Desktop · dark", address: url, width: BOARD_DESKTOP, theme: "dark", row },
     ]
   }
 
@@ -2812,7 +2824,10 @@ export function createCore(host: Host): Core {
     },
     openBoard(panes) {
       if (!host.board) throw new Error("This window can't show the board.")
-      const list = panes === undefined ? fourWays() : boardPanes(panes)
+      // The rows: the list asked for (the ready takes, when it is them), the open page four
+      // ways, the site's other pages (board.ts finds them), the ready takes.
+      const four = fourWays()
+      const list = boardRows(panes === undefined ? [] : boardPanes(panes), four, takePanes(takes.state()))
       if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
       const at = page
       closeBoardNow()
@@ -2823,6 +2838,7 @@ export function createCore(host: Host): Core {
           // The page's own session: a site's login is the same in every pane.
           partition: partitionOf(machine.local ? undefined : (machine as RemoteMachine).host),
           ...(scroll !== undefined ? { scroll } : {}),
+          discover: four.length > 0,
           onChange: push,
           onKey: () => void commands.closeBoard(),
         })
@@ -2853,8 +2869,19 @@ export function createCore(host: Host): Core {
     },
 
     setBoardBounds(bounds) {
-      boardShownAt = Array.isArray(bounds) ? bounds.slice(0, BOARD_MAX).map((r) => (isRect(r) ? r : null)) : null
+      let live = 0
+      boardShownAt = Array.isArray(bounds) ? bounds.slice(0, BOARD_FRAMES).map((r) => (isRect(r) && ++live <= BOARD_LIVE ? r : null)) : null
       board?.setBounds((boardShownAt ?? []).map((r) => r && inWindow(r)))
+    },
+
+    addBoardFrame(pane) {
+      if (!board) throw new Error("Open the board first.")
+      board.add(boardPanes([pane]).map((p) => ({ ...p, row: BOARD_ROWS.added })))
+      push()
+    },
+
+    boardPicture(i) {
+      return typeof i === "number" && Number.isInteger(i) ? (board?.picture(i) ?? null) : null
     },
 
     turnPictures(id) {

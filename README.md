@@ -224,7 +224,14 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | hold `alt+A` | Peek: the page without the layer while held (your unsent edits stay on). Hover reaches the page, clicks don't |
 | `mod+P` / `mod+O` / `mod+I` | Annotate / Edit / Motion |
 | `mod+shift+P` | **Draw**: draw on the page |
-| `mod+shift+B` | **Board**: the page live four ways side by side (a phone's and a desktop's, light and dark), scrolling and following links together; a pane's name opens it on its own; again, or `Esc`, back to the page |
+| `mod+shift+B` | **Board**: a canvas of the site's live frames in rows: the page four ways (a phone's and a desktop's, light and dark, scrolling and following links together), the site's other pages linked from it, the ready takes, and any you add with **+**. A frame's name opens it on its own; again, or `Esc`, back to the page |
+
+| Board | |
+|---|---|
+| drag, or two-finger scroll / wheel over the canvas | Pan (the wheel over a live frame scrolls its page) |
+| pinch, or `mod`+wheel | Zoom about the pointer (over a live frame too) |
+| `shift+1` / `shift+0` | Fit everything / 100% |
+| double-click a frame | Zoom to it |
 
 | Annotate mode | |
 |---|---|

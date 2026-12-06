@@ -9,10 +9,10 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { fitOf, follow } from "../src/main/board"
-import { boardPanes } from "../src/main/core"
-import { boardLayout } from "../src/renderer/board-layout"
-import { BOARD_MAX } from "../src/shared/types"
+import { fitOf, follow, otherPages } from "../src/main/board"
+import { boardPanes, boardRows } from "../src/main/core"
+import { canvasLayout, fitCamera, liveRects, onScreen, zoomAt, LIVE_ZOOM, ROW_HEAD } from "../src/renderer/board-layout"
+import { BOARD_FRAMES, BOARD_LIVE, frameSize } from "../src/shared/types"
 import { testShell } from "./stubs/host"
 
 test("a pane that went somewhere takes the others to the same path, query and hash at their own origin", () => {
@@ -21,43 +21,131 @@ test("a pane that went somewhere takes the others to the same path, query and ha
   assert.equal(follow("not an address", "http://localhost:4000/pricing"), undefined)
 })
 
-test("a pane's page is laid out at its width and drawn smaller to fit its box, never larger", () => {
+test("a frame's page is laid out at its width and drawn at the canvas's zoom, smaller or larger", () => {
   assert.deepEqual(fitOf(1280, { width: 640, height: 400 }), { scale: 0.5, layout: { width: 1280, height: 800 } })
-  assert.deepEqual(fitOf(402, { width: 804, height: 900 }), { scale: 1, layout: { width: 402, height: 900 } })
+  assert.deepEqual(fitOf(402, { width: 804, height: 900 }), { scale: 2, layout: { width: 402, height: 450 } })
 })
 
-test("the layout puts phones and desktops in the rows that give the pages the most room, each box at its aspect, inside the room", () => {
-  const phone = 402 / 812
-  const desk = 16 / 10
-  const room = { width: 1000, height: 800 }
-  const boxes = boardLayout([phone, desk, phone, desk], room, 12, 30)
-  assert.equal(boxes.length, 4)
-  // Two rows (light, then dark), not four in one.
-  assert.equal(boxes[0]!.y, boxes[1]!.y)
-  assert.ok(boxes[2]!.y > boxes[0]!.y + boxes[0]!.height)
-  for (const [i, b] of boxes.entries()) {
-    assert.ok(b.x >= 0 && b.y >= 30 && b.x + b.width <= room.width && b.y + b.height <= room.height, `box ${i} in the room`)
-    const aspect = [phone, desk, phone, desk][i]!
-    assert.ok(Math.abs(b.width / b.height - aspect) < 0.02, `box ${i} at its aspect`)
-  }
-  // No two overlap.
-  for (let i = 0; i < 4; i++)
-    for (let j = i + 1; j < 4; j++) {
-      const a = boxes[i]!
-      const b = boxes[j]!
-      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${i} and ${j} apart`)
-    }
-  assert.deepEqual(boardLayout([], room), [])
-  assert.deepEqual(boardLayout([1], { width: 0, height: 0 }), [])
+test("the canvas: rows top to bottom in the order they first come, each frame at its own size left to right under its row's name", () => {
+  const l = canvasLayout([
+    { row: "This page", width: 402, height: 812 },
+    { row: "This page", width: 1280, height: 800 },
+    { row: "Pages", width: 1280, height: 800 },
+    { row: "This page", width: 402, height: 812 },
+  ])
+  assert.deepEqual(
+    l.rows.map((r) => r.name),
+    ["This page", "Pages"],
+  )
+  const [a, b, c, d] = l.frames as [any, any, any, any]
+  assert.deepEqual([a.width, a.height, b.width, c.width], [402, 812, 1280, 1280])
+  assert.equal(a.y, ROW_HEAD)
+  assert.equal(b.y, a.y)
+  assert.equal(d.y, a.y)
+  assert.ok(b.x > a.x + a.width && d.x > b.x + b.width, "left to right, apart")
+  assert.ok(c.y > a.y + 812, "the second row below the tallest of the first")
+  assert.equal(l.bounds.width, d.x + d.width)
+  // A frame's size when none is said: a desktop's, 16 by 10.
+  assert.deepEqual(frameSize({}), { width: 1280, height: 800 })
 })
 
-test("the panes the window asks for are checked: web addresses only, http:// added, widths kept sane, four at most", () => {
+test("the camera: fit shows it all inside the room, a zoom keeps the point under the pointer where it is", () => {
+  const room = { width: 1000, height: 600 }
+  const r = { x: 0, y: 0, width: 4000, height: 2000 }
+  const c = fitCamera(r, room, 20)
+  const s = onScreen(r, c)
+  assert.ok(s.x >= 19.9 && s.y >= 19.9 && s.x + s.width <= 980.1 && s.y + s.height <= 580.1)
+  assert.equal(fitCamera({ x: 0, y: 0, width: 100, height: 100 }, room).zoom, 1, "never larger than life")
+  const z = zoomAt({ x: 10, y: 20, zoom: 0.5 }, 1, { x: 300, y: 200 })
+  // The canvas point under (300, 200) before: ((300-10)/0.5, (200-20)/0.5) = (580, 360).
+  assert.deepEqual(onScreen({ x: 580, y: 360, width: 0, height: 0 }, z), { x: 300, y: 200, width: 0, height: 0 })
+})
+
+test("at rest, the frames nearest the middle that the room shows whole across, from their top, and large enough to read go live, the cap at most", () => {
+  const room = { width: 1200, height: 800 }
+  // Six desktops in a row.
+  const frames = Array.from({ length: 6 }, (_, i) => ({ x: i * 1344, y: 72, width: 1280, height: 800 }))
+  // Zoomed out to see all six: too small to read, all pictures.
+  const far = fitCamera({ x: 0, y: 0, width: 6 * 1344, height: 872 }, room)
+  assert.ok(far.zoom < LIVE_ZOOM)
+  assert.deepEqual(liveRects(frames, far, room, BOARD_LIVE), [null, null, null, null, null, null])
+  // At 30%, centred on the third and fourth: the four whole ones nearest the middle, at most the cap.
+  const c = { zoom: 0.3, x: 600 - 3 * 1344 * 0.3, y: 100 }
+  const live = liveRects(frames, c, room, 2)
+  assert.equal(live.filter(Boolean).length, 2)
+  assert.ok(live[2] && live[3], JSON.stringify(live))
+  const all = liveRects(frames, c, room, BOARD_LIVE)
+  for (const [i, r] of all.entries()) if (r) assert.ok(r.x >= 0 && r.x + r.width <= room.width, `frame ${i} whole across`)
+  // Its bottom cut by the room: live, as tall as the room shows.
+  const tall = liveRects([{ x: 0, y: 0, width: 400, height: 2000 }], { x: 10, y: 10, zoom: 1 }, room, 4)[0]
+  assert.deepEqual(tall, { x: 10, y: 10, width: 400, height: 790 })
+  // A whole frame goes before one cut at the bottom, though that one is nearer the middle.
+  const two = liveRects(
+    [
+      { x: 0, y: 0, width: 300, height: 300 },
+      { x: 450, y: 600, width: 300, height: 600 },
+    ],
+    { x: 0, y: 0, zoom: 1 },
+    room,
+    1,
+  )
+  assert.ok(two[0] && !two[1], JSON.stringify(two))
+  // Its top above the room: a picture.
+  assert.deepEqual(liveRects([{ x: 0, y: 0, width: 400, height: 2000 }], { x: 10, y: -10, zoom: 1 }, room, 4), [null])
+})
+
+test("the site's other pages: same-origin links to other paths, each once, a few at most, as desktops in their row", () => {
+  const pages = otherPages("http://localhost:5173/", [
+    { href: "http://localhost:5173/", text: "Home" },
+    { href: "http://localhost:5173/pricing#plans", text: "Pricing" },
+    { href: "http://localhost:5173/pricing/", text: "Pricing again" },
+    { href: "https://elsewhere.com/x", text: "Out" },
+    { href: "http://localhost:5173/brochure.pdf", text: "PDF" },
+    { href: "http://localhost:5173/about", text: "   " },
+    { href: "mailto:a@b.c", text: "Mail" },
+  ])
+  assert.deepEqual(pages, [
+    { label: "Pricing", address: "http://localhost:5173/pricing", width: 1280, row: "Pages" },
+    { label: "/about", address: "http://localhost:5173/about", width: 1280, row: "Pages" },
+  ])
+  const many = Array.from({ length: 30 }, (_, i) => ({ href: `/p${i}`, text: `P${i}` }))
+  assert.equal(otherPages("http://localhost:5173/", many).length, 8)
+})
+
+test("the frames the window asks for are checked: web addresses only, http:// added, widths kept sane, a most", () => {
   assert.deepEqual(boardPanes([{ label: " A ", address: "localhost:5173/x", width: 390.4, theme: "dark" }]), [{ label: "A", address: "http://localhost:5173/x", width: 390, theme: "dark" }])
   assert.deepEqual(boardPanes([{ address: "https://example.com", width: 10, theme: "sepia" }]), [{ label: "Pane 1", address: "https://example.com", width: 240 }])
   assert.throws(() => boardPanes([{ address: "file:///etc/passwd" }]), /no web address/)
   assert.throws(() => boardPanes([{ address: "javascript:alert(1)" }]), /no web address/)
   assert.throws(() => boardPanes("nope"), /list of panes/)
-  assert.equal(boardPanes(Array.from({ length: 9 }, () => ({ address: "localhost:1" }))).length, BOARD_MAX)
+  assert.equal(boardPanes(Array.from({ length: 99 }, () => ({ address: "localhost:1" }))).length, BOARD_FRAMES)
+})
+
+test("the board's rows: the list asked for first (the row of takes when it is the ready takes), the open page four ways, then the ready takes", () => {
+  const four = [{ label: "Desktop · light", address: "http://localhost:5173/", width: 1280, row: "This page" }]
+  const ready = [
+    { label: "Take 1 · Claude", address: "http://localhost:4001" },
+    { label: "Take 2 · Codex", address: "http://localhost:4002" },
+  ]
+  // Opened plainly with takes ready: the page, then a row of takes.
+  assert.deepEqual(
+    boardRows([], four, ready).map((p) => [p.row, p.label]),
+    [
+      ["This page", "Desktop · light"],
+      ["Takes", "Take 1 · Claude"],
+      ["Takes", "Take 2 · Codex"],
+    ],
+  )
+  // From the takes row's "Side by side": the takes first, once.
+  assert.deepEqual(
+    boardRows(ready, four, ready).map((p) => p.row),
+    ["Takes", "Takes", "This page"],
+  )
+  // Any other list: a row of its own.
+  assert.deepEqual(
+    boardRows([{ label: "X", address: "http://localhost:9000/" }], four, []).map((p) => p.row),
+    ["Side by side", "This page"],
+  )
 })
 
 function shell() {
@@ -90,6 +178,15 @@ test("the board of the open page is it four ways, a phone's and a desktop's, lig
     // Where the window puts them, at its zoom.
     s.core.commands.setBoardBounds([{ x: 10, y: 20, width: 300, height: 400 }, null, { x: 1, y: 2, width: 0, height: 5 }])
     assert.deepEqual(b.bounds.at(-1), [{ x: 10, y: 20, width: 300, height: 400 }, null, null])
+    assert.equal(b.discover, true, "the site's other pages are looked for from the open page")
+    assert.ok(b.panes.every((p) => p.row === "This page"))
+    // More frames than can be live: the window's first BOARD_LIVE places stand, the rest are pictures.
+    s.core.commands.addBoardFrame({ label: "Pricing", address: "localhost:5173/pricing", width: 1280 })
+    s.core.commands.addBoardFrame({ label: "About", address: "localhost:5173/about", width: 390 })
+    assert.deepEqual(s.core.snapshot().board?.panes.map((p) => p.row), ["This page", "This page", "This page", "This page", "Added", "Added"])
+    const at = (x: number) => ({ x, y: 0, width: 100, height: 100 })
+    s.core.commands.setBoardBounds([at(0), at(1), at(2), at(3), at(4), at(5)])
+    assert.deepEqual(b.bounds.at(-1)!.map((r) => r?.x ?? null), [0, 1, 2, 3, null, null])
     // Esc in a pane.
     b.key()
     await new Promise((r) => setTimeout(r, 0))
@@ -98,7 +195,15 @@ test("the board of the open page is it four ways, a phone's and a desktop's, lig
     // Opened again, it is a new one; the window's last place for the panes is used at once.
     await s.core.commands.openBoard([{ label: "Take 1", address: "localhost:4001" }, { label: "Take 2", address: "localhost:4002" }])
     assert.equal(s.boards.length, 2)
-    assert.deepEqual(s.boards[1]!.panes.map((p) => p.address), ["http://localhost:4001", "http://localhost:4002"])
+    // The list is a row of its own, first, and the open page's row after it.
+    assert.deepEqual(
+      s.boards[1]!.panes.map((p) => [p.row, p.address]),
+      [
+        ["Side by side", "http://localhost:4001"],
+        ["Side by side", "http://localhost:4002"],
+        ...Array.from({ length: 4 }, () => ["This page", "http://localhost:5173/pricing"]),
+      ],
+    )
     assert.equal(s.boards[1]!.bounds.length, 1)
   } finally {
     await done()
