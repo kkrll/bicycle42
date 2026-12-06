@@ -86,7 +86,7 @@ function UrlField(props: { ref: (el: HTMLInputElement) => void }) {
   const [draft, setDraft] = createSignal<string | null>(null)
   // How many characters the field shows (12px mono is about 7.2px a character).
   const [width, setWidth] = createSignal(600)
-  const chars = () => Math.max(12, Math.floor((width() - 20) / 7.2))
+  const chars = () => Math.max(12, Math.floor((width() - 46) / 7.2))
   let el!: HTMLInputElement
   onMount(() => {
     const observer = new ResizeObserver(() => setWidth(el.clientWidth))
@@ -127,6 +127,19 @@ function UrlField(props: { ref: (el: HTMLInputElement) => void }) {
           }
         }}
       />
+      {/* The board (mod+shift+B), at the address's end: it is this address, seen several ways. */}
+      <Show when={state.page.url || state.board}>
+        <button
+          type="button"
+          class="icon-btn small url-board"
+          aria-label="Board"
+          aria-pressed={!!state.board}
+          title={`${state.board ? "Back to the page" : "Board: the page as a phone's and a desktop's, light and dark, the site's other pages, on one canvas"} (${keys("mod", "shift", "B")})`}
+          onClick={() => (state.board ? act("closeBoard") : act("openBoard"))}
+        >
+          <Icon name="board" />
+        </button>
+      </Show>
     </div>
   )
 }

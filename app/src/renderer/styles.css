@@ -669,6 +669,18 @@ details[open] > summary > .caret {
   display: flex;
 }
 
+/* The board's button, inside the address at its end; the address stops short of it. */
+.url-board {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  color: var(--muted);
+}
+
+.url-field:has(.url-board) .url {
+  padding-right: 32px;
+}
+
 .url {
   flex: 1;
   min-width: 0;

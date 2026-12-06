@@ -12,6 +12,8 @@ const PATHS = {
   compare: "M4 5h16v14H4zM12 3v18",
   // The page as a desktop's, and as a phone's: a screen on its stand, a handset with its home line.
   desktop: "M3 5h18v11H3zM8.5 20h7M12 16v4",
+  // The board: the page as frames on a canvas, a wide one and a narrow one, and a third under.
+  board: "M3 4.5h11v8H3zM17 4.5h4v8h-4zM3 15.5h7v4H3zM13 15.5h8v4h-8z",
   // The page's design system: three swatches and a round one.
   tokens: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM16.75 13.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5z",
   phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM10.5 18h3",

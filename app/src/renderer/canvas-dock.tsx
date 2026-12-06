@@ -1267,6 +1267,9 @@ export function CanvasDock() {
               <button type="button" role="menuitem" onClick={() => menuDo({ type: "wrap" })}>
                 Wrap in a div <span class="cd-mk">{keys("mod", "G")}</span>
               </button>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "states" })}>
+                {view()?.states ? "Back to the page" : "States"} <span class="cd-mk">S</span>
+              </button>
               <button type="button" role="menuitem" onClick={() => menuDo(m().hid ? { type: "show", id: m().id } : { type: "hide" })}>
                 {m().hid ? "Show again" : m().copy ? "Remove" : "Hide"} <Show when={!m().hid}><span class="cd-mk">Delete</span></Show>
               </button>
