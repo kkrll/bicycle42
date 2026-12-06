@@ -136,6 +136,8 @@
   font-size: var(--text-control);
   pointer-events: none;
   white-space: nowrap;
+  /* Moved by a transform on every pan: a layer of its own. */
+  will-change: transform;
 }
 
 .board-head {
@@ -157,6 +159,7 @@
   border-radius: 5px;
   min-width: 0;
   overflow: hidden;
+  will-change: transform;
 }
 
 .board-head:hover {
