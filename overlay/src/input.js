@@ -183,6 +183,8 @@ export function onKeyDown(e) {
 // While the host has takes open, their number keys work with the keyboard here as in the window
 // (renderer/takes.tsx): 1..N shows that take, 0 the site as it was; so does Esc, in Preview only
 // (in a mode, Esc is the mode's). Not while a field has the keyboard, the page's or the layer's.
+// A copy of the window's rule (takeNumber in app/src/shared/keys.ts): this bundle is plain JS of
+// its own, so a change to one is made to both.
 function inField() {
   let el = /** @type {HTMLElement | null} */ (document.activeElement);
   while (el && el.shadowRoot && el.shadowRoot.activeElement) el = /** @type {HTMLElement} */ (el.shadowRoot.activeElement);
@@ -192,7 +194,8 @@ function inField() {
 function takeKey(e) {
   const t = S.takes;
   if (!t.count || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || inField()) return false;
-  const n = e.key.length === 1 ? Number(e.key) : NaN;
+  // (A digit, not Number(e.key) alone: Number(" ") is 0, and Space is no take's key.)
+  const n = /^[0-9]$/.test(e.key) ? Number(e.key) : NaN;
   if (e.key === "Escape" && t.shown && !S.enabled) send({ type: "take", n: 0 });
   else if (Number.isInteger(n) && n >= 0 && n <= t.count) send({ type: "take", n });
   else return false;

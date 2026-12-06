@@ -5,6 +5,7 @@
 // row, and each take's conversation opens from it to read (TakeTalk). Side-by-side panes are the
 // window's board's, fed from main's list.
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
+import { takeNumber } from "../shared/keys"
 import { takePanes, type ChatItem, type TakeRow } from "../shared/types"
 import { ReadTranscript } from "./chat"
 import { Icon } from "./icons"
@@ -18,8 +19,10 @@ const STATE_WORD: Record<TakeRow["state"], string> = {
   dropped: "dropped",
 }
 
-/** The take whose conversation is open to read, by its id. */
+/** The take whose conversation is open to read, by its id. (The window's Esc stands aside while
+ *  one is: app.tsx, escOwners.) */
 const [reading, setReading] = createSignal<string | null>(null)
+export { reading as takeBeingRead }
 
 export function TakesRow() {
   onMount(() => {
@@ -28,11 +31,10 @@ export function TakesRow() {
       if (!t || reading() || e.metaKey || e.ctrlKey || e.altKey) return
       const el = document.activeElement as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
-      const n = Number(e.key)
-      // (Esc with the board open is the board's: it closes, the take stays shown.)
-      if (e.key === "Escape" && t.shown && !state.board) act("showTake", 0)
-      else if (Number.isInteger(n) && n >= 0 && n <= t.takes.length && e.key.length === 1) act("showTake", n)
-      else return
+      // (Esc, back to the site, is in app.tsx's escOwners, with the board's.)
+      const n = takeNumber(e, t.takes.length)
+      if (n === undefined) return
+      act("showTake", n)
       e.preventDefault()
     }
     window.addEventListener("keydown", onKey)
@@ -73,7 +75,7 @@ export function TakesRow() {
                 </span>
               )}
             </For>
-            <button class="btn" disabled={takePanes(t()).length < 2 || !!t().busy} title="The ready takes live, side by side" onClick={() => act("openBoard", takePanes(t()))}>
+            <button class="btn" disabled={takePanes(t()).length < 2 || !!t().busy} title="The ready takes live, side by side" onClick={() => act("openBoard", { takes: true })}>
               Side by side
             </button>
             <button class="btn primary" disabled={!shown() || !!t().busy} title={shown() ? `Bring ${shown()!.label}'s changes into the project` : "Show a take first"} onClick={() => shown() && act("keepTake", shown()!.id)}>

@@ -17,6 +17,7 @@
 // closes the board; Esc, the board's key again (mod+shift+B) or Close closes it as it was.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
+import { keyOf } from "../shared/keys"
 import { BOARD_DESKTOP, BOARD_LIVE, BOARD_WIDTHS, frameSize, type BoardPaneState, type Rect, type Shortcut } from "../shared/types"
 import { ROW_HEAD, canvasLayout, fitCamera, liveRects, onScreen, zoomAt, type Camera } from "./board-layout"
 import { Icon, Kbd } from "./icons"
@@ -139,9 +140,10 @@ export function Board(props: { id: string; panes: BoardPaneState[]; hidden: bool
 
   // ── keys ─────────────────────────────────────────────────────────────────────────────────────
   const key = (e: KeyboardEvent) => {
-    if (typing(e.target) || props.hidden || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
-    if (e.code === "Digit1") (e.preventDefault(), stir(), fitAll())
-    else if (e.code === "Digit0") (e.preventDefault(), stir(), actual())
+    if (typing(e.target) || props.hidden) return
+    const k = keyOf(e, mac())
+    if (k === "board-fit") (e.preventDefault(), stir(), fitAll())
+    else if (k === "board-actual") (e.preventDefault(), stir(), actual())
   }
   // The same pressed in a live frame (main), and a pinch over one.
   const shortcut = (s: Shortcut) => {

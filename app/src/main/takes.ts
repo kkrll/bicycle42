@@ -18,7 +18,7 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { takePanes, type Backend, type BackendEvent, type ChatItem, type ChatMarker, type PermissionAsk, type TakePane, type TakeRow, type TakesState } from "../shared/types"
+import { type Backend, type BackendEvent, type ChatItem, type ChatMarker, type PermissionAsk, type TakeRow, type TakesState } from "../shared/types"
 import type { Snapshots } from "./snapshots"
 
 type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => void
@@ -26,8 +26,6 @@ type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => vo
 /** At most this many takes of one ask: three agents and three dev servers is already much for a
  *  small computer. */
 export const MAX_TAKES = 3
-
-export type { TakePane }
 
 /** The agent a take is made by: the one in use (`shared`: its events come through the
  *  controller, which hands those of the takes' sessions to `event`), or one started for the
@@ -69,12 +67,11 @@ export type Takes = {
   start(input: StartTakes): Promise<void>
   /** For the window: undefined when there are none. */
   state(): TakesState | undefined
-  /** The takes that are ready, for a board of live panes. */
-  panes(): TakePane[]
   /** An event of the agent in use: true when it was a take's (and is not the controller's). */
   event(e: BackendEvent): boolean
-  /** Whether the address is one of the takes' (the page showing it is not another site). */
-  owns(url: string): boolean
+  /** Which take the address is (its `n`): the take's own address, or before it is ready, its port
+   *  on this computer. Undefined for any other address. The one test of "this page is a take". */
+  which(url: string): number | undefined
   /** Take `id`'s conversation as it is so far, to read: empty before its session starts. */
   transcript(id: string): Promise<ChatItem[]>
   /** Take `n`'s address (1-based), when it is ready. Marks it as the one shown; 0 or none: none. */
@@ -810,10 +807,6 @@ export function createTakes(deps: TakesDeps): Takes {
       }
     },
 
-    panes() {
-      return takePanes(takes.state())
-    },
-
     event(e) {
       const sid = sessionOf(e)
       const t = sid ? takeOf(sid) : undefined
@@ -844,18 +837,18 @@ export function createTakes(deps: TakesDeps): Takes {
       return [...out, ...marks]
     },
 
-    owns(url) {
+    which(url) {
       let origin: string
       try {
         origin = new URL(url).origin
       } catch {
-        return false
+        return undefined
       }
-      return !!set?.takes.some((t) => {
+      return set?.takes.find((t) => {
         if (t.address && new URL(t.address).origin === origin) return true
         // Before it is ready: its port on this computer is its too.
         return [`http://localhost:${t.port}`, `http://127.0.0.1:${t.port}`].includes(origin)
-      })
+      })?.n
     },
 
     show(n) {

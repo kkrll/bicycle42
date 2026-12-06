@@ -44,6 +44,7 @@
 // same-origin links on it, up to a few, become a row of their own.
 import { BrowserWindow, WebContentsView, screen, type NativeImage, type WebContents } from "electron"
 import { BOARD_APART, BOARD_DESKTOP, BOARD_FRAMES, BOARD_LIVE, BOARD_ROWS, BOARD_WIDE, PHONE_WIDEST, frameSize, type BoardPane, type BoardPaneState, type Rect } from "../shared/types"
+import { keyOf } from "../shared/keys"
 
 /** What the controller has of the board: nothing of Electron. */
 export type Board = {
@@ -494,14 +495,14 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
         // (Keys only: the pointer comes as before-mouse-event.)
         if (input.type === "keyDown" || input.type === "keyUp" || input.type === "char") r.touched = true
         if (input.type !== "keyDown") return
-        const mod = process.platform === "darwin" ? input.meta : input.control
-        const board = mod && input.shift && !input.alt && (input.key.toLowerCase() === "b" || input.code === "KeyB")
-        if (input.key === "Escape" || board) {
+        // Esc, or the board's own key (shared/keys.ts), closes it; its canvas keys are the window's.
+        const k = keyOf(input, process.platform === "darwin")
+        if (input.key === "Escape" || k === "board") {
           event.preventDefault()
           opts.onKey("close")
-        } else if (input.shift && !mod && !input.alt && (input.code === "Digit1" || input.code === "Digit0")) {
+        } else if (k === "board-fit" || k === "board-actual") {
           event.preventDefault()
-          opts.onKey(input.code === "Digit1" ? "fit" : "actual")
+          opts.onKey(k === "board-fit" ? "fit" : "actual")
         }
       })
       // A pinch (a wheel with control, as Chromium has it) or mod+wheel over a live frame zooms
