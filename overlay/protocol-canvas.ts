@@ -114,6 +114,8 @@ export type CanvasView = {
   /** The states stage is up: the selection alone with its states side by side (the key S, or
    *  the act "states"). */
   states: boolean
+  /** The selection's hover is the one held (H, or the act "hold-hover"). */
+  held: boolean
 }
 
 export type CanvasBatch = {
@@ -197,5 +199,8 @@ export type CanvasAct =
   | { type: "wrap" }
   /** The key S: the selection alone with its states side by side, or (while up) the page back. */
   | { type: "states" }
+  /** The tree's "Hold hover": the selection's hover held (its :hover, and what the page's scripts
+   *  show on it), or let go when it is the one held. The key H holds what the pointer is over. */
+  | { type: "hold-hover" }
   /** A hidden row's eye: the element shown again (the unsent batch's "hide" taken out). */
   | { type: "show"; id: number }

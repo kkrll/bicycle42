@@ -54,7 +54,30 @@
     <span>© Acme</span><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="#status">Status</a>
   </footer>
   <script>
+    // A page that listens to the keyboard everywhere, on the way down and up (a carousel, a slide
+    // deck, a shortcut library), and takes the arrows when asked to (window.takeArrows).
+    window.pageHeard = [];
+    for (const [target, name] of [[window, "window"], [document, "document"]])
+      for (const capture of [true, false])
+        for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"])
+          target.addEventListener(type, (e) => {
+            window.pageHeard.push(type + "@" + name + (capture ? "!" : ""));
+            if (window.takeArrows && type === "keydown" && e.key.startsWith("Arrow")) e.preventDefault();
+          }, capture);
     // Page-side activity counters, so tests can check that review mode keeps input away from the page.
+    // Shown on hover two ways (tests of H, the held hover): by the page's styles and by its script.
+    addEventListener("DOMContentLoaded", () => {
+      const st = document.createElement("style");
+      st.textContent = "#hv-tip, #hv-pop { display: none } #hv:hover #hv-tip { display: inline } #hv-pop.on { display: inline }";
+      const hv = document.createElement("span");
+      hv.id = "hv";
+      hv.innerHTML = 'hover me <b id="hv-tip">by css</b> <b id="hv-pop">by script</b>';
+      hv.style.cssText = "position:fixed;right:8px;top:8px;padding:4px;background:#eee;font:12px sans-serif";
+      hv.addEventListener("mouseenter", () => hv.querySelector("#hv-pop").classList.add("on"));
+      hv.addEventListener("mouseleave", () => hv.querySelector("#hv-pop").classList.remove("on"));
+      document.head.append(st);
+      document.body.append(hv);
+    });
     window.pageClicks = 0;
     window.pageKeys = 0;
     document.addEventListener("click", () => window.pageClicks++);

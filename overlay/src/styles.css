@@ -88,6 +88,11 @@
 .tip, .sent { position: fixed; left: 0; top: 0; box-sizing: border-box; pointer-events: none; background: #1a1a1b; color: #ededed;
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
   font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+/* "Hover held" (hover.js): at the foot of the page, while H holds a hover. */
+.hold { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); box-sizing: border-box; padding: 6px 10px; pointer-events: none;
+  background: #1a1a1b; color: #fffaa0; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  font: 600 13px/1.4 system-ui, -apple-system, sans-serif; white-space: nowrap; }
+.hold[hidden] { display: none; }
 .tip { max-width: 280px; padding: 8px 10px; overflow-wrap: anywhere; }
 .tip[hidden], .sent[hidden] { display: none; }
 .tip-state { margin-bottom: 2px; color: #9ca3af; font-size: 12px; font-variant-numeric: tabular-nums; }

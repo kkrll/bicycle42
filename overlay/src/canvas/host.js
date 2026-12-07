@@ -7,6 +7,7 @@ import { commit, countEdits, redo, reset, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
 import { staging, toggleStates } from "./states.js";
+import * as Hover from "../hover.js";
 import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
 import { editRows, removeEdit } from "./edits.js";
 import { elOf, STAMP, stampSel } from "./stamps.js";
@@ -139,7 +140,7 @@ const pretty = (v) =>
 
 const FULL = "This element's styles are full: shorten them first";
 
-const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch", "states"];
+const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch", "states", "held"];
 
 /** The mode is left: the elements kept here to tell what changed are let go, with the tree's
  *  rows (as those, they would keep what the page throws away afterwards). The view that went
@@ -178,6 +179,7 @@ export function hostView() {
   n.hover = C.hover && C.hover.isConnected ? idOf(C.hover) : 0;
   n.batch = batchView();
   n.states = staging();
+  n.held = !!el && Hover.held() === el;
   let v = H.view;
   for (let i = 0; v && i < FIELDS.length; i++) if (n[FIELDS[i]] !== v[FIELDS[i]]) v = null;
   if (!v) H.view = { ...n };
@@ -481,6 +483,10 @@ function act(a) {
       if (C.list) C.list = false;
       else if (C.sel) select(null);
       else setMode("notes");
+      break;
+    case "hold-hover":
+      if (C.sel) Hover.toggleFor(C.sel);
+      kick();
       break;
     case "hide":
       // (a copy this batch made is taken out, not hidden: it was never the page's)

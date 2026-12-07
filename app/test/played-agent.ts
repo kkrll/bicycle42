@@ -35,6 +35,8 @@ export type Live = {
   usage(used: number, size?: number): Promise<void>
   /** It asks for permission (session/request_permission), and has the answer. */
   ask(params: Record<string, unknown>): Promise<unknown>
+  /** It asks a question (a form), and has the answer. */
+  elicit(params: Record<string, unknown>): Promise<unknown>
 }
 
 /** A fake agent whose turns wait for the test (`auto`: each ends at once, "ok"). */
@@ -67,6 +69,7 @@ export function playedAgent() {
         update: (update) => t.say(update),
         usage: (used, size) => t.say({ sessionUpdate: "usage_update", used, ...(size ? { size } : {}) }),
         ask: (params) => t.ask(params),
+        elicit: (params) => t.elicit(params),
       }
       void t.cancelled.then(() => (l.ended = true))
       live.push(l)

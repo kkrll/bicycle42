@@ -1154,6 +1154,11 @@ export function App() {
     [() => !!takeBeingRead()],
     [(e) => !!state.takes?.shown && !e.metaKey && !e.ctrlKey && !e.altKey, () => act("showTake", 0)],
   ]
+  // The peek is held: either key let go ends it, and so does the window losing the keyboard (to
+  // the page, whose overlay then hears the keys let go itself, or to another app: no keyup comes).
+  let peeking = false
+  const endPeek = () => peeking && act("peek", (peeking = false))
+  const onKeyUp = (e: KeyboardEvent) => (e.code === "KeyA" || e.key === "Alt") && endPeek()
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       const run = escOwners.find(([owns]) => owns(e))?.[1]
@@ -1161,6 +1166,13 @@ export function App() {
       return
     }
     if (setup() || settings()) return
+    // alt+A held: the peek, from the window as from the page (which has its own, while it has
+    // the keyboard). By the key's place; in a field too, where it would type a letter (å on a Mac).
+    if (e.code === "KeyA" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat && !peeking) act("peek", (peeking = true))
+      return
+    }
     const key = e.key.toLowerCase()
     // The page is reloaded from the window too (the chat box, the inspector): the keyboard is
     // here more often than in the page, which has the same two keys (main/page.ts).
@@ -1210,6 +1222,8 @@ export function App() {
   })
   onMount(() => {
     window.addEventListener("keydown", onKey)
+    window.addEventListener("keyup", onKeyUp)
+    window.addEventListener("blur", endPeek)
     const off = b42.onShortcut(onShortcut)
     // A pin clicked on the page: its row in the list and its message in the chat come into view.
     const offFocus = b42.onNoteFocus(({ id }) => {
@@ -1219,6 +1233,8 @@ export function App() {
     })
     onCleanup(() => {
       window.removeEventListener("keydown", onKey)
+      window.removeEventListener("keyup", onKeyUp)
+      window.removeEventListener("blur", endPeek)
       off()
       offFocus()
     })

@@ -19,6 +19,8 @@ type Turn = {
   say(update: Update): Promise<void>
   /** Asks the client for a permission; resolves with its answer. */
   ask(params: Record<string, unknown>): Promise<unknown>
+  /** Asks the client a question (a form, as an adapter's AskUserQuestion is); resolves with its answer. */
+  elicit(params: Record<string, unknown>): Promise<unknown>
   /** Resolves when the client cancels this turn. */
   cancelled: Promise<void>
 }
@@ -233,6 +235,7 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
               await client.notify("session/update", { sessionId: s.id, update: update as never })
             },
             ask: (p) => client.request("session/request_permission", { sessionId: s.id, ...(p as object) } as never),
+            elicit: (p) => client.request("elicitation/create", { sessionId: s.id, mode: "form", ...(p as object) } as never),
             cancelled,
           }
           const stop = await (fake.ignoreCancel ? fake.onPrompt(turn) : Promise.race([fake.onPrompt(turn), cancelled.then(() => "cancelled")]))

@@ -1421,25 +1421,52 @@ export function createAcp(opts: AcpOptions): Acp {
     for (const [key, raw] of Object.entries(rec(schema.properties))) {
       const p = rec(raw)
       const base = { key, title: str(p.title) ?? key, description: str(p.description), required: required.has(key) || undefined }
-      const options = [...list(p.enum).flatMap((v) => (typeof v === "string" ? [{ value: v, label: v }] : [])), ...list(p.oneOf).flatMap((o) => (str(rec(o).const) ? [{ value: str(rec(o).const)!, label: str(rec(o).title) ?? str(rec(o).const)! }] : []))]
+      const options = [...list(p.enum).flatMap((v) => (typeof v === "string" ? [{ value: v, label: v }] : [])), ...list(p.oneOf).flatMap((o) => (str(rec(o).const) ? [defined({ value: str(rec(o).const)!, label: str(rec(o).title) ?? str(rec(o).const)!, description: str(rec(o).description) })] : []))]
       const items = rec(p.items)
-      const many = [...list(items.enum).flatMap((v) => (typeof v === "string" ? [{ value: v, label: v }] : [])), ...list(items.anyOf).flatMap((o) => (str(rec(o).const) ? [{ value: str(rec(o).const)!, label: str(rec(o).title) ?? str(rec(o).const)! }] : []))]
+      const many = [...list(items.enum).flatMap((v) => (typeof v === "string" ? [{ value: v, label: v }] : [])), ...list(items.anyOf).flatMap((o) => (str(rec(o).const) ? [defined({ value: str(rec(o).const)!, label: str(rec(o).title) ?? str(rec(o).const)!, description: str(rec(o).description) })] : []))]
       if (p.type === "boolean") fields.push(defined({ ...base, type: "boolean" as const }))
       else if (p.type === "number" || p.type === "integer") fields.push(defined({ ...base, type: "number" as const }))
       else if (p.type === "array") fields.push(defined({ ...base, type: "multiselect" as const, options: many.length ? many : undefined }))
-      else if (p.type === "string") fields.push(defined({ ...base, type: options.length ? ("multiselect" as const) : ("string" as const), options: options.length ? options : undefined, custom: options.length ? false : undefined }))
+      else if (p.type === "string") fields.push(defined({ ...base, type: "string" as const, options: options.length ? options : undefined, custom: options.length ? false : undefined }))
+    }
+    // An "Other" text field right after a choice (Claude Code's adapter asks AskUserQuestion as
+    // question_0 and question_0_custom) is that choice's own free text here: one field, with
+    // "Something else" under its options. What is typed there goes back under the text field's key.
+    const other = new Map<string, string>()
+    for (let i = fields.length - 1; i > 0; i--) {
+      const f = fields[i]!
+      const choice = fields[i - 1]!
+      if (f.type !== "string" || f.options || f.key !== `${choice.key}_custom` || !choice.options?.length) continue
+      other.set(choice.key, f.key)
+      choice.custom = true
+      fields.splice(i, 1)
     }
     const id = `q_${++asked}`
     const question: Question = { id, session, title: str(params.message) ?? "", fields }
-    // A single choice is a multiselect of one here, and goes back as one value.
-    const single = new Set(fields.filter((f) => f.type === "multiselect" && rec(rec(schema.properties)[f.key]).type === "string").map((f) => f.key))
+    /** The answer as the agent's form has it: a choice's own text under its "Other" field. */
+    const content = (answer: Answer) => {
+      const out: Answer = { ...answer }
+      for (const [key, custom] of other) {
+        const value = out[key]
+        if (value === undefined) continue
+        const known = new Set(fields.find((f) => f.key === key)?.options?.map((o) => o.value))
+        const all = Array.isArray(value) ? value : [value]
+        const typed = all.filter((v) => !known.has(String(v)))
+        if (!typed.length) continue
+        const picked = all.filter((v) => known.has(String(v)))
+        if (Array.isArray(value) && picked.length) out[key] = picked as string[]
+        else delete out[key]
+        out[custom] = typed.join(", ")
+      }
+      return out
+    }
     return new Promise((resolve) => {
       const done = (value: unknown) => {
         if (!questionsPending.delete(id)) return
         emit({ type: "question-done", session, id })
         resolve(value)
       }
-      questionsPending.set(id, { session, gen, question, resolve: (answer) => done(answer === undefined ? { action: "decline" } : { action: "accept", content: Object.fromEntries(Object.entries(answer as Answer).map(([k, v]) => [k, single.has(k) && Array.isArray(v) ? (v[0] ?? "") : v])) }) })
+      questionsPending.set(id, { session, gen, question, resolve: (answer) => done(answer === undefined ? { action: "decline" } : { action: "accept", content: content(answer as Answer) }) })
       signal.addEventListener("abort", () => done({ action: "cancel" }))
       emit({ type: "question", question })
     })

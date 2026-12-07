@@ -4,8 +4,9 @@ import { hideTip } from "./sent.js";
 import * as Canvas from "./canvas/api.js";
 import * as Motion from "./motion/api.js";
 import { current, setBrush, setMode } from "./mode.js";
-import { kick } from "./render.js";
+import { active, kick } from "./render.js";
 import { docHost, hostEl, pinsEl } from "./mount.js";
+import * as Hover from "./hover.js";
 
 // ── input ───────────────────────────────────────────────────────────────────────────────────
 export const isOurs = (e) => !!hostEl && e.composedPath().includes(hostEl);
@@ -31,12 +32,55 @@ export const OURS_ONLY = [
 export function oursOnly(e) {
   if (!isOurs(e)) return;
   e.stopImmediatePropagation();
+  // (At the layer's element itself there is no listener of the layer's, and a copy sent to it
+  // would come up to the window, and here, again.)
+  if (e.composedPath()[0] === hostEl) return;
   /** @type {any} */
   const init = {};
   for (const k in e) init[k] = e[k]; // (an event's fields are its prototype's: a spread has none of them)
   init.composed = false;
   const copy = new /** @type {any} */ (e.constructor)(e.type, init);
   if (!e.composedPath()[0].dispatchEvent(copy)) e.preventDefault();
+}
+
+// The keyboard in a field of the layer's own (the note card's box) is the layer's alone: a page
+// that listens to keys on the way down (a carousel or a slide deck taking the arrows, a shortcut
+// library on the document) would otherwise have every key typed into a note, and could cancel
+// it: the arrows stopped moving the caret. The same way as above, but first of all: mount.js
+// adds this when the layer's script starts, before any script of the page's has run, so no
+// listener of the page's is ahead of it at the window. It stops the layer's own listeners at
+// the window too, which are added later (mount), so it calls them itself.
+export const TYPED_IN_OURS = ["keydown", "keyup", "keypress", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend"];
+export function typedInOurs(e) {
+  if (!isOurs(e)) return;
+  e.stopImmediatePropagation();
+  if (e.type === "keydown") onKeyDown(e);
+  else if (e.type === "keyup") onKeyUp(e);
+  if (e.type === "keydown" || e.type === "keyup") active();
+  if (e.defaultPrevented) return; // a key of the layer's (a mode's, the peek, Enter): taken, as `block` does
+  // The layer's element itself (not something in it) has no listener of the layer's to copy
+  // to, and a copy sent to it would come up to the window, and here, again.
+  const to = e.composedPath()[0];
+  if (to === hostEl) return;
+  /** @type {any} */
+  const init = {};
+  for (const k in e) init[k] = e[k];
+  init.composed = false;
+  const copy = new /** @type {any} */ (e.constructor)(e.type, init);
+  if (!to.dispatchEvent(copy)) e.preventDefault();
+}
+
+// While a hover is held (hover.js) the page is told of no pointer moving, entering or leaving.
+// Stopped here, at the window, by a listener added when the layer's script starts (mount.js):
+// ahead of any of the page's, and of the layer's own that follow, which it calls itself. (At
+// the window, not the document: a listener there on the way down for mouseenter makes the
+// browser send it to every element the pointer is in, the layer's own too.)
+export function keptFromPage(e) {
+  if (!Hover.keeps(e)) return;
+  e.stopImmediatePropagation();
+  if (e.type !== "pointermove") return;
+  onPointerMove(e);
+  active();
 }
 
 // The other half: the pointer or focus leaving something of the page's for the layer. A field
@@ -150,6 +194,13 @@ export function endPeek() {
   kick();
 }
 
+/** The host's alt+A, held while the keyboard is in the app's window (the chat's box, the address,
+ *  a dock): the same peek, begun and ended by the window, which has the keys. */
+export function hostPeek(on) {
+  if (on && S.enabled) startPeek();
+  else if (!on) endPeek();
+}
+
 export function onKeyUp(e) {
   if (S.enabled && !S.peek && Canvas.on()) Canvas.keyUp(e); // (the mod key let go: its hover goes)
   if (S.enabled && !S.peek && e.key === "Shift") Notes.drawShift(false);
@@ -176,6 +227,13 @@ export function onKeyDown(e) {
   }
   if (takeKey(e)) return;
   if (!S.enabled) return;
+  // H: the hover of what the pointer is over is held, or let go (hover.js). By the key's place;
+  // not in a field, where it is a letter.
+  if (e.code === "KeyH" && !mod(e) && !e.altKey && !e.shiftKey && !e.isComposing && !inField()) {
+    block(e);
+    if (!e.repeat) Hover.toggle();
+    return;
+  }
   current().key(e);
 }
 
@@ -212,6 +270,7 @@ export function setEnabled(on) {
   pinsEl.classList.toggle("live", on);
   Notes.syncUi();
   if (!on) {
+    Hover.release(); // the page is used as it is
     S.hover = null;
     S.drag = null;
     hideTip();

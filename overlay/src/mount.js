@@ -9,9 +9,10 @@ import { forced as statesForced } from "./canvas/states.js";
 import * as Motion from "./motion/api.js";
 import { hostMode, retellMode } from "./mode.js";
 import { hostAct, setHosted } from "./panel.js";
-import { blockIfActive, endPeek, isOurs, LEFT_FOR_US, leftForUs, onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, OURS_ONLY, oursOnly, setEnabled, setPins } from "./input.js";
+import { blockIfActive, endPeek, hostPeek, isOurs, keptFromPage, LEFT_FOR_US, leftForUs, onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, OURS_ONLY, oursOnly, setEnabled, setPins, TYPED_IN_OURS, typedInOurs } from "./input.js";
 import { active, kick, moved } from "./render.js";
 import { setDevice } from "./device.js";
+import * as Hover from "./hover.js";
 import "./tokens/host.js"; // the page's variables, for the host's view of them
 import STYLES from "./styles.css"; // its text: the build loads a stylesheet as a string
 
@@ -205,12 +206,23 @@ window.__b42 = {
       case "device":
         setDevice(msg.phone);
         break;
+      case "hover-forced":
+        Hover.forced();
+        break;
+      case "peek":
+        hostPeek(!!msg.on);
+        break;
       case "takes":
         S.takes = { count: Math.max(0, Math.floor(Number(msg.count) || 0)), shown: Math.max(0, Math.floor(Number(msg.shown) || 0)) };
         break;
     }
   },
 };
+
+// Now, before any script of the page's: what is typed in the layer's own fields (input.js).
+for (const t of TYPED_IN_OURS) window.addEventListener(t, typedInOurs, { capture: true, passive: false });
+// And the pointer's moves, kept from the page while a hover is held.
+for (const t of Hover.KEPT) window.addEventListener(t, keptFromPage, { capture: true, passive: false });
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
 else mount();

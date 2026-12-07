@@ -20,6 +20,7 @@ function groups(): { name: string; rows: Row[] }[] {
       rows: [
         { keys: or(keys("mod", "U")), what: "Preview; again, back to the mode you were in" },
         { keys: or([w("hold"), keys("alt", "A")]), what: "Peek: the page without the layer while held" },
+        { keys: or("H"), what: "Hold the hover of what the pointer is over, so a tooltip or a menu stays to point at; again lets go (pointer on the page, outside a field)" },
         { keys: or(keys("mod", "P"), keys("mod", "O"), keys("mod", "I")), what: "Annotate, Edit, Motion" },
         { keys: or(keys("mod", "shift", "P"), [keys("alt"), w("drag")]), what: "Draw on the page" },
       ],

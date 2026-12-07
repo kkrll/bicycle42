@@ -225,6 +225,49 @@ test("permission: the agent's request is a card with what it acts on, and the an
   await assert.rejects(backend.replyPermission(s.id, ask.id, "once"), /no longer waiting/)
 })
 
+// The form is the one Claude Code's adapter (claude-agent-acp 0.109.1, askUserQuestionsToCreateRequest)
+// makes of its AskUserQuestion tool: a choice of one as a titled `oneOf`, a choice of several as
+// an array of a titled `anyOf`, and an optional "Other" text field after each. Nothing required.
+test("question: the adapter's AskUserQuestion form is a card of fields, and the answer goes back in the shape the agent reads", async () => {
+  const { backend, fake, events } = setup()
+  let answer: unknown
+  fake.onPrompt = async (turn) => {
+    answer = await turn.elicit({
+      message: "Please answer the following questions.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          question_0: { type: "string", title: "Layout", description: "Which layout?", oneOf: [{ const: "Grid", title: "Grid", description: "Cards in rows" }, { const: "List", title: "List" }] },
+          question_0_custom: { type: "string", title: "Other", description: "Type your own answer (optional)." },
+          question_1: { type: "array", title: "Extras", description: "Which extras?", items: { anyOf: [{ const: "Search", title: "Search" }, { const: "Filters", title: "Filters" }] } },
+          question_1_custom: { type: "string", title: "Other" },
+        },
+      },
+    })
+  }
+  const s = await backend.createSession({ directory: "/repo" })
+  await backend.prompt(s.id, { text: "ask" })
+  await until(() => of(events, "question").length > 0)
+  const q = of(events, "question")[0]!.question
+  assert.equal(q.session, s.id)
+  // A choice of one is radios (a string with options), and each "Other" is its choice's own text.
+  assert.deepEqual(q.fields.map((f) => [f.key, f.type, f.custom, f.options?.map((o) => o.value)]), [
+    ["question_0", "string", true, ["Grid", "List"]],
+    ["question_1", "multiselect", true, ["Search", "Filters"]],
+  ])
+  await backend.answerQuestion(s.id, q.id, { question_0: "List", question_1: ["Search", "Sorting"] })
+  await until(() => of(events, "run").some((e) => e.status === "succeeded"))
+  assert.deepEqual(answer, { action: "accept", content: { question_0: "List", question_1: ["Search"], question_1_custom: "Sorting" } })
+  // Typed instead of chosen: the text alone, under the "Other" field.
+  await backend.prompt(s.id, { text: "ask again" })
+  await until(() => of(events, "question").length > 1)
+  const q2 = of(events, "question")[1]!.question
+  await backend.answerQuestion(s.id, q2.id, { question_0: "A table" })
+  await until(() => of(events, "run").filter((e) => e.status === "succeeded").length > 1)
+  assert.deepEqual(answer, { action: "accept", content: { question_0_custom: "A table" } })
+  assert.deepEqual(of(events, "question-done").map((e) => e.id), [q.id, q2.id])
+})
+
 test("queue: what is sent while the agent works waits here, can be cancelled, and goes in order; a repeated id is not queued twice", async () => {
   const { backend, fake, events, items } = setup()
   const gates: (() => void)[] = []

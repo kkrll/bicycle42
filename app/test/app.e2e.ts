@@ -376,6 +376,48 @@ async function main() {
     win.setSize(1441, 900)
   }
 
+  // ── the agent asks a question: an option chosen, Answer pressed, and the agent has it ────────
+  // The form Claude Code's adapter makes of AskUserQuestion: a choice of one, a choice of
+  // several, each with its "Other" text field. (A chosen option is the window's store's own
+  // array: it once could not cross to main, and Answer said "An object could not be cloned".)
+  {
+    const asking = (await turnNow())!.elicit({
+      message: "Please answer the following questions.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          question_0: { type: "string", title: "Layout", description: "Which layout?", oneOf: [{ const: "Grid", title: "Grid" }, { const: "List", title: "List" }] },
+          question_0_custom: { type: "string", title: "Other" },
+          question_1: { type: "array", title: "Extras", description: "Which extras?", items: { anyOf: [{ const: "Search", title: "Search" }, { const: "Filters", title: "Filters" }] } },
+          question_1_custom: { type: "string", title: "Other" },
+        },
+      },
+    })
+    await until(() => state().questions.length === 1)
+    const form = `[...document.querySelectorAll(".asks form.ask .field")].map((f) => [...f.querySelectorAll("input")].map((i) => i.type).join())`
+    check('a question is one field per choice: radios for one, boxes for several, each with its own "Something else"', JSON.stringify(await until(async () => ((await ui(form)).length ? ui(form) : null))) === JSON.stringify(["radio,radio,text", "checkbox,checkbox,text"]), JSON.stringify(await ui(form)))
+    await ui(`(() => { const pick = (label) => [...document.querySelectorAll(".asks form.ask .option")].find((o) => o.textContent.trim() === label).querySelector("input").click(); pick("List"); pick("Search"); pick("Filters"); document.querySelector(".asks form.ask .answer-btn").click() })()`)
+    const answered = await Promise.race([asking, sleep(4000).then(() => "no answer")])
+    const said = String(await ui(`document.querySelector(".asks form.ask .form-error")?.textContent ?? ""`))
+    check(
+      "Answer sends what was chosen, and the agent has it",
+      JSON.stringify(answered) === JSON.stringify({ action: "accept", content: { question_0: "List", question_1: ["Search", "Filters"] } }) && state().questions.length === 0,
+      `${JSON.stringify(answered)} ${said}`,
+    )
+  }
+
+  // ── alt+A held with the keyboard in the window: the peek, as from the page ────────────────
+  {
+    const peeked = () => js(`document.querySelector("b42-review").hasAttribute("data-peek")`) as Promise<boolean>
+    await ui(`document.querySelector(".composer textarea").focus()`)
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: "A", modifiers: ["alt"] })
+    const on = await until(peeked, 2000)
+    const typed = String(await ui(`document.querySelector(".composer textarea").value`))
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "A", modifiers: ["alt"] })
+    const off = await until(async () => !(await peeked()), 2000)
+    check("alt+A held in the chat's box hides the page's layer, types nothing, and let go brings it back", on === true && off === true && typed === "", `${on} ${off} "${typed}"`)
+  }
+
   // A second note while the first is in progress, sent before the agent replies.
   await js("window.__beforeReload = true")
   await note("h1", "tighter heading")
@@ -593,8 +635,8 @@ async function main() {
     check("…Settings grows a little into place where it stands, as it fades in", entrance === "pop-in from 0.98 in 0.2s", entrance)
     const curves = (await ui(`(() => { const t = document.querySelector('dialog.dialog .toggle-track'); return [getComputedStyle(t).transitionTimingFunction, getComputedStyle(t, "::after").transitionTimingFunction, getComputedStyle(t).transitionDuration, getComputedStyle(t, "::after").transitionDuration] })()`)) as string[]
     check("…its switches' colour and knob move on one curve, in one time", curves[0] === curves[1] && curves[2] === curves[3], JSON.stringify(curves))
-    await ui(`document.querySelector('dialog.dialog [aria-label="Close"]').click()`)
-    const leaving = await ui(`(() => { const d = document.querySelector('dialog.dialog'); return d ? (d.open ? "open" : "closed") + " " + getComputedStyle(d).transitionDuration : "gone" })()`)
+    // (Pressed and read in one go: the dialog is there for 150 ms only, and a second call can be later than that.)
+    const leaving = await ui(`(() => { document.querySelector('dialog.dialog [aria-label="Close"]').click(); const d = document.querySelector('dialog.dialog'); return d ? (d.open ? "open" : "closed") + " " + getComputedStyle(d).transitionDuration : "gone" })()`)
     const awayWhileLeaving = !page.view.getVisible()
     const gone = await until(() => ui(`!document.querySelector('dialog.dialog')`), 2000)
     const back = await until(() => page.view.getVisible(), 2000)

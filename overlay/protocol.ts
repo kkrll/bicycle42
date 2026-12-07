@@ -281,6 +281,9 @@ export type PageMessage =
   /** Edit's states stage (S) is up, its copies made anew, or down: the app forces, over the page's
    *  debugger, the pseudo-classes each element with `data-b42f` names (CSS.forcePseudoState). */
   | { type: "states"; on: boolean }
+  /** A hover is held (H, or the tree's "Hold hover"), or let go: the app forces :hover on every
+   *  element with `data-b42h="1"` and takes it off those with "0", then says "hover-forced". */
+  | { type: "hover"; on: boolean }
   /** A take's number key (1..N; 0, or Esc in Preview, for the site as it was) pressed while the
    *  page has the keyboard, takes are open ("takes") and no field has it: as the window's own key. */
   | { type: "take"; n: number }
@@ -322,9 +325,14 @@ export type HostMessage =
   /** Takes are open (`count` of them, `shown` the one in the page, 0 for none), or not (count 0):
    *  the overlay sends "take" for their number keys. Sent after "ready" and whenever it changes. */
   | { type: "takes"; count: number; shown: number }
+  /** alt+A went down (`on`) or was let go while the keyboard is in the app's window: the peek,
+   *  as the overlay's own alt+A is while the page has the keyboard. Nothing with review off. */
+  | { type: "peek"; on: boolean }
   /** The app has forced the states the copies of Edit's states stage ask for (after a "states"
    *  with on: true): the stage reads which of them look as the element does. */
   | { type: "states-forced" }
+  /** The app has done what the last "hover" asked. */
+  | { type: "hover-forced" }
 
 /** What of a phone the overlay draws over its page, which the host shows running to the screen's
  *  bottom edge and cannot draw over: the home indicator, and the screen's two bottom corners.

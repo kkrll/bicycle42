@@ -988,7 +988,8 @@ const YES_NO: NonNullable<QuestionField["options"]> = [
 function fieldAnswer(f: QuestionField, picked: string[], typed: string): Answer[string] | undefined {
   const text = typed.trim()
   if (f.type === "multiselect") {
-    const all = text ? [...picked, text] : picked
+    // (A copy: `picked` is the store's own array, a proxy, which can't cross to main.)
+    const all = text ? [...picked, text] : [...picked]
     return all.length ? all : undefined
   }
   if (f.type === "boolean") return picked.length ? picked[0] === "yes" : undefined

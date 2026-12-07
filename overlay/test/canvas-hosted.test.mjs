@@ -146,6 +146,43 @@ test("hosted tree: a row opens and closes, is selected, outlined from the host; 
   await page.close();
 });
 
+test("hosted tree: Hold hover on the selection tells the page the pointer came to it, marks it for the app to force :hover, and keeps the page from the pointer's moves; again lets go", async () => {
+  const { page, f, errors } = await open();
+  await f.evaluate(() => {
+    const el = document.querySelector("#plans article:nth-of-type(2)");
+    window.heard = [];
+    for (const t of ["mouseenter", "mouseleave"]) el.addEventListener(t, () => window.heard.push(t));
+    document.addEventListener("mousemove", () => window.heard.push("mousemove"));
+  });
+  await clickAt(page, f, SECOND);
+  await until(page, "(v) => !!v.sel && v.held === false");
+  await page.mouse.move(5, 5); // (the click's pointer is off the element again)
+  await f.evaluate(() => (window.heard.length = 0));
+  await act(page, { type: "hold-hover" });
+  await until(page, "(v) => v.held === true");
+  const b = await f.locator("h1").first().boundingBox();
+  await page.mouse.move(b.x + 5, b.y + 5);
+  await page.mouse.move(b.x + 15, b.y + 8);
+  const on = await f.evaluate(() => ({
+    heard: window.heard.join(),
+    marked: [...document.querySelectorAll('[data-b42h="1"]')].map((e) => e.localName).join(),
+    chip: !document.querySelector("b42-review").shadowRoot.querySelector(".hold").hidden,
+    said: window.parent.__harness.log.filter((t) => t === "hover").length,
+  }));
+  assert.equal(on.heard, "mouseenter", "the page hears the pointer come, and no move after");
+  assert.match(on.marked, /^html,body,.*article$/);
+  assert.deepEqual([on.chip, on.said], [true, 1]);
+  await act(page, { type: "hold-hover" });
+  await until(page, "(v) => v.held === false");
+  const off = await f.evaluate(() => ({ heard: window.heard.join(), marks: [...document.querySelectorAll("[data-b42h]")].map((e) => e.getAttribute("data-b42h")).join("") }));
+  assert.equal(off.heard, "mouseenter,mouseleave");
+  assert.match(off.marks, /^0+$/, "let go: marked for the app to take the force off");
+  await f.evaluate(() => window.__b42.receive({ type: "hover-forced" }));
+  assert.equal(await f.evaluate(() => document.querySelectorAll("[data-b42h]").length), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("hosted fields: classes and Element styles are typed in the host; the view marks what is not applied", async () => {
   const { page, f, errors } = await open();
   await clickAt(page, f, SECOND, 100, 80);

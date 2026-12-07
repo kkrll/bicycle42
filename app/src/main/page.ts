@@ -154,7 +154,7 @@ type Options = {
   log(level: "info" | "warn" | "error", msg: string, data?: unknown): void
 }
 
-const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "take"])
+const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "hover", "take"])
 /** Exported so tests can shorten them. Milliseconds. */
 export const pageTiming = {
   /** After a note finishes, give the dev server a moment to write and rebuild before reloading. */
@@ -690,6 +690,12 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       const w = wc
       // Once forced, the overlay reads which states look the same (not before: they would all).
       return void forceStates(w, on, log).then(() => void (on && !gone() && w === wc && send({ type: "states-forced" })))
+    }
+    // A hover held on the page (H, the tree's "Hold hover"): the same, for the page's own elements.
+    if ((msg as PageMessage).type === "hover") {
+      const on = (msg as { on?: unknown }).on === true
+      const w = wc
+      return void forceStates(w, on, log, "hover").then(() => void (!gone() && w === wc && send({ type: "hover-forced" })))
     }
     try {
       opts.onMessage(msg as PageMessage)

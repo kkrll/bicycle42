@@ -2876,6 +2876,9 @@ export function createCore(host: Host): Core {
       }
       changed(site)
     },
+    peek(on) {
+      page?.send({ type: "peek", on: on === true })
+    },
     toggleBrush() {
       if (!site) return
       const on = !(site.review.enabled && pageMode.brush)

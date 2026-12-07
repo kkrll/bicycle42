@@ -274,11 +274,47 @@ async function main() {
   }
   // What a framework would have left on the element, in the page's own world, which the overlay is not in.
   await js(`(() => { function BuyButton() {} function Pricing() {} document.querySelector("#cta")["__reactFiber$test"] = { type: "a", _debugSource: { fileName: "src/Buy.tsx", lineNumber: 12 }, return: { type: BuyButton, return: { type: Pricing, return: null } } } })(); 0`)
+  // ── H holds a hover: what the page shows on it stays while the pointer goes elsewhere ────────
+  // #hv shows one thing by its styles (:hover) and one by its script (mouseenter, mouseleave).
+  {
+    const shownNow = () => js(`["#hv-tip", "#hv-pop"].map((q) => getComputedStyle(document.querySelector(q)).display).join()`) as Promise<string>
+    const at = (await js(`(() => { const r = document.querySelector("#hv").getBoundingClientRect(); return { x: r.x + 6, y: r.y + r.height / 2 } })()`)) as { x: number; y: number }
+    await mouse("mouseMoved", at.x, at.y, { button: "none" })
+    const hovered = await until(async () => ((await shownNow()) === "inline,inline" ? "inline,inline" : ""), 2000)
+    await key("h", "KeyH", 72, "h")
+    await until(() => js(`document.querySelectorAll('[data-b42h="1"]').length > 0 && !${shadow}.querySelector(".hold").hidden`), 2000)
+    await sleep(300) // (the app forces :hover over the debugger)
+    await mouse("mouseMoved", 20, 400, { button: "none" })
+    // (The app forces :hover over the debugger a moment after the key: the styles' part comes back then.)
+    const heldShown = (await until(async () => ((await shownNow()) === "inline,inline" ? "inline,inline" : ""), 3000)) || (await shownNow())
+    await key("h", "KeyH", 72, "h")
+    const after = await until(async () => ((await shownNow()) === "none,none" ? "none,none" : ""), 3000)
+    const marks = await until(() => js(`document.querySelectorAll("[data-b42h]").length === 0`), 3000)
+    check("H holds the hover: what the page's styles and its script show on it stay with the pointer elsewhere", hovered === "inline,inline" && heldShown === "inline,inline", `${hovered} → ${heldShown}`)
+    check("…and H again lets go: both are gone, and nothing of the hold is left on the page", after === "none,none" && marks === true, `${after || (await shownNow())} ${marks}`)
+  }
   await click("#cta")
   await dbg.sendCommand("Input.insertText", { text: "make this button bigger" })
   await sleep(150)
   check("page did not receive the click", (await js("window.pageClicks")) === 0)
   check("typing goes into the note card", (await js(`${shadow}.querySelector('textarea')?.value`)) === "make this button bigger")
+  // The page listens to every key, at the window and the document, on the way down too (added
+  // before the overlay's own listeners: its script is in the page's head), and cancels the arrows.
+  {
+    await js("window.takeArrows = true; window.pageHeard.length = 0")
+    const caret = () => js(`${shadow}.querySelector('textarea').selectionStart`) as Promise<number>
+    const end = await caret()
+    await key("ArrowLeft", "ArrowLeft", 37)
+    const moved = await caret()
+    await key("x", "KeyX", 88, "x")
+    const typed = (await js(`${shadow}.querySelector('textarea').value`)) as string
+    await key("Backspace", "Backspace", 8)
+    await key("ArrowRight", "ArrowRight", 39)
+    const heard = (await js("[...new Set(window.pageHeard)].join()")) as string
+    await js("window.takeArrows = false")
+    check("in the note card the arrows move the caret, on a page that takes the arrows for itself", moved === end - 1 && (await caret()) === end, `${end} → ${moved} → ${await caret()}`)
+    check("…and the page hears no key typed there", heard === "" && typed === "make this button bigge" + "xr" && (await js(`${shadow}.querySelector('textarea').value`)) === "make this button bigger", `${heard} | ${typed}`)
+  }
   await snap("overlay-note-card")
   check("overlay is busy while a note is open", (await page.busy()) === true)
   await sleep(PAST_ENTER) // past the click that opened the card: a real click admits a note too (the card's ↵)

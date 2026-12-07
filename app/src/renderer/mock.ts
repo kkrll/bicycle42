@@ -1033,6 +1033,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       if (mode !== "notes") state.review.brush = false
       push()
     },
+    peek() {},
     toggleBrush() {
       state.review.brush = !state.review.brush
       if (state.review.brush) Object.assign(state.review, { enabled: true, mode: "notes" })

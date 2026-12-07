@@ -991,7 +991,7 @@ export function CanvasDock() {
     e.preventDefault()
     if (row.id !== sel()?.id) send({ type: "select", id: row.id })
     const box = rootEl!.getBoundingClientRect()
-    const W = 200, H = 92
+    const W = 200, H = 116
     setRowMenu({
       x: Math.max(4, Math.min(e.clientX - box.left, box.width - W - 4)),
       y: Math.max(4, Math.min(e.clientY - box.top, box.height - H - 4)),
@@ -1269,6 +1269,9 @@ export function CanvasDock() {
               </button>
               <button type="button" role="menuitem" onClick={() => menuDo({ type: "states" })}>
                 {view()?.states ? "Back to the page" : "States"} <span class="cd-mk">S</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "hold-hover" })}>
+                {view()?.held ? "Let go of hover" : "Hold hover"} <span class="cd-mk">H</span>
               </button>
               <button type="button" role="menuitem" onClick={() => menuDo(m().hid ? { type: "show", id: m().id } : { type: "hide" })}>
                 {m().hid ? "Show again" : m().copy ? "Remove" : "Hide"} <Show when={!m().hid}><span class="cd-mk">Delete</span></Show>

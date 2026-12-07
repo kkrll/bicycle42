@@ -727,6 +727,9 @@ export type Commands = {
   setMode(mode: ReviewMode, stay?: boolean): void
   /** The brush on or off. On, it turns review on and goes to notes mode. */
   toggleBrush(): void
+  /** alt+A held in the window (`on`) or let go: the page without the layer meanwhile, as the same
+   *  keys do while the page has the keyboard. */
+  peek(on: boolean): void
   /** Figma's or Paper's extension started on the page: what the reviewer picks there is copied to
    *  paste in that tool. Review goes to preview first (the extension's picker takes the clicks).
    *  The first press downloads the extension (`AppState.capture.busy` meanwhile). */
