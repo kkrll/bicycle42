@@ -34,7 +34,7 @@ import type {
   Shortcut,
   SlashCommand,
 } from "../shared/types"
-import { type BoardPane, type BoardTakes, PHONE, phoneEdge, phoneOf, type PhoneSurround, takePanes } from "../shared/types"
+import { BOARD_SHOW, type BoardPane, type BoardShow, type BoardTakes, PHONE, phoneEdge, phoneOf, type PhoneSurround, takePanes } from "../shared/types"
 import { canvasView } from "./mock-canvas"
 import { setFocusedNote, setOpenedNote } from "./store"
 import type { MotionView } from "../../../overlay/protocol-motion"
@@ -1246,7 +1246,11 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         { label: "iPhone · dark", address: url, width: 402, theme: "dark" },
         { label: "Desktop · dark", address: url, width: 1280, theme: "dark" },
       ]
-      state.board = { id: `b${Date.now()}`, panes: list.map((p, i) => ({ row: "This page", ...p, id: `f${i + 1}`, url: p.address, loading: false, live: false })) }
+      state.board = { id: `b${Date.now()}`, show: BOARD_SHOW, panes: list.map((p, i) => ({ row: "This page", ...p, id: `f${i + 1}`, url: p.address, loading: false, live: false })) }
+      push()
+    },
+    setBoardShow(show: BoardShow) {
+      if (state.board) state.board.show = show
       push()
     },
     addBoardFrame(pane: BoardPane) {

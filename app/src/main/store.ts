@@ -59,6 +59,8 @@ export type Settings = {
   phone?: string
   /** The design tools whose buttons are switched off (Commands.setCapture). Absent: none. */
   captureOff?: CaptureKind[]
+  /** What the board shows of the open page (BoardShow); absent: the default. */
+  boardShow?: { themes: string[]; sizes: string[] }
   /** Key: the site's origin. */
   /** `url` and `seen`: the page last open on the site and when, to come back to with its project. */
   sites: Sites

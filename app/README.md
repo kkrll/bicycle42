@@ -338,7 +338,10 @@ src/renderer/paths.ts   a path under the home folder as ~, and cut in the middle
   a nested repository, an ignored file, outside the folder), and a reversal that throws (a stale
   `index.lock`). A note whose turn was never kept has no diff to show (`noteDiff` is null, "No
   record of what changed"), which is not "No file changed". Turns older than 30 days leave the log once a day, and git's gc (off
-  otherwise) lets their trees go.
+  otherwise) lets their trees go. That happens on the day a folder is used, so a folder nobody opens
+  again is swept instead (`sweepShadows`, once a day, on this computer and on one reached over ssh):
+  a shadow nothing was written to for 30 days goes whole; one whose log has a take-back the agent
+  was not told of waits 90.
 - **The page is untrusted.** The overlay and its way to the app (`window.__review`, which
   sends over IPC) are the view's preload (`page-preload.ts`), which Electron runs before the
   page's scripts in a script world of its own (`contextIsolation`; `WORLD` in `page.ts`), in

@@ -17,7 +17,8 @@
 //
 // The folder's log (`b42.json` in the shadow) lists its turns and what was taken back, so they
 // outlive a restart. Trees are kept alive by the log: git's own gc is off, and once a day, on a
-// folder's first use, what the log no longer names (older than KEEP_DAYS) is let go.
+// folder's first use, what the log no longer names (older than KEEP_DAYS) is let go. A folder
+// not used for KEEP_DAYS has its whole shadow taken away (`sweepShadows`).
 //
 // Two guards against taking back more than a turn changed. A snapshot whose `git add` did not
 // finish (a timeout, a signal) is no snapshot at all: its `write-tree` would be the index as it
@@ -513,12 +514,71 @@ export function createShadows(m: Machine, root: string): Shadows {
   }
 }
 
+// ── folders no longer worked in ─────────────────────────────────────────────────────────────────
+// A folder's log is pruned on the day the folder is used (below), so the history of a folder
+// nobody opens again was never looked at, and stayed for good (a site with pictures and video:
+// 400 MB). So once a day, on a computer's first snapshot, every shadow under its roots is looked
+// at: one nothing was written to for KEEP_DAYS has no turn that could still be taken back
+// exactly, and goes whole. One whose log has a take-back the agent was not told of stays (the
+// next message there must still say it, and /redo can bring it back) until ABANDONED_DAYS.
+// Only what is a shadow by its name (`<folder>-<16 hex>.git`) is ever taken away.
+
+/** A shadow with a take-back the agent was not told of goes after this long untouched. */
+export const ABANDONED_DAYS = 90
+const SHADOW_NAME = /^[\w.-]+-[0-9a-f]{16}\.git$/
+
+/** Takes away the shadows under `roots` on `m` that nothing was written to for KEEP_DAYS (see
+ *  above). Returns their paths. A root that is not there is no error. */
+export async function sweepShadows(m: Machine, roots: string[], now = Date.now()): Promise<string[]> {
+  const gone: string[] = []
+  for (const root of roots) {
+    const entries = await m.readdir(root).catch(() => [])
+    for (const e of entries) {
+      if (e.kind !== "dir" || !SHADOW_NAME.test(e.name)) continue
+      const shadow = m.path.join(root, e.name)
+      // Written by every snapshot (the index) and every turn (the log); the folder's own time
+      // for one that has neither.
+      const times = await Promise.all(["index", "b42.json", "."].map((f) => m.stat(m.path.join(shadow, f)).then((st) => st.mtimeMs, () => 0)))
+      const last = Math.max(...times)
+      if (!last || now - last < KEEP_DAYS * DAY) continue
+      if (now - last < ABANDONED_DAYS * DAY) {
+        // (A log that can't be read is not taken for one with nothing in it: it stays.)
+        let untold = true
+        try {
+          untold = parseHistory(await m.readFile(m.path.join(shadow, "b42.json"))).restores.some((r) => !r.told)
+        } catch (err) {
+          untold = (err as NodeJS.ErrnoException)?.code !== "ENOENT" // (no log at all: nothing to tell)
+        }
+        if (untold) continue
+      }
+      await m.rm(shadow)
+      gone.push(shadow)
+    }
+  }
+  return gone
+}
+
 /** `machine`: the computer the folders are on (this one unless said); `root`: where on it the
  *  shadow repositories are kept (`<dataDir>/snapshots` unless said); `shadows`: who does the git
  *  side there (on this computer, this process; on another, its helper, in one call each). */
-export function createSnapshots(dataDir: string, opts: { log?: Log; machine?: Machine; root?: string; shadows?: Shadows } = {}): Snapshots {
+export function createSnapshots(dataDir: string, opts: { log?: Log; machine?: Machine; root?: string; shadows?: Shadows; sweep?: { machine: Machine; roots: string[] } } = {}): Snapshots {
   const log: Log = opts.log ?? (() => {})
   const sh = opts.shadows ?? createShadows(opts.machine ?? thisMachine(), opts.root ?? path.join(dataDir, "snapshots"))
+  /** Where the shadows no longer used are looked for (`sweepShadows`): this computer's own root,
+   *  unless the git side is someone else's (`shadows`), who then says where (`sweep`). */
+  const swept = opts.sweep ?? (opts.shadows ? undefined : { machine: opts.machine ?? thisMachine(), roots: [opts.root ?? path.join(dataDir, "snapshots")] })
+  let sweptAt = 0
+  /** Once a day, after a snapshot (the computer can be reached then). Not waited for. */
+  function sweep() {
+    if (!swept || Date.now() - sweptAt < DAY) return
+    sweptAt = Date.now()
+    const run = sweepShadows(swept.machine, swept.roots).then(
+      (gone) => void (gone.length && log("info", "file history: folders not worked in for a month, let go", { shadows: gone.length })),
+      (err) => log("warn", "can't look for file history no longer used", String(err)),
+    )
+    pruning.add(run)
+    void run.finally(() => pruning.delete(run))
+  }
   /** One write of a folder's log at a time. */
   const queue = createQueue()
   const histories = new Map<string, Promise<History>>()
@@ -586,6 +646,7 @@ export function createSnapshots(dataDir: string, opts: { log?: Log; machine?: Ma
       try {
         const tree = await sh.snapshot(dir)
         if (tree !== undefined && !pruneSeen.has(dir)) pruneSeen.add(dir), prune(dir)
+        if (tree !== undefined) sweep()
         return tree
       } catch (err) {
         log("warn", "can't take a snapshot of the folder", String(err))

@@ -249,6 +249,27 @@ async function main() {
   if (shots) fs.writeFileSync(path.join(shots, "board-moving.png"), await windowPicture(win))
   check("…and at rest, live again", (await until(() => panes().some((v) => v.getVisible()), 3000)) === true)
 
+  // ── what the board shows of the open page: chosen under "Show" ──────────────────────────────
+  // Dark switched off there: the board is made again with the page's row in light only (a
+  // phone and a desktop), what was added still there, and the choice is kept for the next board.
+  {
+    const before = state().board!.id
+    await ui(`document.querySelector(".board-show").click()`)
+    const boxes = await until(() => ui(`[...document.querySelectorAll(".board-show-form label")].map((l) => l.textContent.trim().split(" ")[0] + (l.querySelector("input").checked ? "+" : "-")).join()`) as Promise<string>, 2000)
+    await ui(`[...document.querySelectorAll(".board-show-form label")].find((l) => l.textContent.trim() === "Dark").querySelector("input").click()`)
+    const again = await until(() => (state().board && state().board!.id !== before ? state().board : undefined), 5000)
+    check(
+      "Show lists the sizes and themes, and Dark switched off makes the board again: the page's row in light only, the added frames kept",
+      boxes === "Phone+,Tablet-,Desktop+,Wide-,Light+,Dark-".replace("Dark-", "Dark+") && !!again && row().map((p) => p.theme).join() === "light,light" && again.panes.filter((p) => p.row === "Added").length === 4 && again.show.themes.join() === "light",
+      `${boxes} ${JSON.stringify(again?.panes.map((p) => [p.row, p.label]))}`,
+    )
+    check("…and the menu is still open on the new board, with the last theme's box held (one of each stays)", (await ui(`(() => { const b = [...document.querySelectorAll(".board-show-form label")].find((l) => l.textContent.trim() === "Light")?.querySelector("input"); return !!b && b.disabled && b.checked })()`)) === true)
+    const id = state().board!.id
+    await ui(`window.b42.invoke("setBoardShow", { themes: ["light", "dark"], sizes: ["Phone", "Desktop"] })`)
+    await until(() => state().board && state().board!.id !== id && state().board!.panes.length === 9 && state().board!.panes.every((p) => p.shot), 30000)
+    await ui(`document.querySelector(".board-show").click()`)
+  }
+
   // ── a board opened over the open one ─────────────────────────────────────────────────────────
   const oldId = state().board!.id
   await ui(`window.b42.invoke("openBoard", [{ label: "Take X", address: "${origin}/two?take=x", width: 1280 }])`)

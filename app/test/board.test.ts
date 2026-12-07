@@ -12,7 +12,7 @@ import path from "node:path"
 import { fitOf, follow, otherPages, sharper, wanted } from "../src/main/board"
 import { boardPanes, boardRows } from "../src/main/core"
 import { canvasLayout, fitCamera, liveRects, onScreen, zoomAt, LIVE_ZOOM, ROW_HEAD } from "../src/renderer/board-layout"
-import { BOARD_FRAMES, BOARD_LIVE, frameSize } from "../src/shared/types"
+import { BOARD_FRAMES, BOARD_LIVE, BOARD_SHOW, boardShowOf, frameSize, pageWays } from "../src/shared/types"
 import { testShell } from "./stubs/host"
 
 test("a pane that went somewhere takes the others to the same path, query and hash at their own origin", () => {
@@ -149,6 +149,20 @@ test("the frames the window asks for are checked: web addresses only, http:// ad
   assert.throws(() => boardPanes([{ address: "javascript:alert(1)" }]), /no web address/)
   assert.throws(() => boardPanes("nope"), /list of panes/)
   assert.equal(boardPanes(Array.from({ length: 99 }, () => ({ address: "localhost:1" }))).length, BOARD_FRAMES)
+})
+
+test("what the board shows of the open page: a frame for each chosen size in each chosen theme; a choice that can't be read is the default's", () => {
+  const phone = { name: "iPhone 18 Pro", width: 402, height: 874 }
+  const labels = (show: unknown) => pageWays("http://localhost:5173/", phone, boardShowOf(show)).map((p) => `${p.label} ${p.width}`)
+  // Nothing chosen: a phone and a desktop, light and dark, as before there was a choice.
+  assert.deepEqual(labels(undefined), ["iPhone 18 Pro · light 402", "Desktop · light 1280", "iPhone 18 Pro · dark 402", "Desktop · dark 1280"])
+  // The lists' own order, whatever order was chosen in; the phone is the one in use, with its height.
+  assert.deepEqual(labels({ themes: ["dark"], sizes: ["Wide", "Tablet", "Phone"] }), ["iPhone 18 Pro · dark 402", "Tablet · dark 768", "Wide · dark 1440"])
+  assert.equal(pageWays("http://localhost:5173/", phone, boardShowOf({ themes: ["dark"], sizes: ["Phone"] }))[0]!.height, 874)
+  assert.equal(pageWays("http://localhost:5173/", phone, BOARD_SHOW).every((p) => p.row === "This page"), true)
+  // Names that are no size's or theme's are dropped; a list left empty is the default's.
+  assert.deepEqual(boardShowOf({ themes: ["sepia"], sizes: ["Desktop", "Watch"] }), { themes: ["light", "dark"], sizes: ["Desktop"] })
+  assert.deepEqual(boardShowOf("nope"), BOARD_SHOW)
 })
 
 test("the board's rows: what was asked for first (the row of takes, or a list as a row of its own), the open page four ways, then the ready takes", () => {

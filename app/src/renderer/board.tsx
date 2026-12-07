@@ -18,7 +18,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { keyOf } from "../shared/keys"
-import { BOARD_DESKTOP, BOARD_LIVE, BOARD_WIDTHS, frameSize, type BoardPaneState, type Rect, type Shortcut } from "../shared/types"
+import { BOARD_DESKTOP, BOARD_LIVE, BOARD_SHOW, BOARD_THEMES, BOARD_WIDTHS, frameSize, type BoardPaneState, type BoardShow, type Rect, type Shortcut } from "../shared/types"
 import { ROW_HEAD, canvasLayout, fitCamera, liveRects, onScreen, zoomAt, type Camera } from "./board-layout"
 import { Icon, Kbd } from "./icons"
 import { act, b42, mac } from "./store"
@@ -43,7 +43,10 @@ function where(url: string, hosts: boolean) {
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
 
 /** `id`: the board's (app.tsx keys this on it: a board opened over another is a new canvas). */
-export function Board(props: { id: string; panes: BoardPaneState[]; hidden: boolean }) {
+/** "Show" stays open over a choice made in it: the board, keyed by its id, is drawn anew then. */
+let stayOpen = false
+
+export function Board(props: { id: string; panes: BoardPaneState[]; show?: BoardShow; hidden: boolean }) {
   let room!: HTMLDivElement
   const [size, setSize] = createSignal({ width: 0, height: 0 })
   const [cam, setCam] = createSignal<Camera>({ x: 0, y: 0, zoom: 0.3 })
@@ -229,6 +232,21 @@ export function Board(props: { id: string; panes: BoardPaneState[]; hidden: bool
     act("addBoardFrame", { label: where(address.includes("//") ? address : `http://${address}`, false) || address, address, width: addWidth() })
     setAdding(false)
   }
+  // ── what the board shows of the open page: sizes and themes ──────────────────────────────────
+  // (The window stays open on a change: the board is made again under it, by a new id.)
+  const [choosing, setChoosing] = createSignal(stayOpen)
+  stayOpen = false
+  const show = () => props.show ?? BOARD_SHOW
+  const choose = (list: "themes" | "sizes", name: string, on: boolean) => {
+    const now: readonly string[] = show()[list]
+    const next = on ? [...now, name] : now.filter((x) => x !== name)
+    if (!next.length) return // (one of each stays: a row of nothing is no row)
+    // (Copies: the lists are the store's own, proxies, which can't cross to main.)
+    stayOpen = true
+    act("setBoardShow", { themes: [...show().themes], sizes: [...show().sizes], [list]: next } as BoardShow)
+  }
+  const sizeHint = (name: string, width: number) => (name === "Phone" ? "the phone in use" : `${width}`)
+
   const origin = () => {
     try {
       return new URL(props.panes[0]?.url ?? "").origin + "/"
@@ -255,7 +273,38 @@ export function Board(props: { id: string; panes: BoardPaneState[]; hidden: bool
           {zoomLabel()}
         </button>
         <div class="board-add-wrap">
-          <button class="btn board-add" title="Add a frame by its address" aria-expanded={adding()} onClick={() => (setAdding(!adding()), adding() && queueMicrotask(() => (addField.value || (addField.value = origin()), addField.focus())))}>
+          <button class="btn board-show" title="Which sizes and themes the page is shown in" aria-expanded={choosing()} onClick={() => (setAdding(false), setChoosing(!choosing()))}>
+            Show
+          </button>
+          <Show when={choosing()}>
+            <div class="board-show-form" role="group" aria-label="What the board shows" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setChoosing(false))}>
+              <fieldset>
+                <legend>Sizes</legend>
+                <For each={BOARD_WIDTHS}>
+                  {(w) => (
+                    <label>
+                      <input type="checkbox" checked={show().sizes.includes(w.name)} disabled={show().sizes.length === 1 && show().sizes[0] === w.name} onChange={(e) => choose("sizes", w.name, e.currentTarget.checked)} />
+                      {w.name} <span class="board-show-hint">{sizeHint(w.name, w.width)}</span>
+                    </label>
+                  )}
+                </For>
+              </fieldset>
+              <fieldset>
+                <legend>Themes</legend>
+                <For each={BOARD_THEMES}>
+                  {(t) => (
+                    <label>
+                      <input type="checkbox" checked={show().themes.includes(t)} disabled={show().themes.length === 1 && show().themes[0] === t} onChange={(e) => choose("themes", t, e.currentTarget.checked)} />
+                      {t === "light" ? "Light" : "Dark"}
+                    </label>
+                  )}
+                </For>
+              </fieldset>
+            </div>
+          </Show>
+        </div>
+        <div class="board-add-wrap">
+          <button class="btn board-add" title="Add a frame by its address" aria-expanded={adding()} onClick={() => (setChoosing(false), setAdding(!adding()), adding() && queueMicrotask(() => (addField.value || (addField.value = origin()), addField.focus())))}>
             <Icon name="plus" size={16} />
           </button>
           <Show when={adding()}>

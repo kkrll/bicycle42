@@ -71,7 +71,7 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
+import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, boardShowOf, pageWays, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
 import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
@@ -243,7 +243,13 @@ export function createCore(host: Host): Core {
         (made = m.local
           ? createSnapshots(host.dataDir, { log })
           : // The git side done by the helper there, one call each (ops.ts).
-            createSnapshots(host.dataDir, { log, shadows: opsOf(m).shadows(m.path.join(m.home, ".bicycle42", "snapshots", (m as RemoteMachine).owner)) })),
+            // (Swept there too: this install's own shadows, and those from before each install
+            // had a folder of its own, which nothing uses any more.)
+            createSnapshots(host.dataDir, {
+              log,
+              shadows: opsOf(m).shadows(m.path.join(m.home, ".bicycle42", "snapshots", (m as RemoteMachine).owner)),
+              sweep: { machine: m, roots: [m.path.join(m.home, ".bicycle42", "snapshots", (m as RemoteMachine).owner), m.path.join(m.home, ".bicycle42", "snapshots")] },
+            })),
       )
     return made
   }
@@ -671,7 +677,7 @@ export function createCore(host: Host): Core {
       ...(backend ? { can: { ...backend.can } } : {}),
       ...(contextShown() ? { context: contextShown() } : {}),
       ...(update ? { update } : {}),
-      ...(board ? { board: { id: boardId, panes: board.panes() } } : {}),
+      ...(board ? { board: { id: boardId, panes: board.panes(), show: boardShowOf(store.settings().boardShow) } } : {}),
       ...(takes.state() ? { takes: takes.state() } : {}),
     }
   }
@@ -1683,18 +1689,38 @@ export function createCore(host: Host): Core {
     !!r && typeof r === "object" && (["x", "y", "width", "height"] as const).every((k) => typeof (r as Rect)[k] === "number" && Number.isFinite((r as Rect)[k])) && (r as Rect).width >= 1 && (r as Rect).height >= 1
   /** The open page four ways: a phone's and a desktop's, light and dark (light first), in the
    *  board's row of the open page. */
+  /** The open page as the board shows it: the sizes and themes chosen (BoardShow; a phone and a
+   *  desktop, light and dark, until something is). */
   function fourWays(): BoardPane[] {
     const url = page?.state().url
     if (!url || !/^https?:/i.test(url)) return []
-    const { width: w, height: h } = viewportOf(phone())
-    const row = BOARD_ROWS.page
-    return [
-      { label: `${phone().name} · light`, address: url, width: w, height: h, theme: "light", row },
-      { label: "Desktop · light", address: url, width: BOARD_DESKTOP, theme: "light", row },
-      { label: `${phone().name} · dark`, address: url, width: w, height: h, theme: "dark", row },
-      { label: "Desktop · dark", address: url, width: BOARD_DESKTOP, theme: "dark", row },
-    ]
+    return pageWays(url, { name: phone().name, ...viewportOf(phone()) }, boardShowOf(store.settings().boardShow))
   }
+
+  /** The board made, or made again, of these frames; `discover`: look for the site's other pages. */
+  function showBoard(list: BoardPane[], discover: boolean) {
+      if (!host.board) throw new Error("This window can't show the board.")
+      if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
+      const at = page
+      closeBoardNow()
+      const open = (scroll?: number) => {
+        // (Asked twice meanwhile: the later one stands.)
+        closeBoardNow()
+        boardId = `b${++boards}`
+        board = host.board!(list, {
+          // The page's own session: a site's login is the same in every pane.
+          partition: partitionOf(machine.local ? undefined : (machine as RemoteMachine).host),
+          ...(scroll !== undefined ? { scroll } : {}),
+          discover,
+          onChange: push,
+          onKey: () => void commands.closeBoard(),
+        })
+        // (Nothing is loaded until the window, keyed on the new id, says where frames go.)
+        push()
+      }
+      // The panes start where the page is scrolled.
+      return (at ? at.scrolled() : Promise.resolve(undefined)).then((where) => open(where?.fraction), () => open())
+    }
 
   // ── the repo: its branch, and what is not committed ─────────────────────────────────────────────
 
@@ -2746,27 +2772,22 @@ export function createCore(host: Host): Core {
       // ways, the site's other pages (board.ts finds them), the ready takes.
       const four = fourWays()
       const asked = what === undefined ? [] : isBoardTakes(what) ? what : boardPanes(what)
-      const list = boardRows(asked, four, takePanes(takes.state()))
-      if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
-      const at = page
-      closeBoardNow()
-      const open = (scroll?: number) => {
-        // (Asked twice meanwhile: the later one stands.)
-        closeBoardNow()
-        boardId = `b${++boards}`
-        board = host.board!(list, {
-          // The page's own session: a site's login is the same in every pane.
-          partition: partitionOf(machine.local ? undefined : (machine as RemoteMachine).host),
-          ...(scroll !== undefined ? { scroll } : {}),
-          discover: four.length > 0,
-          onChange: push,
-          onKey: () => void commands.closeBoard(),
-        })
-        // (Nothing is loaded until the window, keyed on the new id, says where frames go.)
-        push()
-      }
-      // The panes start where the page is scrolled.
-      return (at ? at.scrolled() : Promise.resolve(undefined)).then((where) => open(where?.fraction), () => open())
+      return showBoard(boardRows(asked, four, takePanes(takes.state())), four.length > 0)
+    },
+
+    setBoardShow(show) {
+      const next = boardShowOf(show)
+      store.update((s) => void (s.boardShow = next))
+      const b = board
+      if (!b) return void push()
+      // The open board again, with the page's row as chosen: the rows before it and after it
+      // stay as they are (what was asked for, the takes, what was added); the site's other
+      // pages are found again from the new row.
+      const rows: BoardPane[] = b.panes().map(({ label, address, width, height, theme, row }) => ({ label, address, ...(width ? { width } : {}), ...(height ? { height } : {}), ...(theme ? { theme } : {}), ...(row ? { row } : {}) }))
+      const ofPage = (p: BoardPane) => p.row === BOARD_ROWS.page || p.row === BOARD_ROWS.pages
+      const first = Math.max(0, rows.findIndex(ofPage))
+      const four = fourWays()
+      return showBoard([...rows.slice(0, first), ...four, ...rows.slice(first).filter((p) => !ofPage(p))], four.length > 0)
     },
 
     async closeBoard(pick) {

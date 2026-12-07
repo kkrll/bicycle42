@@ -46,7 +46,8 @@
   position: relative;
 }
 
-.board-add-form {
+.board-add-form,
+.board-show-form {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
@@ -58,6 +59,39 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+/* What the board shows of the open page: two short lists of boxes under "Show". */
+.board-show-form {
+  gap: 16px;
+  padding: 10px 12px;
+  font-size: var(--text-control);
+  white-space: nowrap;
+}
+
+.board-show-form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.board-show-form legend {
+  padding: 0 0 6px;
+  color: var(--muted);
+}
+
+.board-show-form label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-show-hint {
+  color: var(--muted);
 }
 
 .board-add-address {

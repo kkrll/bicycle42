@@ -586,7 +586,7 @@ export type AppState = {
   /** The board is open (`openBoard`): its panes, in order. The page under review is hidden
    *  meanwhile; the window lays the panes out and says where (`setBoardBounds`). `id`: this
    *  board's, new each time one opens (the window keys its canvas on it). */
-  board?: { id: string; panes: BoardPaneState[] }
+  board?: { id: string; panes: BoardPaneState[]; show: BoardShow }
   /** Variations as isolated takes (main/takes.ts): absent when there are none. */
   takes?: TakesState
 }
@@ -664,6 +664,33 @@ export const BOARD_WIDTHS: ReadonlyArray<{ name: string; width: number }> = [
   { name: "Desktop", width: BOARD_DESKTOP },
   { name: "Wide", width: BOARD_WIDE },
 ]
+/** What the board shows of the open page (its row "This page"): one frame for each of these
+ *  sizes (BOARD_WIDTHS' names) in each of these themes. Chosen on the board, kept in settings. */
+export type BoardShow = { themes: Array<"light" | "dark">; sizes: string[] }
+export const BOARD_THEMES = ["light", "dark"] as const
+/** Until something is chosen: a phone and a desktop, light and dark. */
+export const BOARD_SHOW: BoardShow = { themes: ["light", "dark"], sizes: ["Phone", "Desktop"] }
+/** A choice as it may be kept: known names only, in the lists' own order, at least one of each
+ *  (nothing left of a list: the default's). */
+export function boardShowOf(raw: unknown): BoardShow {
+  const r = (raw ?? {}) as { themes?: unknown; sizes?: unknown }
+  const has = (list: unknown, x: string) => Array.isArray(list) && list.includes(x)
+  const themes = BOARD_THEMES.filter((t) => has(r.themes, t))
+  const sizes = BOARD_WIDTHS.map((w) => w.name).filter((n) => has(r.sizes, n))
+  return { themes: themes.length ? themes : [...BOARD_SHOW.themes], sizes: sizes.length ? sizes : [...BOARD_SHOW.sizes] }
+}
+/** The open page's row for a choice: each theme's frames together, sizes narrowest first. The
+ *  phone is the one in use (its name and viewport); the other sizes are BOARD_WIDTHS'. */
+export function pageWays(url: string, phone: { name: string; width: number; height: number }, show: BoardShow): BoardPane[] {
+  const row = BOARD_ROWS.page
+  return show.themes.flatMap((theme) =>
+    BOARD_WIDTHS.filter((w) => show.sizes.includes(w.name)).map((w) =>
+      w.name === "Phone"
+        ? { label: `${phone.name} · ${theme}`, address: url, width: phone.width, height: phone.height, theme, row }
+        : { label: `${w.name} · ${theme}`, address: url, width: w.width, theme, row },
+    ),
+  )
+}
 /** A frame of the open board, as it stands: `id`, its own on this board (pictures and picks go
  *  by it, not by where it is in the list), where its page is now, whether its page is live and
  *  shown now (`live`; otherwise the window draws its picture), and its picture: `shot` counts
@@ -692,6 +719,9 @@ export type Commands = {
    *  dark), the site's other pages linked from it, and the ready takes (unless they were first).
    *  One open already is closed first. */
   openBoard(what?: BoardPane[] | BoardTakes): void
+  /** What the board shows of the open page from now on (BoardShow), kept in settings. An open
+   *  board is made again with it: its other rows stay, the site's other pages are found again. */
+  setBoardShow(show: BoardShow): void
   /** Adds a frame to the open board, in its row "Added". */
   addBoardFrame(pane: BoardPane): void
   /** The last picture of the board's frame `id` (a JPEG's data: address), or null. */

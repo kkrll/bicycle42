@@ -226,7 +226,7 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | `H` | Hold hover: what the pointer is over stays hovered (its `:hover` styles, and what the page's scripts opened on it), so a tooltip or a menu can be pointed at for a note or selected. `H` again lets go. Outside a field; in Edit also the tree's right-click **Hold hover** for the row's element |
 | `mod+P` / `mod+O` / `mod+I` | Annotate / Edit / Motion |
 | `mod+shift+P` | **Draw**: draw on the page |
-| `mod+shift+B` | **Board**: a canvas of the site's live frames in rows: the page four ways (a phone's and a desktop's, light and dark, scrolling and following links together), the site's other pages linked from it, the ready takes, and any you add with **+**. A frame's name opens it on its own; again, or `Esc`, back to the page |
+| `mod+shift+B` | **Board**: a canvas of the site's live frames in rows: the page four ways (a phone's and a desktop's, light and dark, scrolling and following links together; **Show** in its bar chooses which sizes, of Phone, Tablet, Desktop and Wide, and which themes, and the choice is kept), the site's other pages linked from it, the ready takes, and any you add with **+**. A frame's name opens it on its own; again, or `Esc`, back to the page |
 
 | Board | |
 |---|---|

@@ -4,7 +4,8 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
-import { createSnapshots, EMPTY_TREE, parseDiff, Refused } from "../src/main/snapshots"
+import { ABANDONED_DAYS, createSnapshots, EMPTY_TREE, KEEP_DAYS, parseDiff, Refused, sweepShadows } from "../src/main/snapshots"
+import { thisMachine } from "../src/main/machine"
 
 const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `b42-snap-${name}-`))
 const lines = (n: number, tag = "") => Array.from({ length: n }, (_, i) => `line ${i + 1}${tag}`).join("\n") + "\n"
@@ -281,4 +282,41 @@ test("snapshots: a diff is split per file with its counts", () => {
     { file: "x", additions: 1, deletions: 1, patch: "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b" },
     { file: "y", additions: 0, deletions: 0, patch: "diff --git a/y b/y\nBinary files a/y and b/y differ" },
   ])
+})
+
+test("snapshots: a folder not worked in for a month has its whole history taken away, on the day another is used; one with a take-back the agent was not told of waits longer; nothing else is touched", async () => {
+  const DAY = 86_400_000
+  const { dir, data, snaps } = await twoTurns()
+  await snaps.idle()
+  const root = path.join(data, "snapshots")
+  const used = fs.readdirSync(root)
+  assert.equal(used.length, 1)
+  const restore = (told: boolean) => JSON.stringify({ turns: [], restores: [{ id: "r1", session: "s", time: 1, turns: ["t1"], from: EMPTY_TREE, to: EMPTY_TREE, notes: [], ...(told ? { told: true } : {}) }] })
+  /** A shadow by its name, last written `days` ago, with this log (or none). */
+  const old = (name: string, days: number, log?: string) => {
+    const p = path.join(root, name)
+    fs.mkdirSync(p, { recursive: true })
+    fs.writeFileSync(path.join(p, "index"), "x")
+    if (log !== undefined) fs.writeFileSync(path.join(p, "b42.json"), log)
+    const at = new Date(Date.now() - days * DAY)
+    for (const f of [...fs.readdirSync(p).map((f) => path.join(p, f)), p]) fs.utimesSync(f, at, at)
+    return name
+  }
+  const h = "0123456789abcdef"
+  const gone = [old(`site-${h}.git`, KEEP_DAYS + 1), old(`told-${h}.git`, KEEP_DAYS + 1, restore(true)), old(`long-${h}.git`, ABANDONED_DAYS + 1, restore(false))]
+  const stay = [old(`recent-${h}.git`, KEEP_DAYS - 1), old(`untold-${h}.git`, KEEP_DAYS + 1, restore(false)), old(`unread-${h}.git`, KEEP_DAYS + 1, "{not json"), old("not-a-shadow", 400), old("mine.git", 400)]
+  // Asked directly: what goes, by path.
+  const swept = await sweepShadows(thisMachine(), [root, path.join(data, "no-such-root")])
+  assert.deepEqual(swept.map((p) => path.basename(p)).sort(), [...gone].sort())
+  assert.deepEqual(fs.readdirSync(root).sort(), [...used, ...stay].sort())
+  // And by itself: a new run of the app, on its first snapshot of a folder.
+  old(`later-${h}.git`, KEEP_DAYS + 5)
+  const again = createSnapshots(data)
+  assert.ok(await again.snapshot(dir))
+  await again.idle()
+  assert.equal(fs.existsSync(path.join(root, `later-${h}.git`)), false)
+  assert.deepEqual(fs.readdirSync(root).sort(), [...used, ...stay].sort())
+  // The folder in use still has its turns.
+  assert.ok((await again.history(dir)).turns.length >= 0)
+  assert.ok(await again.snapshot(dir))
 })
