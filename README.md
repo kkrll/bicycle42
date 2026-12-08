@@ -116,6 +116,13 @@ site, with notes and a conversation of its own. Within a project the conversatio
 it is when the page goes to another address (another port, the live site, a sign-in page and
 back): only the notes shown are that address's.
 
+**A conversation is a day's.** What is asked here is small and of the moment, so yesterday's
+conversation is mostly stale context: the first thing said on a later day (the day turns at
+4 am) starts a new one, and the earlier one stays in the list (open the list, `Enter`). Not
+while the agent is working, asked something or owed a note, and not in a conversation opened
+from the list: that one is gone on in. `/new`, `/clear` or `mod+N` start a new one at any time.
+`/undo` in a new conversation reaches the last change an earlier one made, and says so.
+
 **Another project:** the project's name in the panel, or the **+** beside the conversation's
 name, lists the agent's projects (type to narrow, `↑` `↓`, `Enter`; `mod+1`…`9` for the first
 nine; a path starting with `/` opens any folder). Behind the **+** the list starts with a new
@@ -294,7 +301,7 @@ Keyframes belong to their name, so a change to them changes every element that p
 timeline says how many); **Duplicate** gives the element a copy of its own. Duration, delay,
 easing and the rest belong to the element.
 
-In the chat box, `/` lists commands: the app's own (`/compact`, `/new`, `/undo`, `/redo`,
+In the chat box, `/` lists commands: the app's own (`/compact`, `/new` or `/clear`, `/undo`, `/redo`,
 `/rename`, `/fork`, `/checkpoint`), then the agent's own. `@` names a file of the site's code.
 
 ## Not built yet

@@ -128,6 +128,16 @@ export type Host = {
   log(level: Level, msg: string, data?: unknown): void
 }
 
+/** For tests: the time, for what goes by the day (`sitting`). */
+export const clock = { now: () => Date.now() }
+/** A conversation is a day's: the day turns at four in the morning, not at midnight, so work
+ *  that runs past midnight stays one conversation. The day a time is in, as a number that grows. */
+const DAY_TURNS_AT = 4
+export function dayOf(time: number): number {
+  const d = new Date(time - DAY_TURNS_AT * 3_600_000)
+  return d.getFullYear() * 10_000 + d.getMonth() * 100 + d.getDate()
+}
+
 /** What the shell has of the controller. */
 export type Core = {
   /** What the window may ask for (`Commands` in shared/types.ts). */
@@ -1224,6 +1234,11 @@ export function createCore(host: Host): Core {
     try {
       const main = mainOf(s.origin)
       let current = main ? (known?.id === main ? known : await b.session(main)) : null
+      // An earlier day's (`earlier`): left in the list, and the day begins with a new one.
+      if (current && !known && (await earlier(b, current))) {
+        setProject(saved.directory, (p) => void delete p.session)
+        current = null
+      }
       // A new conversation starts on the model the person chose: while that is being asked,
       // none is made. setDefaultModel comes back here.
       if (!current && modelChoice) return
@@ -2516,6 +2531,7 @@ export function createCore(host: Host): Core {
     try {
       if (!payload) throw new Error("The app was restarted, so this note's screenshot is gone. Write the note again.")
       outbox.set(id, payload)
+      if (s === site) await today()
       const target = await laneSession(s, lane)
       payload.id ??= backend!.messageId()
       // On disk with the id it goes by before it goes: after a restart it is retried under the
@@ -2616,6 +2632,7 @@ export function createCore(host: Host): Core {
   const BUILTINS: SlashCommand[] = [
     { name: "compact", description: "Summarise the conversation to free up context", builtin: true },
     { name: "new", description: "Start a new conversation", builtin: true },
+    { name: "clear", description: "Start a new conversation (the same as /new)", builtin: true },
     { name: "undo", description: "Take back the files the agent changed in its last turn", builtin: true },
     { name: "redo", description: "Bring back what /undo took away", builtin: true },
     { name: "rename", description: "Name this conversation: /rename new name", builtin: true },
@@ -2634,6 +2651,50 @@ export function createCore(host: Host): Core {
   /** Nothing has been said in a conversation yet: no message of the reviewer's in it, no note sent
    *  to it or on its way, nothing waiting for it at the agent. One named by a person counts as
    *  used. */
+  /** The conversation is an earlier day's and nothing of it is under way: the next thing said
+   *  starts a new one (`today`). What this tool is asked is small and of the moment, so an old
+   *  conversation is mostly stale context; it stays in the list. Never one the reviewer opened
+   *  from the list (`chosen`: they meant that one), one working, asked or owed notes, or one
+   *  nothing was said in (it is today's as it is). */
+  async function earlier(b: Backend, c: SessionSummary): Promise<boolean> {
+    if (c.id === chosen || !c.updated || dayOf(c.updated) >= dayOf(clock.now())) return false
+    const bg = laneOf(c.id)?.lane === "main" ? store.settings().projects?.[laneOf(c.id)!.directory]?.bg?.[c.id] : undefined
+    const ids = [c.id, ...(bg ? [bg] : [])]
+    if (c.busy || ids.some((id) => busy.get(id))) return false
+    if ([...permissions.values(), ...questions.values()].some((x) => ids.includes(x.session))) return false
+    for (const s of sites.values()) if (s.review.sessions().some((id) => ids.includes(id))) return false
+    for (const id of ids) if ((await b.waiting(id)).length) return false
+    if ((await b.session(c.id))?.busy) return false
+    // Nothing said in it yet (it still has the name it was made with): it is today's as it is.
+    // By its name, not its transcript: reading that would load the old conversation in the agent.
+    return !isPlaceholder(c.title)
+  }
+  /** The conversation the reviewer opened from the list: theirs to go on in, whatever its day. */
+  let chosen: string | undefined
+
+  /** Before something is said, and now and then while nothing is (`sittingTimer`): an earlier
+   *  day's conversation gives way to a new one. */
+  function today(): Promise<void> {
+    return (rolling ??= (async () => {
+      const b = backend
+      const s = site
+      const directory = s && siteSettings(s.origin)?.directory
+      try {
+        if (!b || !s || !directory || !session) return
+        if (!(await earlier(b, session)) || backend !== b || site !== s) return
+        setProject(directory, (p) => void delete p.session)
+        await openSite()
+      } catch (err) {
+        log("warn", "can't start the day's conversation", say(err))
+      } finally {
+        rolling = undefined
+      }
+    })())
+  }
+  /** One at a time: two notes sent together wait for the same new conversation. */
+  let rolling: Promise<void> | undefined
+  let sittingTimer: ReturnType<typeof setInterval> | undefined
+
   async function unsaid(b: Backend, c: SessionSummary): Promise<boolean> {
     if (c.busy || !isPlaceholder(c.title)) return false
     // Its background notes were said in it too.
@@ -2655,6 +2716,7 @@ export function createCore(host: Host): Core {
     const directory = s && siteSettings(s.origin)?.directory
     if (!directory) return
     setProject(directory, (p) => void (p.session = id))
+    chosen = id
     await openSite(known)
   }
 
@@ -2670,10 +2732,14 @@ export function createCore(host: Host): Core {
     if (!dir) throw new Error("The app keeps no history of this folder: it is not there.")
     await Promise.all(finishing)
     const h = await on.sn.history(dir)
-    const turn = h.turns.findLast((t) => t.session === current.id && t.before !== t.after && !h.restores.some((r) => r.turns.includes(t.id)))
+    const open = (t: (typeof h.turns)[number]) => t.before !== t.after && !h.restores.some((r) => r.turns.includes(t.id))
+    // This conversation's first. With none (the day began with a new conversation: `today`), the
+    // newest change any conversation made in the folder, and the question says it was another's.
+    const own = h.turns.findLast((t) => t.session === current.id && open(t))
+    const turn = own ?? h.turns.findLast(open)
     if (!turn) throw new Error("Nothing to undo: the agent has changed no file here that the app saw.")
     const notes = notesOf([turn])
-    const what = notes.length ? notes.map((x) => `note ${x.n} (${quoted(x.text)})`).join(" and ") : "its last turn"
+    const what = (notes.length ? notes.map((x) => `note ${x.n} (${quoted(x.text)})`).join(" and ") : "its last turn") + (own ? "" : ", in an earlier conversation")
     if (args !== UNDO_CONFIRM)
       return {
         say: `This takes back the changes the agent made to files for ${what}. The conversation stays as it is, and the agent is told with your next message. Press Enter to undo.`,
@@ -2696,6 +2762,10 @@ export function createCore(host: Host): Core {
       await mayStartRun(current.id, () => b.compact(current.id, delivery ? { delivery } : undefined))
     },
     async new() {
+      await commands.newSession()
+    },
+    // As Claude Code calls it.
+    async clear() {
       await commands.newSession()
     },
     // Two steps: the first "/undo" only says what would go back.
@@ -3393,6 +3463,7 @@ export function createCore(host: Host): Core {
     async send(text, images, options) {
       if (!text.trim()) return
       const b = need()
+      await today()
       const current = needSession()
       const files = pictures(images)
       await startsRun(current.id, () =>
@@ -3709,6 +3780,9 @@ export function createCore(host: Host): Core {
       return to
     },
     start() {
+      // An app left open overnight begins the day with a new conversation too (`today`).
+      sittingTimer = setInterval(() => void today(), 5 * 60_000)
+      sittingTimer.unref?.()
       void reconnectSaved()
       void takes.cleanStale().catch((err) => log("warn", "can't remove takes left from before", say(err)))
       if (store.readOnly)
@@ -3719,6 +3793,7 @@ export function createCore(host: Host): Core {
         })
     },
     dispose() {
+      clearInterval(sittingTimer)
       closeBoardNow()
       unlisten?.()
       settleChanges()

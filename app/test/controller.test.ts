@@ -18,6 +18,7 @@ import { after, test } from "node:test"
 import { timing } from "../src/main/acp"
 import { HOSTED_PANES, PHONE, type AppState, type ChatEvent, type Pane } from "../src/shared/types"
 import { playedAgent, type Played } from "./played-agent"
+import { clock } from "../src/main/core"
 import { testShell, type TestShell } from "./stubs/host"
 
 timing.retryMin = 50
@@ -604,6 +605,52 @@ test("another conversation comes on screen in one swap: what was said in it reac
     const items = (sent[reset]![1] as ChatEvent & { items: { kind: string }[] }).items
     assert.ok(items.some((i) => i.kind === "user"), "with what was said in it")
   } finally {
+    await h.close()
+  }
+})
+
+test("a conversation is a day's: the first thing said on a later day starts a new one, the earlier one stays in the list, and one opened from the list is gone on in", async () => {
+  const h = await boot()
+  const real = clock.now
+  let ahead = 0
+  clock.now = () => real() + ahead
+  try {
+    const first = await h.ready()
+    // (The conversations' own times are the real clock's: `ahead` is a later day only while it is set.)
+    // Nothing said yet: tomorrow it is still the conversation to say it in.
+    ahead = 26 * 3_600_000
+    await h.cmd("send", "tighten the header")
+    await until(() => h.w.prompts.length === 1)
+    assert.equal(h.w.prompts[0]!.session, first)
+    // While the agent works in it, the next day too: said in the same one.
+    await h.cmd("send", "and the footer")
+    ahead = 0
+    await turn(h)
+    await until(() => h.w.prompts.length === 2)
+    await turn(h)
+    await until(() => h.snap().session?.busy === false && h.snap().session?.title !== "New conversation")
+    assert.deepEqual(h.w.prompts.map((p) => p.session), [first, first])
+
+    // A later day, nothing under way: what is said next is said in a new one.
+    ahead = 26 * 3_600_000
+    await h.cmd("send", "a new day")
+    ahead = 0
+    await until(() => h.w.prompts.length === 3)
+    const second = h.w.prompts[2]!.session
+    assert.notEqual(second, first)
+    assert.deepEqual([h.snap().session?.id, h.snap().sessions.some((x) => x.id === first)], [second, true])
+    await turn(h)
+    await until(() => h.snap().session?.busy === false)
+
+    // Opened from the list: theirs to go on in, whatever its day.
+    await h.cmd("openSession", first)
+    await until(() => h.snap().session?.id === first)
+    ahead = 26 * 3_600_000
+    await h.cmd("send", "back in the first")
+    await until(() => h.w.prompts.length === 4)
+    assert.equal(h.w.prompts[3]!.session, first)
+  } finally {
+    clock.now = real
     await h.close()
   }
 })
@@ -1496,7 +1543,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await h.ready()
     await until(() => h.snap().can?.compact === true)
     const list = (await h.cmd("commands")) as { name: string; description?: string; builtin?: true }[]
-    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "*takes", "review"])
+    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*clear", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "*takes", "review"])
     assert.ok(list.every((c) => !c.builtin || c.description), "each says what it does")
   } finally {
     await h.close()
@@ -1507,7 +1554,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await none.ready()
     await sleep(100)
     const list = (await none.cmd("commands")) as { name: string }[]
-    assert.deepEqual(list.map((c) => c.name), ["new", "undo", "redo", "rename", "fork", "checkpoint", "takes"])
+    assert.deepEqual(list.map((c) => c.name), ["new", "clear", "undo", "redo", "rename", "fork", "checkpoint", "takes"])
   } finally {
     await none.close()
   }
@@ -2624,6 +2671,14 @@ test("file history: /undo says what it will take back and waits for a yes, the c
     assert.equal(reloads(), shown + 1, "the files went back: the page is loaded again to show them")
     assert.deepEqual(await h.cmd("runCommand", "redo", ""), { say: "Brought back what was taken back." })
     assert.equal(t.line(18), "line 18 NOTE TWO")
+    // From a new conversation (the next day's, or /clear): the newest change is another's, and it says so.
+    await h.cmd("runCommand", "clear", "")
+    await until(() => !!h.snap().session && h.snap().session!.id !== t.s)
+    const later = (await h.cmd("runCommand", "undo", "")) as { say: string }
+    assert.match(later.say, /^This takes back the changes the agent made to files for note 2 \("b"\), in an earlier conversation\./)
+    await h.cmd("runCommand", "undo", "yes")
+    assert.equal(t.line(18), "line 18")
+    assert.deepEqual(await h.cmd("runCommand", "redo", ""), { say: "Brought back what was taken back." })
     // Not while the agent works.
     await h.cmd("send", "and the footer")
     await until(() => h.snap().session?.busy === true)

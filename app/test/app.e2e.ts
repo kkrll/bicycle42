@@ -1517,7 +1517,7 @@ async function main() {
   check("…with no entrance: it keeps up with the keys", (await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`)) === "none", await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`))
   check(
     '"/" lists the built-in commands first, then the site\'s, and a built-in wins over a same-named one',
-    menu === JSON.stringify(["# Built in", "/compact", "/new", "/undo", "/redo", "/rename", "/fork", "/checkpoint", "/takes", "# From this project", "/review"]),
+    menu === JSON.stringify(["# Built in", "/compact", "/new", "/clear", "/undo", "/redo", "/rename", "/fork", "/checkpoint", "/takes", "# From this project", "/review"]),
     menu,
   )
   await typeBox("/comp")

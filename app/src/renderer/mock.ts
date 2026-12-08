@@ -100,6 +100,7 @@ const COMMANDS: SlashCommand[] = [
   // The app's own, as main lists them.
   { name: "compact", description: "Summarise the conversation to free up context", builtin: true },
   { name: "new", description: "Start a new conversation", builtin: true },
+  { name: "clear", description: "Start a new conversation (the same as /new)", builtin: true },
   { name: "undo", description: "Take back your last message and what the agent did after it", builtin: true },
   { name: "redo", description: "Bring back what /undo took away", builtin: true },
   { name: "rename", description: "Name this conversation: /rename new name", builtin: true },
