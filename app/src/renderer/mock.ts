@@ -1155,7 +1155,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       state.site = { origin: "", directory }
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
       state.review.notes = []
-      state.session = { id: SESSION, title: `Review · ${directory.split("/").pop()}`, updated: Date.now(), busy: false, directory }
+      state.session = { id: SESSION, title: "New conversation", updated: Date.now(), busy: false, directory }
       state.sessions = [state.session]
       push()
       emit({ type: "reset", session: SESSION, items: [] })

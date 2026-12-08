@@ -468,7 +468,7 @@ async function main() {
   check("mod+L, mod+\\, mod+K, mod+J, mod+shift+C reach onShortcut", shortcuts.join() === "focus-url,toggle-panel,focus-chat,toggle-panel,copy-url", shortcuts.join())
   n = count("ready")
   wc.sendInputEvent({ type: "keyDown", keyCode: "L" })
-  wc.sendInputEvent({ type: "keyDown", keyCode: "K", modifiers: [mod, "shift"] })
+  wc.sendInputEvent({ type: "keyDown", keyCode: "Y", modifiers: [mod, "shift"] })
   wc.sendInputEvent({ type: "keyDown", keyCode: "M", modifiers: [mod, "shift"] })
   await sleep(300)
   check("other keys are left to the page", shortcuts.length === 5 && count("ready") === n)

@@ -2929,7 +2929,7 @@ async function main() {
 
   // ── what is on disk ────────────────────────────────────────────────────────────────────────
   app.emit("before-quit")
-  check("the conversation is remembered for the site", saved().sites[origin]?.session === SES, JSON.stringify(saved().sites))
+  check("the conversation is remembered for the project", saved().projects?.[saved().sites[origin]?.directory]?.session === SES, JSON.stringify(saved().projects))
   const reviews = fs.readdirSync(path.join(profile, "reviews"))
   const review = reviews[0] ? JSON.parse(fs.readFileSync(path.join(profile, "reviews", reviews[0]), "utf8")) : undefined
   check("the notes are saved, versioned", reviews.length === 1 && review?.version === 1 && review.notes?.length === 6 && review.notes[3].edits?.[0]?.kind === "style" && review.notes[4].edits?.[0]?.kind === "style" && review.notes[5].motion?.name === "rise", `${reviews.join()}: ${review?.notes?.length} notes`)
