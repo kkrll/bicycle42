@@ -1215,7 +1215,11 @@ function Conversations(props: { openSettings: () => void }) {
   const stops = () => [...(menu?.querySelectorAll<HTMLElement>(".menu-search input, .menu-new, .menu-main") ?? [])]
   /** The first conversation that is not the open one: the one Enter and ↓ go to from an empty
    *  search, so the list opened and Enter is back to the conversation before. */
-  const other = () => menu?.querySelector<HTMLElement>(".menu-main:not([aria-current], [data-archived])")
+  const other = () => {
+    // The one used last, wherever it is in the list (the pinned come first).
+    const last = state.sessions.filter((x) => x.id !== state.session?.id && !x.archived).reduce<(typeof state.sessions)[number] | undefined>((a, x) => (a && a.updated >= x.updated ? a : x), undefined)
+    return (last && menu?.querySelector<HTMLElement>(`.menu-main[data-session="${CSS.escape(last.id)}"]`)) ?? menu?.querySelector<HTMLElement>(".menu-main:not([aria-current], [data-archived])")
+  }
   const step = (by: number) => {
     const items = stops()
     const at = items.indexOf(document.activeElement as HTMLElement)
@@ -1323,6 +1327,7 @@ function Conversations(props: { openSettings: () => void }) {
               class="menu-main"
               aria-current={current() ? "true" : undefined}
               data-archived={s().archived ? "" : undefined}
+              data-session={s().id}
               onClick={() => {
                 if (s().archived) return putAway(s(), false)
                 closeToType()

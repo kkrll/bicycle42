@@ -1066,7 +1066,10 @@ export function createAcp(opts: AcpOptions): Acp {
   function ownsCommand(u: Raw): boolean {
     const kind = str(u.sessionUpdate)
     if (kind !== "tool_call" && kind !== "tool_call_update") return false
-    if (rec(u.rawInput).run_in_background === true) return true
+    const input = rec(u.rawInput)
+    if (input.run_in_background === true) return true
+    // …or put in the background by the shell itself ("npm run dev &", nohup).
+    if (/\b(nohup|setsid|disown)\b|(?<!&)&(?!&)\s*(?:$|[\n;)])/m.test(commandOf(input) ?? "")) return true
     return !marksBackground && str(u.kind) === "execute"
   }
 
@@ -1138,6 +1141,8 @@ export function createAcp(opts: AcpOptions): Acp {
           resumed = true
         } catch (err) {
           warn("Could not take a conversation up again without reading it", said(err))
+          // Read like any other from here on: if that fails too, the window is told why.
+          c.letGo = undefined
           queueMicrotask(() => emit({ type: "resync", session: c.id }))
         }
       }
@@ -1400,6 +1405,9 @@ export function createAcp(opts: AcpOptions): Acp {
       queueMicrotask(() => emit({ type: "resync", session: c.id }))
     }
     const now = Date.now()
+    // The end of a run is the conversation's last activity too (a run that ends hours after its
+    // message, overnight, is today's work).
+    if (ledger.sessions[c.id]) ledger.sessions[c.id]!.updated = now
     const t = c.turn
     const item = t && c.items.find((i) => i.id === t.assistant)
     const answered = t?.reported ?? t?.model

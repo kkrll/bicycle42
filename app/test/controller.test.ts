@@ -642,13 +642,26 @@ test("a conversation is a day's: the first thing said on a later day starts a ne
     await turn(h)
     await until(() => h.snap().session?.busy === false)
 
+    // Today's deleted: back to the one before, though it is an earlier day's; not one more new one.
+    ahead = 26 * 3_600_000
+    await h.cmd("deleteSession", second)
+    await until(() => h.snap().session?.id === first)
+    assert.equal(h.snap().sessions.filter((x) => x.id !== first).length, 0)
+    ahead = 0
+    await h.cmd("send", "a third day")
+    await until(() => h.w.prompts.length === 4)
+    await turn(h)
+    await until(() => h.snap().session?.busy === false)
+    await h.cmd("runCommand", "clear", "")
+    await until(() => !!h.snap().session && h.snap().session!.id !== first)
+
     // Opened from the list: theirs to go on in, whatever its day.
     await h.cmd("openSession", first)
     await until(() => h.snap().session?.id === first)
     ahead = 26 * 3_600_000
     await h.cmd("send", "back in the first")
-    await until(() => h.w.prompts.length === 4)
-    assert.equal(h.w.prompts[3]!.session, first)
+    await until(() => h.w.prompts.length === 5)
+    assert.equal(h.w.prompts[4]!.session, first)
   } finally {
     clock.now = real
     await h.close()

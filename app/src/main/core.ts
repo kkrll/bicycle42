@@ -1207,6 +1207,10 @@ export function createCore(host: Host): Core {
    *  folder; without either it waits for whichever command supplies it. Opens run one after
    *  another: a second caller arriving mid-open finds the conversation the first one made, instead
    *  of making its own. `known`: the conversation as the agent just said it is, not asked again. */
+  /** How long another conversation's coming on screen waits for what was said in it (openSiteNow).
+   *  Claude Code's history is there about half a second after it is asked for. */
+  const SWAP_WAIT_MS = 800
+
   function openSite(known?: SessionSummary): Promise<void> {
     const run = opening.then(() => openSiteNow(known))
     opening = run.catch(() => undefined)
@@ -1235,7 +1239,7 @@ export function createCore(host: Host): Core {
       const main = mainOf(s.origin)
       let current = main ? (known?.id === main ? known : await b.session(main)) : null
       // An earlier day's (`earlier`): left in the list, and the day begins with a new one.
-      if (current && !known && (await earlier(b, current))) {
+      if (current && !known && !modelChoice && (await earlier(b, current))) {
         setProject(saved.directory, (p) => void delete p.session)
         current = null
       }
@@ -1258,12 +1262,13 @@ export function createCore(host: Host): Core {
         await b.setAgent(current.id, "build").then(() => void (current = { ...current!, agent: "build" }), (err) => log("warn", "can't switch to build", say(err)))
       }
       if (backend !== b || site !== s) return
+      if (current.id !== chosen) chosen = undefined
       owners.set(current.id, s.origin)
       // Another conversation comes on screen once what was said in it has come (or a moment has
       // passed): the window swaps the one for the other once, with no empty one in between. It
       // keeps a reset that comes before the conversation's id, until the id comes.
       if (session?.id !== current.id) {
-        await Promise.race([openChat(current.id), sleep(400)])
+        await Promise.race([openChat(current.id), sleep(SWAP_WAIT_MS)])
         if (backend !== b || site !== s) return
         // Named meanwhile, by what was first said in it (autoName).
         const now = sessions.find((x) => x.id === current!.id)
@@ -1428,6 +1433,8 @@ export function createCore(host: Host): Core {
         if (next) p.session = next.id
         else delete p.session
       })
+    // The one before is gone back to whatever its day: not to a new one in its place.
+    chosen = next?.id
     session = null
     await openSite()
   }
@@ -2669,7 +2676,8 @@ export function createCore(host: Host): Core {
     // By its name, not its transcript: reading that would load the old conversation in the agent.
     return !isPlaceholder(c.title)
   }
-  /** The conversation the reviewer opened from the list: theirs to go on in, whatever its day. */
+  /** The conversation the reviewer opened from the list: theirs to go on in, whatever its day,
+   *  for as long as it is the one open (openSiteNow forgets it when another is). */
   let chosen: string | undefined
 
   /** Before something is said, and now and then while nothing is (`sittingTimer`): an earlier
@@ -2680,8 +2688,13 @@ export function createCore(host: Host): Core {
       const s = site
       const directory = s && siteSettings(s.origin)?.directory
       try {
-        if (!b || !s || !directory || !session) return
-        if (!(await earlier(b, session)) || backend !== b || site !== s) return
+        const was = session
+        if (!b || !s || !directory || !was) return
+        // (Another conversation opened while this was asked: that one is not the one judged.)
+        // …nor one being opened (`switchTo`: the project's is then already another), nor while
+        // the model of a new one is still being asked.
+        if (modelChoice || mainOf(s.origin) !== was.id) return
+        if (!(await earlier(b, was)) || backend !== b || site !== s || session !== was || mainOf(s.origin) !== was.id) return
         setProject(directory, (p) => void delete p.session)
         await openSite()
       } catch (err) {
@@ -2735,8 +2748,10 @@ export function createCore(host: Host): Core {
     const open = (t: (typeof h.turns)[number]) => t.before !== t.after && !h.restores.some((r) => r.turns.includes(t.id))
     // This conversation's first. With none (the day began with a new conversation: `today`), the
     // newest change any conversation made in the folder, and the question says it was another's.
+    // Only for a conversation that has made no change of its own: one whose changes are all
+    // taken back has nothing more to undo, and does not go on into another's.
     const own = h.turns.findLast((t) => t.session === current.id && open(t))
-    const turn = own ?? h.turns.findLast(open)
+    const turn = own ?? (h.turns.some((t) => t.session === current.id && t.before !== t.after) ? undefined : h.turns.findLast(open))
     if (!turn) throw new Error("Nothing to undo: the agent has changed no file here that the app saw.")
     const notes = notesOf([turn])
     const what = (notes.length ? notes.map((x) => `note ${x.n} (${quoted(x.text)})`).join(" and ") : "its last turn") + (own ? "" : ", in an earlier conversation")
