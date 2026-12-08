@@ -2753,7 +2753,8 @@ button.note-group-name:hover {
   background: var(--surface);
 }
 
-.menu button[aria-checked="true"] .dot:not(.busy) {
+.menu button[aria-checked="true"] .dot:not(.busy),
+.menu button[aria-current="true"] .dot:not(.busy) {
   background: var(--foreground);
 }
 

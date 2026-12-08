@@ -126,9 +126,12 @@ list too, and choosing one starts that agent first.
 
 **Conversations:** a conversation is named after the first thing you say in it, a note or a
 message; `/rename`, or the pencil in the list, gives it a name of your own, which is kept. The
-conversation's name opens the list of the project's conversations, newest first, each with the
-number of this site's notes that went to it. Typing narrows it by name and by what the notes
-said. A row can be pinned to the top, renamed, archived (it leaves the list and can be brought
+conversation's name (or `mod+shift+K`) opens the list of the project's conversations, newest
+first, each with the number of this site's notes that went to it; the open one has its dot filled
+and its name heavier. The list starts with **New conversation** (`mod+N` from anywhere), and the
+cursor in its search: `Enter` or `↓` from there goes to the newest conversation that is not the
+open one, so going back to the one before is the list's key and `Enter`. Picking one leaves the
+cursor in the message box. Typing narrows it by name and by what the notes said. A row can be pinned to the top, renamed, archived (it leaves the list and can be brought
 back from **Archived**) or deleted for good; archiving or deleting the open one opens the
 most recent other one.
 
@@ -138,7 +141,8 @@ stopped, taken back or not sent yet, and a grey one (`alt+Enter`) runs in parall
 agent asks you something (a permission, a question) moves to **Needs you**, its pin and its turn
 stop pulsing and say **Waiting for you**, and the turn's clock stops until you answer. The request
 takes the room it needs under the conversation; `Enter` is its **Allow once**, and when the change
-it would allow is folded away, the first `Enter` shows it. While the agent works, **Stop** stays
+it would allow is folded away, the first `Enter` shows it. A request from a conversation that is
+not the open one says which (in “Pricing page review”), or that it is the background note's. While the agent works, **Stop** stays
 beside **Send** when you type a follow-up.
 
 **Compare:** once a note's turn has ended and the page has settled, the note keeps the whole page
@@ -218,7 +222,7 @@ targets under 44 px, inputs that make iOS zoom) and the files the agent changed.
 
 `mod` is `⌘` on macOS and `Ctrl` elsewhere. `?` (outside a text field), or **Help ▸ Keyboard
 Shortcuts**, shows the window's keys in a sheet; the **Review** menu has the modes, Draw, the
-page's address, the panel, a new conversation and Stop, each with its key. Once the mode switch
+page's address, the panel, a new conversation, the list of conversations and Stop, each with its key. Once the mode switch
 has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 
 | Modes, anywhere | |
@@ -246,6 +250,8 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | paste a picture | Attach it as a reference |
 | `Esc` | Cancel the note; again for Preview |
 | `mod+L` / `mod+K` / `mod+J` (or `mod+\`) | URL bar / chat box / show or hide the panel (notes and conversation) |
+| `mod+N` | A new conversation in the open project, the cursor in its box |
+| `mod+shift+K` | The project's conversations (the list under the conversation's name); again, closed |
 | `mod+shift+C` | Copy the page's address (the whole of it, not what the URL bar shortens it to) |
 | `mod+R` / `F5` | Reload the page (from the page, the chat box or the inspector) |
 

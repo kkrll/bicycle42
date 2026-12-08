@@ -708,8 +708,8 @@ async function main() {
     const items = (label: string) => (menu.items.find((i) => i.label === label)?.submenu?.items ?? []).filter((i) => i.type !== "separator")
     const listed = items("Review").map((i) => `${i.label}${i.accelerator ? `=${i.accelerator}` : ""}`).join(", ")
     check(
-      "the Review menu lists the modes, Draw, the page, the panel, the conversation and Stop, with their keys",
-      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Board: Phone and Desktop, Light and Dark=CmdOrCtrl+Shift+B, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation, Stop the Agent",
+      "the Review menu lists the modes, Draw, the page, the panel, the conversations and Stop, with their keys",
+      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Board: Phone and Desktop, Light and Dark=CmdOrCtrl+Shift+B, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation=CmdOrCtrl+N, Conversations=CmdOrCtrl+Shift+K, Stop the Agent",
       listed,
     )
     check("…shown, not bound to the keys", items("Review").every((i) => !i.accelerator || i.registerAccelerator === false))
@@ -2891,6 +2891,40 @@ async function main() {
     check("the repo step's title is its screen's one h1, in the display size the other steps have", stepTitle?.tag === "h1" && stepTitle.size >= 24 && stepTitle.h1s === 1 && stepTitle.h2s === 0, JSON.stringify(stepTitle))
     win.webContents.send("b42:state", state())
     await until(() => ui(`!document.querySelector(".repo-card")`))
+  }
+
+  // ── conversations from the keyboard: mod+N, mod+shift+K (from the page too), Enter back ────
+  {
+    const press = (to: Electron.WebContents, keyCode: string, shift = false) => {
+      const modifiers: ("control" | "meta" | "shift")[] = shift ? [mod, "shift"] : [mod]
+      to.sendInputEvent({ type: "keyDown", keyCode, modifiers })
+      to.sendInputEvent({ type: "keyUp", keyCode, modifiers })
+    }
+    const inBox = () => ui(`document.activeElement === document.querySelector(".composer textarea")`) as Promise<boolean>
+    const listOpen = () => ui(`!!document.querySelector(".convo .menu")`) as Promise<boolean>
+    await until(() => state().session?.busy === false && state().connection.status === "online")
+    await ui(`document.querySelector(".url").focus()`)
+    press(win.webContents, "N")
+    const fresh = await until(() => (state().session && state().session!.id !== SES ? state().session!.id : undefined), 4000)
+    check("mod+N starts a new conversation, the cursor in its message box", !!fresh && (await until(inBox)) === true, `${fresh} / ${await ui(`document.activeElement?.className`)}`)
+    press(page.view.webContents, "K", true)
+    check("mod+shift+K, the page having the keyboard, opens the list of conversations, the keyboard in its search", (await until(() => ui(`!!document.activeElement?.matches(".convo .menu-search input")`))) === true)
+    const before = (await until(() => ui(`document.querySelector(".convo .menu-main:not([aria-current], [data-archived])")?.closest("[data-session]")?.dataset.session`))) as string | undefined
+    await ui(`document.querySelector(".convo .menu-search input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`)
+    check(
+      "Enter in the list just opened goes to the newest conversation that is not the open one, and the cursor waits in the message box",
+      !!before && before !== fresh && (await until(() => state().session?.id === before)) === true && (await until(async () => !(await listOpen()) && (await inBox()))) === true,
+      `${before} / ${state().session?.id} / ${await ui(`document.activeElement?.className`)}`,
+    )
+    press(win.webContents, "K", true)
+    const opened = await until(listOpen)
+    press(win.webContents, "K", true)
+    check("mod+shift+K again closes the list", opened === true && (await until(async () => !(await listOpen()))) === true)
+    // (The open conversation is the site's again for what is checked on disk below.)
+    if (state().session?.id !== SES) {
+      await ui(`window.b42.invoke("openSession", ${JSON.stringify(SES)})`)
+      await until(() => state().session?.id === SES)
+    }
   }
 
   // ── what is on disk ────────────────────────────────────────────────────────────────────────

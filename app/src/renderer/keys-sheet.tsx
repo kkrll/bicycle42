@@ -31,6 +31,8 @@ function groups(): { name: string; rows: Row[] }[] {
         { keys: or(keys("mod", "J"), keys("mod", "\\")), what: "Show or hide the notes and the conversation" },
         { keys: or(keys("mod", "L")), what: "The address" },
         { keys: or(keys("mod", "K")), what: "The message box" },
+        { keys: or(keys("mod", "N")), what: "A new conversation" },
+        { keys: or(keys("mod", "shift", "K")), what: "The project's conversations; again, closed" },
         { keys: or(keys("mod", "shift", "C")), what: "Copy the page's address" },
         { keys: or(keys("mod", "R"), "F5"), what: "Reload the page" },
         { keys: or(keys("mod", "="), keys("mod", "-"), keys("mod", "0")), what: "Zoom the app in, out, back to 100%" },

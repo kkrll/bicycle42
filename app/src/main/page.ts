@@ -138,7 +138,7 @@ type Options = {
   onMessage(msg: PageMessage): void
   /** state() changed. */
   onChange(): void
-  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zoom-in" | "zoom-out" | "zoom-reset" | "board"): void
+  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zoom-in" | "zoom-out" | "zoom-reset" | "board" | "new-conversation" | "conversations"): void
   /** What a download the page starts becomes: held in a file of its own in `folder` (one of
    *  the app's, not where the reviewer keeps files; see holdDownloadsIn) and said to `ask`;
    *  `gone` once one that was asked about and not answered ended by itself (it failed, or the
@@ -1071,6 +1071,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     if (input.shift) {
       if (is("c")) opts.onShortcut("copy-url")
       else if (isKey("board", input, process.platform === "darwin")) opts.onShortcut("board")
+      else if (isKey("conversations", input, process.platform === "darwin")) opts.onShortcut("conversations")
       else return
       event.preventDefault()
       return
@@ -1080,6 +1081,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     else if (key === "l") opts.onShortcut("focus-url")
     else if (key === "\\" || is("j")) opts.onShortcut("toggle-panel")
     else if (key === "k") opts.onShortcut("focus-chat")
+    else if (isKey("new-conversation", input, process.platform === "darwin")) opts.onShortcut("new-conversation")
     else return
     event.preventDefault()
   })))
