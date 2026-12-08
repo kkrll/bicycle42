@@ -13,9 +13,10 @@
 // Flow of a note:  overlay → "note" → screenshot → prompt → backend queue → inbox/run events →
 // note status → pins on the page and rows in the window.
 //
-// One site (a page origin in the repo that is open) maps to one folder and to one open
-// conversation there, plus a second "background" one for alt+Enter notes. The same origin
-// in another repo is another site (`placeOf`). A note remembers the
+// One site (a page origin in the repo that is open) maps to one folder and has its own notes.
+// The open conversation, and a second "background" one for alt+Enter notes, are the project's:
+// they go along when the page goes to another address of the same repo (`carry`). The same
+// origin in another repo is another site (`placeOf`). A note remembers the
 // conversation it was sent to, so switching conversations never moves an older note's status.
 //
 // Nothing here is Electron's. `createCore(host)` is given what the shell around it has (`Host`:
@@ -1085,6 +1086,8 @@ export function createCore(host: Host): Core {
   /** The page moved to another site (or the first one): bring up that site's notes. */
   function switchSite(origin: string | undefined, again = false) {
     if (origin === site?.origin && !again) return
+    const from = site
+    let same = false
     if (!origin) {
       site = undefined
     } else {
@@ -1092,10 +1095,18 @@ export function createCore(host: Host): Core {
       if (!s) sites.set(origin, (s = { origin, review: createReview(store.loadReview(reviewKey(origin))) }))
       site = s
       adopt(origin)
+      if (from && from !== s) carry(from.origin, origin)
       const saved = siteSettings(origin)
+      same = !!from && from !== s && !!session && saved?.session === session.id
       if (saved?.session) owners.set(saved.session, origin)
       if (saved?.bg) owners.set(saved.bg, origin)
       for (const id of s.review.sessions()) owners.set(id, origin)
+    }
+    // The page is at another address of the same project: its conversation goes on as it is,
+    // on screen too. Only the notes are the new address's.
+    if (same && site) {
+      push()
+      return void settle(site)
     }
     session = null
     sessions = []
@@ -1118,6 +1129,31 @@ export function createCore(host: Host): Core {
       x.sites[origin] = { directory: folder, ...(moved ? { session: moved } : {}) }
       if (moved) delete x.sites[home!]?.session, delete x.sites[home!]?.bg
     })
+  }
+
+  /** The conversation is the project's, not the address's: a page that goes to another address
+   *  (another port, the live site, a sign-in page and back) takes the open conversation, and its
+   *  background one, along. Each address keeps its own notes. `spare`: only to a place that has
+   *  none. Between projects nothing is taken. */
+  function carry(from: string, to: string, spare = false) {
+    const a = siteSettings(from)
+    const b = siteSettings(to)
+    if (!a?.session || !b || a.directory !== b.directory || b.session === a.session || (spare && b.session)) return
+    store.update((x) => {
+      const entry = x.sites[to]
+      if (!entry) return
+      entry.session = a.session
+      if (a.bg) entry.bg = a.bg
+      else delete entry.bg
+    })
+  }
+
+  /** The sites a conversation's notes are at, the one on screen first: a conversation that went
+   *  along from one address to another (carry) has notes at each. */
+  function sitesOf(id: string): Site[] {
+    const owner = sites.get(owners.get(id) ?? "")
+    const all = [...sites.values()].filter((s) => s === owner || s.review.sessions().includes(id))
+    return all.sort((a, b) => Number(b === site) - Number(a === site) || Number(b === owner) - Number(a === owner))
   }
 
   /** "storefront" from "/home/dev/code/storefront". */
@@ -1167,6 +1203,8 @@ export function createCore(host: Host): Core {
           // A new conversation gets a new background one on demand; the old one belonged to the old.
           if (entry) (entry.session = current!.id), delete entry.bg
         })
+        // The page went to another address meanwhile: this is its conversation too, not one more.
+        if (site && site !== s) carry(s.origin, site.origin, true)
       }
       // The app has one mode, Build. A conversation left in another one (by an older version, or by
       // OpenCode itself) is put back, or notes would be planned and never made.
@@ -1262,7 +1300,8 @@ export function createCore(host: Host): Core {
    *  count with the conversation it runs beside). */
   function listed(): SessionSummary[] {
     const saved = site && siteSettings(site.origin)
-    const pinned = new Set(saved?.pinned ?? [])
+    // Pinned at any address of the project: the list is the project's.
+    const pinned = new Set(saved ? Object.values(store.settings().sites).flatMap((x) => (x.directory === saved.directory ? (x.pinned ?? []) : [])) : [])
     const said = new Map<string, string[]>()
     for (const n of site?.review.said() ?? []) {
       const id = n.session === saved?.bg && saved.session ? saved.session : n.session
@@ -1483,34 +1522,36 @@ export function createCore(host: Host): Core {
           if (e.status === "started") (starting = true), push()
           else void started(e.session, e.status === "succeeded")
         }
-        const origin = owners.get(e.session)
-        const s = origin ? sites.get(origin) : undefined
+        // Every address the conversation has notes at (it goes along with the page: carry), the
+        // one on screen first: the turn's pictures and files are shown there.
+        const at = sitesOf(e.session)
+        const s = at[0]
         /** Where a turn of the agent's begins or ends, for the app's file history. */
         const edge = e.type === "run" ? (e.status === "started" ? "start" : "end") : e.status === "working" ? "next" : undefined
         if (!s) return void (edge && turnEdge(e.session, edge, []))
-        const done = doneCount(s.review)
-        const was = new Set(doneIds(s.review))
-        const touched =
-          e.type === "inbox" ? s.review.inbox(e.session, e.id, e.status) : s.review.run(e.session, e.status, e.error)
+        const marks = at.map((x) => ({ s: x, done: doneCount(x.review), was: new Set(doneIds(x.review)), touched: false }))
+        for (const m of marks) m.touched = e.type === "inbox" ? m.s.review.inbox(e.session, e.id, e.status) : m.s.review.run(e.session, e.status, e.error)
+        const fresh = (m: (typeof marks)[number]) => doneIds(m.s.review).filter((id) => !m.was.has(id))
         // The notes that finished here ran in the turn this ends.
-        if (edge) turnEdge(e.session, edge, doneIds(s.review).flatMap((id) => (was.has(id) ? [] : (s.review.note(id)?.message ?? []))))
-        if (edge) turnPictures.edge(s, e.session, edge, doneIds(s.review).filter((id) => !was.has(id)))
+        if (edge) turnEdge(e.session, edge, marks.flatMap((m) => fresh(m).flatMap((id) => m.s.review.note(id)?.message ?? [])))
+        if (edge) turnPictures.edge(s, e.session, edge, fresh(marks[0]!))
         if (e.type === "run" && e.status !== "started" && s === site) void refreshRepo()
         if (e.type === "run" && e.status !== "started" && reversing.delete(e.session)) showFiles(s)
         // The conversation is free: the next waiting note goes. Not after an error, which leaves
         // the rest waiting until something is sent again, as the agent's own queue does. (Stop
         // from the app takes the rest out of both queues first; see `commands.stop`.)
-        if ((e.type === "run" && e.status === "succeeded") || (e.type === "inbox" && e.status === "cancelled")) pumpSite(s)
-        if (!touched) return
-        changed(s)
-        // Show the agent's change: a page without hot reload still has the old pixels.
-        if (s === site && s.review.autoReload && doneCount(s.review) > done) page?.reloadWhenIdle()
-        // …and keep a picture of it, beside the one from when the note was made.
-        for (const id of doneIds(s.review)) {
-          if (was.has(id)) continue
-          void oneAtATime(() => afterPicture(s, id))
-          // (After a restart it is not in memory, so `changed` did not see it.)
-          void outboxFiles.drop(id)
+        if ((e.type === "run" && e.status === "succeeded") || (e.type === "inbox" && e.status === "cancelled")) for (const x of at) pumpSite(x)
+        for (const m of marks) {
+          if (!m.touched) continue
+          changed(m.s)
+          // Show the agent's change: a page without hot reload still has the old pixels.
+          if (m.s === site && m.s.review.autoReload && doneCount(m.s.review) > m.done) page?.reloadWhenIdle()
+          // …and keep a picture of it, beside the one from when the note was made.
+          for (const id of fresh(m)) {
+            void oneAtATime(() => afterPicture(m.s, id))
+            // (After a restart it is not in memory, so `changed` did not see it.)
+            void outboxFiles.drop(id)
+          }
         }
         return
       }

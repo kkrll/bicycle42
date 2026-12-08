@@ -145,6 +145,13 @@ export const timing = {
   /** How long an agent that spoke unasked (no message of ours under way) stays quiet before what
    *  it said is taken as ended. */
   unasked: 2_000,
+  /** A conversation loaded in the agent and not used for this long is let go there (`letGoIdle`),
+   *  and how often that is looked at. */
+  idle: 10 * 60_000,
+  idleSweep: 60_000,
+  /** While a conversation is loaded: its history has come once nothing more of it has for this
+   *  long (the rest of the load is the agent's program starting). */
+  replayQuiet: 150,
 }
 
 const VERSION = "0.1.0"
@@ -243,7 +250,15 @@ type Conv = {
   /** A model or effort the app is asking for right now: the agent's word of it is not news. */
   asking?: string
   /** During a replay: the user message being read, and where in the ledger the match is. */
-  replay?: { cursor: number; group?: { message?: string; text: string; images: { mime: string; data: string }[] }; count: number }
+  replay?: { cursor: number; group?: { message?: string; text: string; images: { mime: string; data: string }[] }; count: number; at?: number }
+  /** When it was last used: read, sent to, or heard from. */
+  used: number
+  /** Let go in the agent while idle (`letGoIdle`): what is here of it is whole, so it is taken up
+   *  again without its history being read again. */
+  letGo?: true
+  /** The process generation in which the agent started a command that runs on after its turn (a
+   *  dev server): the agent's program for this conversation owns it, so it is never let go. */
+  keeps?: number
 }
 
 type Pending<T> = { session: string; resolve: (value: T) => void }
@@ -660,7 +675,7 @@ export function createAcp(opts: AcpOptions): Acp {
   // ── conversations ───────────────────────────────────────────────────────────────────────────
 
   const convs = new Map<string, Conv>()
-  const blank = (id: string): Conv => ({ id, items: [], attached: 0, busy: false, queue: [], parked: false, tools: new Map(), options: [], commands: [] })
+  const blank = (id: string): Conv => ({ id, items: [], attached: 0, busy: false, queue: [], parked: false, tools: new Map(), options: [], commands: [], used: Date.now() })
   function conv(id: string): Conv {
     let c = convs.get(id)
     if (!c) convs.set(id, (c = blank(id)))
@@ -1035,12 +1050,52 @@ export function createAcp(opts: AcpOptions): Acp {
     const c = convs.get(session)
     // A conversation not opened here (another client's, or a subagent's): nothing shows it.
     if (!c) return
+    c.used = Date.now()
+    if (c.replay) c.replay.at = c.used
+    else if (ownsCommand(u)) c.keeps = fromGen
     apply(c, u, !c.replay)
     // Claude Code speaks unasked too (a background command it started has stopped): no prompt of
     // ours is under way, so no `finish` ever comes, and the turn would show as live for good
     // (caret, spinner and clock running).
     if (!c.replay && !c.running && c.turn) settleUnasked(c)
   }
+
+  /** A command the agent started that may run on after its turn: Claude Code says so
+   *  (`run_in_background`); of another agent any command is taken to. */
+  const marksBackground = /claude/i.test(`${opts.id} ${opts.command.join(" ")}`)
+  function ownsCommand(u: Raw): boolean {
+    const kind = str(u.sessionUpdate)
+    if (kind !== "tool_call" && kind !== "tool_call_update") return false
+    if (rec(u.rawInput).run_in_background === true) return true
+    return !marksBackground && str(u.kind) === "execute"
+  }
+
+  /** Conversations loaded in the agent and idle for long are let go there: Claude Code's adapter
+   *  runs a program per loaded conversation (a quarter of a gigabyte each), for as long as it is
+   *  loaded. What the app has of one stays as it is, and it is taken up again (`attach`, without
+   *  its history read again) when it is next read or sent to. Never the one used last (the one on
+   *  screen), one with anything under way or waiting, or one whose program runs a command. */
+  function letGoIdle() {
+    const p = proc
+    if (!p || !has("close") || !has("resume")) return
+    const loaded = [...convs.values()].filter((c) => c.attached === p.gen)
+    const last = loaded.reduce<Conv | undefined>((a, c) => (a && a.used >= c.used ? a : c), undefined)
+    const now = Date.now()
+    for (const c of loaded) {
+      if (c === last || now - c.used < timing.idle) continue
+      if (c.busy || c.running || c.queue.length || c.loading || c.turn || c.unasked || c.stale || c.keeps === p.gen) continue
+      if ([...permissionsPending.values(), ...questionsPending.values()].some((x) => x.session === c.id)) continue
+      c.attached = 0
+      c.letGo = true
+      // A use of it meanwhile waits for this, then loads it again.
+      const closing: Promise<void> = call("session/close", { sessionId: c.id }).then(
+        () => undefined,
+        (err) => warn("Could not let an idle conversation go", said(err)),
+      ).finally(() => void (c.loading === closing && (c.loading = undefined)))
+      c.loading = closing
+    }
+  }
+  let idleTimer: ReturnType<typeof setInterval> | undefined
 
   /** The agent said something with no message of ours under way: end that turn as `finish`
    *  would, once it is over. */
@@ -1071,7 +1126,20 @@ export function createAcp(opts: AcpOptions): Acp {
     const k = ledger.sessions[c.id]
     if (!k) throw gone(c.id)
     c.loading = (async () => {
-      if (caps.loadSession === true) {
+      // Let go while idle: what is here of it is whole. Taken up as it is; read again only if
+      // the agent can't.
+      let resumed = false
+      if (c.letGo && c.items.length && has("resume")) {
+        try {
+          configured(c, await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: [] }, timing.start))
+          resumed = true
+        } catch (err) {
+          warn("Could not take a conversation up again without reading it", said(err))
+          queueMicrotask(() => emit({ type: "resync", session: c.id }))
+        }
+      }
+      if (resumed) {
+      } else if (caps.loadSession === true) {
         // What this process showed of it, put back if the load fails: it stays readable.
         const shown = { items: c.items, tools: new Map(c.tools) }
         let failed = false
@@ -1108,6 +1176,8 @@ export function createAcp(opts: AcpOptions): Acp {
       // What waits in the queue is still part of the conversation, at its end.
       for (const q of c.queue) upsert(c, user(c.id, q.id, q.time, q.text, pictures(q.files), true), false)
       c.attached = p.gen
+      c.letGo = undefined
+      c.used = Date.now()
     })()
     try {
       await c.loading
@@ -1115,6 +1185,21 @@ export function createAcp(opts: AcpOptions): Acp {
       c.loading = undefined
     }
     return p
+  }
+
+  /** While a conversation is being loaded: true once its history has come (something of it, and
+   *  nothing more for a moment); false when the load ended first. */
+  function replayed(c: Conv): Promise<boolean> {
+    return new Promise((resolve) => {
+      const t = setInterval(() => {
+        const at = c.replay?.at
+        const done = !c.loading
+        if (!done && !(at && c.items.length && Date.now() - at >= timing.replayQuiet)) return
+        clearInterval(t)
+        resolve(!done)
+      }, 50)
+      t.unref()
+    })
   }
 
   /** The agent says it has no such conversation (or resource). */
@@ -1800,8 +1885,30 @@ export function createAcp(opts: AcpOptions): Acp {
 
     async transcript(id) {
       const c = conv(id)
+      c.used = Date.now()
+      const now = () => ({
+        items: copy(c.items),
+        permissions: [...permissionsPending.values()].filter((p) => p.session === id).map((p) => p.ask),
+        questions: [...questionsPending.values()].filter((q) => q.session === id).map((q) => q.question),
+        ...(c.context ? { context: { ...c.context } } : {}),
+      })
+      // Let go while idle: shown at once as it was, and taken up again behind that.
+      if (c.letGo && c.items.length && !c.replay) {
+        void attach(c).catch((err) => warn("Could not take a conversation up again", said(err)))
+        return now()
+      }
       try {
-        await attach(c)
+        // Its history comes in the first moments of a load; the rest is the agent's program
+        // starting (seconds, with Claude Code). Shown as soon as it has come, and read once more
+        // when the load ends (the last turn may be closed only then).
+        const whole = attach(c)
+        const early = await Promise.race([whole.then(() => false), replayed(c)])
+        if (early) {
+          const again = () => convs.get(id) === c && emit({ type: "resync", session: id })
+          void whole.then(again, again)
+          return now()
+        }
+        await whole
       } catch (err) {
         // Not read again (the agent can't now): what was shown of it stays, with why under it.
         if (!c.items.length || convs.get(id) !== c) throw err
@@ -1860,6 +1967,9 @@ export function createAcp(opts: AcpOptions): Acp {
         else if (proc) emit({ type: "connection", state: { status: "online", url: url(), version: version() } })
       })
       emit({ type: "connection", state: { status: "connecting", url: url() } })
+      clearInterval(idleTimer)
+      idleTimer = setInterval(letGoIdle, timing.idleSweep)
+      idleTimer.unref()
       void ensure().then(
         () => emit({ type: "connection", state: { status: "online", url: url(), version: version() } }),
         (err) => {
@@ -1873,6 +1983,7 @@ export function createAcp(opts: AcpOptions): Acp {
         closed = true
         unreach?.()
         clearTimeout(retryTimer)
+        clearInterval(idleTimer)
         // What was with the agent, or waiting for it, will not finish: said once, next time.
         for (const c of convs.values()) {
           const ids = [...(c.running ? [c.running.id] : []), ...c.queue.map((q) => q.id)]

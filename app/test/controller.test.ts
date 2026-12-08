@@ -316,10 +316,10 @@ test("the repo comes before the site: its conversation opens with no page, and t
     await until(() => h.w.prompts.length === 1)
     assert.equal(h.w.prompts[0]!.session, first)
 
-    // Another site, later: the same repo, a conversation of its own.
+    // Another address, later: the same repo, and its conversation still.
     h.page.load("http://other.test/")
     await until(() => h.snap().site?.origin === "http://other.test" && !!h.snap().session)
-    assert.deepEqual([h.snap().site!.directory, h.snap().session!.id !== first, h.w.creates], [REPO, true, 2])
+    assert.deepEqual([h.snap().site!.directory, h.snap().session!.id, h.w.creates], [REPO, first, 1])
   } finally {
     await h.close()
   }
@@ -400,6 +400,41 @@ test("an address belongs to the project that is open: the same one in another pr
     await h.cmd("openProject", REPO)
     await until(() => h.snap().session?.id === first)
     assert.deepEqual([h.snap().site!.directory, h.snap().review.notes.map((n) => n.text)], [REPO, ["the first project's note"]])
+  } finally {
+    await h.close()
+  }
+})
+
+test("the conversation is the project's: the page at another address keeps it on screen, and each address keeps its own notes", async () => {
+  const h = await boot()
+  const LIVE = "https://live.example"
+  try {
+    await h.ready()
+    const first = h.snap().session!.id
+    h.note("at the first address")
+    await until(() => h.w.prompts.length === 1)
+    await turn(h)
+    await until(() => h.snap().review.notes[0]?.status === "done")
+
+    // Another address (the live site, another port, a sign-in page): the same conversation, never
+    // off screen; the notes shown are this address's.
+    h.page.load(`${LIVE}/`)
+    await until(() => h.snap().site?.origin === LIVE)
+    assert.deepEqual([h.snap().session?.id, h.snap().review.notes.length], [first, 0])
+    h.note("at the second address")
+    await until(() => h.w.prompts.length === 2)
+    assert.deepEqual(h.w.prompts.map((p) => p.session), [first, first])
+    // What the agent says of a note reaches it at whichever address it was made.
+    await turn(h)
+    await until(() => h.snap().review.notes[0]?.status === "done")
+
+    // A new conversation begun there is the one the first address comes back to.
+    await h.cmd("newSession")
+    await until(() => !!h.snap().session && h.snap().session!.id !== first)
+    const second = h.snap().session!.id
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+    assert.deepEqual([h.snap().session?.id, h.snap().review.notes.map((n) => n.text)], [second, ["at the first address"]])
   } finally {
     await h.close()
   }

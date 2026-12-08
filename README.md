@@ -112,7 +112,9 @@ ends with the agent's process, when the app quits or uses another agent.
 
 After that, the app reopens the last page with its notes and conversation. An address works in
 the repo that is open: the same one (`localhost:3000`) in another project is that project's
-site, with notes and a conversation of its own.
+site, with notes and a conversation of its own. Within a project the conversation stays where
+it is when the page goes to another address (another port, the live site, a sign-in page and
+back): only the notes shown are that address's.
 
 **Another project:** the project's name in the panel, or the **+** beside the conversation's
 name, lists the agent's projects (type to narrow, `↑` `↓`, `Enter`; `mod+1`…`9` for the first

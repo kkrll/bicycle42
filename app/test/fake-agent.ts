@@ -42,6 +42,8 @@ export type FakeAgent = {
   capabilities: Record<string, unknown>
   /** Awaited by session/load before it answers (a load that hangs, or throws). */
   onLoad?: (session: string) => Promise<void>
+  /** After a load's history has been sent, before the load is answered (the agent's program starting). */
+  afterLoad?: (session: string) => Promise<void>
   /** A turn goes on after session/cancel, as an agent that ignores it does. */
   ignoreCancel: boolean
   /** Each "process" ends a moment after it answered `initialize`: a crash at start. A string is
@@ -154,7 +156,18 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
           const s = fake.sessions.get(params.sessionId)
           if (!s) throw Object.assign(new Error("Session not found"), { code: -32002 })
           for (const update of coalesce(s.history)) await client.notify("session/update", { sessionId: s.id, update: update as never })
+          await fake.afterLoad?.(params.sessionId)
           return { configOptions: OPTIONS(s, fake.defaultModel, fake.models) as never }
+        })
+        .onRequest("session/resume", (p) => p as Record<string, unknown>, ({ params }) => {
+          record("session/resume")(params)
+          const s = fake.sessions.get(params.sessionId as string)
+          if (!s) throw Object.assign(new Error("Session not found"), { code: -32002 })
+          return { configOptions: OPTIONS(s, fake.defaultModel, fake.models) as never }
+        })
+        .onRequest("session/close", (p) => p as Record<string, unknown>, ({ params }) => {
+          record("session/close")(params)
+          return {}
         })
         .onRequest("session/options", ({ params }) => {
           record("session/options")(params)

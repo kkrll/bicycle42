@@ -193,6 +193,71 @@ test("transcript after the agent is started again: session/load's replay gives t
   assert.equal(fake.calls.filter((c) => c.method === "session/load").length, 1)
 })
 
+test("idle conversations are let go in the agent, but not the one used last nor one whose program runs a command; one let go is shown as it was and taken up without being read again", async () => {
+  const fake = fakeAgent()
+  fake.capabilities = { ...fake.capabilities, sessionCapabilities: { ...(fake.capabilities.sessionCapabilities as object), close: {}, resume: {} } }
+  fake.onPrompt = async (turn) => {
+    if (turn.text === "serve") await turn.say({ sessionUpdate: "tool_call", toolCallId: "t-serve", title: "npm run dev", kind: "execute", status: "completed", rawInput: { command: "npm run dev" } })
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" }, messageId: `m-${turn.text}` })
+  }
+  const was = { idle: timing.idle, idleSweep: timing.idleSweep }
+  Object.assign(timing, { idle: 60, idleSweep: 15 })
+  try {
+    const { backend, events } = setup(fake)
+    const made: string[] = []
+    for (const text of ["idle", "serve", "last"]) {
+      const s = await backend.createSession({ directory: "/repo" })
+      made.push(s.id)
+      await backend.prompt(s.id, { text })
+      await until(() => of(events, "run").filter((e) => e.status === "succeeded").length === made.length)
+    }
+    const [idle, serve, last] = made as [string, string, string]
+    const shown = (await backend.transcript(idle)).items
+    await sleep(5)
+    await backend.transcript(last)
+    const closed = () => fake.calls.filter((c) => c.method === "session/close").map((c) => c.params.sessionId)
+    await until(() => closed().length > 0)
+    await sleep(120)
+    assert.deepEqual(closed(), [idle], `not the one used last (${last}), not the one that started a command (${serve})`)
+
+    // Opened again: there at once as it was, and taken up in the agent behind that.
+    assert.deepEqual((await backend.transcript(idle)).items, shown)
+    await until(() => fake.calls.some((c) => c.method === "session/resume" && c.params.sessionId === idle))
+    assert.equal(fake.calls.filter((c) => c.method === "session/load").length, 0, "its history is not read again")
+    await backend.prompt(idle, { text: "again" })
+    await until(() => of(events, "run").filter((e) => e.session === idle && e.status === "succeeded").length === 2)
+  } finally {
+    Object.assign(timing, was)
+  }
+})
+
+test("a conversation's history is shown as soon as it has come, before the agent has finished loading it; then it is read once more", async () => {
+  const dir = tmp()
+  const fake = fakeAgent()
+  const first = setup(fake, dir)
+  const s = await first.backend.createSession({ directory: "/repo" })
+  await first.backend.prompt(s.id, { id: "msg_a", text: "first" })
+  await until(() => of(first.events, "run").some((e) => e.status === "succeeded"))
+  const streamed = structuredClone(first.items)
+  first.stop()
+
+  let loaded!: () => void
+  fake.afterLoad = () => new Promise<void>((r) => (loaded = r))
+  const was = timing.replayQuiet
+  timing.replayQuiet = 30
+  try {
+    const again = setup(fake, dir)
+    const read = await again.backend.transcript(s.id)
+    assert.deepEqual([read.items.length > 0, of(again.events, "resync").length], [true, 0], "shown while the load is still under way")
+    loaded()
+    await until(() => of(again.events, "resync").some((e) => e.session === s.id))
+    assert.deepEqual((await again.backend.transcript(s.id)).items, streamed)
+    assert.equal(fake.calls.filter((c) => c.method === "session/load").length, 1)
+  } finally {
+    timing.replayQuiet = was
+  }
+})
+
 test("permission: the agent's request is a card with what it acts on, and the answer goes back as the option it named", async () => {
   const { backend, fake, events } = setup()
   let answer: unknown
