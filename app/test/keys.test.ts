@@ -43,7 +43,19 @@ test("shift+1 and shift+0 are the board canvas's: by the key's place (shift+1 ty
   }
 })
 
+test("mod+N is a new conversation and mod+shift+K the list of conversations; mod+K alone is neither (the message box's)", () => {
+  for (const [mac, mod] of [[true, "meta"], [false, "control"]] as const) {
+    for (const e of both("n", "KeyN", { mod })) assert.equal(keyOf(e, mac), "new-conversation")
+    for (const e of both("K", "KeyK", { mod, shift: true })) assert.equal(keyOf(e, mac), "conversations")
+    for (const e of both("k", "KeyK", { mod })) assert.equal(keyOf(e, mac), undefined, "mod+K is the message box, not in the table")
+    for (const e of both("N", "KeyN", { mod, shift: true })) assert.equal(keyOf(e, mac), undefined, "not with shift")
+    for (const e of both("n", "KeyN")) assert.equal(keyOf(e, mac), undefined, "not without mod")
+  }
+})
+
 test("the menu's accelerators are written from the same table", () => {
+  assert.equal(accelerator("new-conversation"), "CmdOrCtrl+N")
+  assert.equal(accelerator("conversations"), "CmdOrCtrl+Shift+K")
   assert.equal(accelerator("board"), "CmdOrCtrl+Shift+B")
   assert.equal(accelerator("board-fit"), "Shift+1")
   assert.equal(accelerator("board-actual"), "Shift+0")

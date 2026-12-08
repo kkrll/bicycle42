@@ -921,8 +921,10 @@
 }
 
 /* A row of the list: the conversation, then what can be done with it. Those show while the
-   pointer or focus is on the row, in the place of the count and the time. */
+   pointer or focus is on the row, laid over its end just before the time: the row itself does
+   not change under the pointer (the title keeps its width, the time stays). */
 .menu-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -953,10 +955,18 @@
   white-space: nowrap;
 }
 
+/* (Its own font size, so 1ch is the time's: the time is 6ch wide, "Dec 18" at most, after the
+   button's 8px.) */
 .menu-acts {
-  flex: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(8px + 6ch);
   display: none;
-  padding-right: 4px;
+  align-items: center;
+  padding: 0 4px;
+  font-size: var(--text-control);
+  background: var(--surface);
 }
 
 .menu-row:hover .menu-acts,
@@ -964,9 +974,25 @@
   display: flex;
 }
 
-.menu-row:hover .menu-meta,
-.menu-row:focus-within .menu-meta {
-  display: none;
+.convo > .menu .menu-main time {
+  min-width: 0;
+  width: 6ch;
+}
+
+/* The open conversation: its dot (or pin) in the foreground (styles.css, .menu), its name a
+   little heavier. */
+.convo > .menu .menu-main[aria-current] .menu-title {
+  font-weight: var(--weight-strong);
+}
+
+/* A new conversation, at the top of the list: a row like the others, a plus where they have a
+   dot (as wide, so the names line up). */
+.convo > .menu .menu-new > .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin: 0 -3px;
+  color: var(--muted);
 }
 
 .convo > .menu .menu-acts .icon-btn {

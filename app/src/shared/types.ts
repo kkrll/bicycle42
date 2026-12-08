@@ -923,7 +923,19 @@ export type CommandName = keyof Commands
  *  mod+shift+C, the page's address already copied by the main process (the window, without the
  *  focus, could not write the clipboard), for the window to say so. The app's menu sends some
  *  too, and "stop" (as the message box's Stop) and "show-keys" (the sheet of keys). */
-export type Shortcut = "focus-url" | "toggle-panel" | "focus-chat" | "url-copied" | "stop" | "show-keys" | "board" | "board-fit" | "board-actual" | "board-move"
+export type Shortcut =
+  | "focus-url"
+  | "toggle-panel"
+  | "focus-chat"
+  | "url-copied"
+  | "stop"
+  | "show-keys"
+  | "board"
+  | "board-fit"
+  | "board-actual"
+  | "board-move"
+  | "new-conversation"
+  | "conversations"
 
 /** Main → window: the reviewer clicked a note's pin on the page. */
 export type NoteFocus = { id: string }

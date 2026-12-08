@@ -184,6 +184,8 @@ const SHOTS = [
   { name: "note-take-back", mock: "review", run: [click(".note:nth-of-type(3) .note-main"), pause(300), click(".note-undo")], wait: 400, report: `document.querySelector(".note-ask").textContent` },
   { name: "note-take-back-exact", mock: "long", run: [click(".note:nth-of-type(10) .note-main"), pause(300), click(".note-undo")], wait: 400, report: `document.querySelector(".note-ask").textContent` },
   { name: "repo-commit", mock: "review", run: [click(".repo-chip")], wait: 400 },
+  // The list as it opens: New conversation first, the open one marked (its dot, its name), the keyboard in the search.
+  { name: "conversations-list", mock: "review", run: [click(".convo-current")], wait: 400 },
   { name: "conversations-row", mock: "review", run: [click(".convo-current"), pause(200), `document.querySelectorAll(".menu-main")[1].focus()`], wait: 300 },
   { name: "conversations-rename", mock: "review", run: [click(".convo-current"), pause(200), click(".menu-row:nth-of-type(2) [data-do=rename]")], wait: 300 },
   { name: "conversations-delete", mock: "review", run: [click(".convo-current"), pause(200), click(".menu-row:nth-of-type(3) [data-do=ask-delete]"), pause(100), click(".menu-archived")], wait: 400 },

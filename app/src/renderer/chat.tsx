@@ -25,7 +25,7 @@ import { Icon, toolIcon } from "./icons"
 import { openLightbox } from "./lightbox"
 import { Markdown } from "./markdown"
 import { RepoBar } from "./repo"
-import { act, asking, awayHost, chat, focusedNote, keys, mac, message, b42, offline, setNotice, setOpenedNote, setSwitcherOpen, state } from "./store"
+import { act, asking, awayHost, chat, conversationsOpen, focusMessageBox, focusedNote, keys, mac, message, b42, offline, setConversationsOpen, setNotice, setOpenedNote, setSwitcherOpen, state } from "./store"
 
 // ── diffs ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -882,7 +882,14 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
         </Show>
         ?
         <Show when={props.ask.session !== state.session?.id}>
-          <span class="ask-more"> (background note)</span>
+          {/* Whose it is: a conversation of the list (one just left: asks stay across a switch), or
+              the background one, which is not listed. */}
+          <span class="ask-more">
+            {(() => {
+              const s = state.sessions.find((x) => x.id === props.ask.session)
+              return s ? ` (in “${s.title || "Untitled"}”)` : " (background note)"
+            })()}
+          </span>
         </Show>
       </p>
       <Show when={props.ask.message}>
@@ -1165,11 +1172,11 @@ function CheckpointLine(props: { id: string; name: string }) {
   )
 }
 
-/** The search field shows once the list is long enough to need it. */
-const SEARCH_FROM = 6
-
 function Conversations(props: { openSettings: () => void }) {
-  const [open, setOpen] = createSignal(false)
+  // (In the store: mod+shift+K opens and closes it from anywhere, app.tsx.)
+  const open = conversationsOpen
+  const setOpen = setConversationsOpen
+  onCleanup(() => setOpen(false))
   const [query, setQuery] = createSignal("")
   /** The row being renamed, and the one asked about before it is deleted. */
   const [renaming, setRenaming] = createSignal("")
@@ -1188,6 +1195,15 @@ function Conversations(props: { openSettings: () => void }) {
     setOpen(false)
     if (refocus) button.focus()
   }
+  /** Closed for the conversation chosen: the next thing to do is to type in it. */
+  const closeToType = () => {
+    setOpen(false)
+    focusMessageBox()
+  }
+  const startNew = () => {
+    closeToType()
+    act("newSession")
+  }
   // The menu drops down inside the panel, never over the page: the page is a native view that
   // paints above everything in this window.
   const outside = (e: PointerEvent) => {
@@ -1196,11 +1212,16 @@ function Conversations(props: { openSettings: () => void }) {
   onMount(() => document.addEventListener("pointerdown", outside))
   onCleanup(() => document.removeEventListener("pointerdown", outside))
 
-  const stops = () => [...(menu?.querySelectorAll<HTMLElement>(".menu-search input, .menu-main") ?? [])]
+  const stops = () => [...(menu?.querySelectorAll<HTMLElement>(".menu-search input, .menu-new, .menu-main") ?? [])]
+  /** The first conversation that is not the open one: the one Enter and ↓ go to from an empty
+   *  search, so the list opened and Enter is back to the conversation before. */
+  const other = () => menu?.querySelector<HTMLElement>(".menu-main:not([aria-current], [data-archived])")
   const step = (by: number) => {
     const items = stops()
     const at = items.indexOf(document.activeElement as HTMLElement)
-    items[(at + by + items.length) % items.length]?.focus()
+    const searching = at >= 0 && items[at]!.matches(".menu-search input")
+    const to = by === 1 && searching && !q() ? other() : items[(at + by + items.length) % items.length]
+    to?.focus()
   }
   /** Changes what a row shows, then puts focus on what it shows now. */
   const swap = (change: () => void, focus: string) => {
@@ -1221,13 +1242,15 @@ function Conversations(props: { openSettings: () => void }) {
     setArchived(undefined)
     setError("")
     act("refreshSessions")
-    ;(menu?.querySelector<HTMLElement>(".menu-search input") ?? menu?.querySelector<HTMLElement>("[aria-checked=true]") ?? stops()[0])?.focus()
+    // The keyboard in the search (↓ or Enter from there is the conversation before), and the
+    // open conversation's row, marked, in sight.
+    menu?.querySelector<HTMLElement>(".menu-main[aria-current]")?.scrollIntoView({ block: "nearest" })
+    ;(menu?.querySelector<HTMLElement>(".menu-search input") ?? stops()[0])?.focus()
   })
 
   const q = () => query().trim().toLowerCase()
   const found = createMemo(() => state.sessions.filter((s) => !q() || s.title.toLowerCase().includes(q()) || !!s.said?.includes(q())))
   const foundArchived = createMemo(() => (archived() ?? []).filter((s) => !q() || s.title.toLowerCase().includes(q())))
-  const searchable = () => state.sessions.length >= SEARCH_FROM || !!query()
 
   /** A command whose failure is said in the menu, where it was asked for. */
   const run = <K extends "renameSession" | "archiveSession" | "deleteSession">(name: K, ...args: Parameters<Commands[K]>) => {
@@ -1299,9 +1322,10 @@ function Conversations(props: { openSettings: () => void }) {
             <button
               class="menu-main"
               aria-current={current() ? "true" : undefined}
+              data-archived={s().archived ? "" : undefined}
               onClick={() => {
                 if (s().archived) return putAway(s(), false)
-                close(true)
+                closeToType()
                 if (!current()) act("openSession", s().id)
               }}
             >
@@ -1414,24 +1438,32 @@ function Conversations(props: { openSettings: () => void }) {
             e.preventDefault()
           }}
         >
-          <Show when={searchable()}>
-            <label class="menu-search">
-              <Icon name="search" />
-              <input
-                type="text"
-                aria-label="Search conversations, by name or by what a note said"
-                placeholder="Search names and notes…"
-                spellcheck={false}
-                autocomplete="off"
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return
-                  e.preventDefault()
-                  menu?.querySelector<HTMLElement>(".menu-main")?.click()
-                }}
-              />
-            </label>
+          {/* Always there, however few conversations: the one place the keyboard starts, from
+              where ↓ and Enter go to the conversation before. */}
+          <label class="menu-search">
+            <Icon name="search" />
+            <input
+              type="text"
+              aria-label="Search conversations, by name or by what a note said"
+              placeholder="Search names and notes…"
+              spellcheck={false}
+              autocomplete="off"
+              value={query()}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return
+                e.preventDefault()
+                ;(q() ? menu?.querySelector<HTMLElement>(".menu-main") : other())?.click()
+              }}
+            />
+          </label>
+          <Show when={!q()}>
+            <button class="menu-new" onClick={startNew}>
+              <Icon name="plus" />
+              <span class="menu-title">New conversation</span>
+              {/* Its key, as quiet as the other rows' times. */}
+              <span class="menu-meta">{keys("mod", "N")}</span>
+            </button>
           </Show>
           <Show when={error()}>
             <p class="menu-empty menu-error" role="alert">
@@ -1665,7 +1697,9 @@ export function Chat(props: {
           }}
         >
           <div class="transcript-content" ref={content}>
-            <Show when={chat.items.length === 0 && state.session}>
+            {/* Only once the open conversation's history has come and is empty: while another one is
+                on its way, the first run's screen would flash between the two. */}
+            <Show when={chat.items.length === 0 && chat.loaded && state.session}>
               <Empty />
             </Show>
             <For each={rows().out}>

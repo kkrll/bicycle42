@@ -26,6 +26,11 @@ export const KEYS = {
   "board-fit": { code: "Digit1", shift: true },
   /** The board's canvas: frames at their own size. */
   "board-actual": { code: "Digit0", shift: true },
+  /** A new conversation in the open project, the cursor in its message box. */
+  "new-conversation": { code: "KeyN", key: "n", mod: true },
+  /** The open project's conversations (the conversation's name's list), open or closed. Beside
+   *  mod+K, the message box. */
+  conversations: { code: "KeyK", key: "k", mod: true, shift: true },
 } as const satisfies Partial<Record<Shortcut, Key>>
 
 export type KeyName = keyof typeof KEYS

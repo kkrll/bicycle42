@@ -36,7 +36,7 @@ import {
   expandNotes,
   setFocusedNote,
   setNotice,
-  state, pageCovered, message, switcherOpen, setSwitcherOpen, setPanelUp } from "./store"
+  state, pageCovered, message, switcherOpen, setSwitcherOpen, setPanelUp, conversationsOpen, setConversationsOpen, setFocusMessageBox, openedNote, setOpenedNote } from "./store"
 
 const PANEL_MIN = 320
 const PANEL_DEFAULT = 400
@@ -1117,6 +1117,33 @@ export function App() {
     // The panel may have just been un-hidden; a hidden field cannot take focus until it is laid out.
     requestAnimationFrame(() => composerEl?.focus())
   }
+  // The conversations' list and the new conversation in it put the cursor here too.
+  setFocusMessageBox(focusChat)
+  /** mod+N: a new conversation, and the cursor in its message box. (Not before there is a
+   *  conversation, nor while the agent can't be reached: the "+" can't then either.) */
+  const newConversation = () => {
+    if (!state.session || state.connection.status !== "online") return
+    setConversationsOpen(false)
+    act("newSession")
+    focusChat()
+  }
+  /** mod+shift+K: the list of the project's conversations, open or closed. The panel is shown
+   *  and a note's view over the conversation put away first: the list is under the name. */
+  const toggleConversations = () => {
+    if (conversationsOpen()) {
+      // Closed from inside it: the keyboard goes back to the name it drops from, as with Esc.
+      const inside = document.activeElement?.closest(".convo > .menu")
+      setConversationsOpen(false)
+      if (inside) document.querySelector<HTMLElement>(".convo-current")?.focus()
+      return
+    }
+    if (!state.session) return
+    if (openedNote()) setOpenedNote("")
+    openPanel()
+    window.focus()
+    // (A panel just shown is laid out in the next frame; the list's search takes the keyboard.)
+    requestAnimationFrame(() => setConversationsOpen(true))
+  }
   /** mod+shift+C: the page's whole address on the clipboard, said for a moment where hints are. */
   const copyUrl = async () => {
     if (state.page.url && (await copyText(state.page.url))) flashHint("Copied the page's address")
@@ -1130,6 +1157,8 @@ export function App() {
     if (s === "stop") return act("stop")
     if (s === "show-keys") return void setKeysOpen(true)
     if (s === "board") return toggleBoard()
+    if (s === "new-conversation") return newConversation()
+    if (s === "conversations") return toggleConversations()
     // (The board's own, pressed in a live frame: board.tsx has them.)
     if (s.startsWith("board-")) return
     if (s === "focus-url") focusUrl()
@@ -1195,9 +1224,11 @@ export function App() {
       if (e.code === "KeyP") act("toggleBrush")
       else if (e.code === "KeyC") void copyUrl()
       else if (isKey("board", e, mac())) toggleBoard()
+      else if (isKey("conversations", e, mac())) toggleConversations()
       else return
     } else if (mode === "preview") act("toggleReview")
     else if (mode) act("setMode", mode)
+    else if (isKey("new-conversation", e, mac())) newConversation()
     else if (key === "r") act("reload")
     else if (key === "l") focusUrl()
     else if (key === "\\" || e.code === "KeyJ") togglePanel()

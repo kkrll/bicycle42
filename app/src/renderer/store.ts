@@ -29,7 +29,9 @@ const EMPTY: AppState = {
 
 export let b42: Bridge
 export const [state, setState] = createStore<AppState>(EMPTY)
-export const [chat, setChat] = createStore<{ items: ChatItem[] }>({ items: [] })
+/** `loaded`: a reset for the open conversation has come, so `items` is what it holds, not yet
+ *  nothing. Until then an empty list is a conversation on its way, not an empty one. */
+export const [chat, setChat] = createStore<{ items: ChatItem[]; loaded: boolean }>({ items: [], loaded: false })
 
 /** False until main's first snapshot lands, so the window never flashes the connect form. */
 export const [ready, setReady] = createSignal(false)
@@ -108,7 +110,11 @@ export function start(bridge: Bridge): void {
     setState(reconcile(next))
     setReady(true)
     if (openId() === before) return
-    setChat("items", parked?.session === openId() ? parked.items : [])
+    const held = parked?.session === openId()
+    batch(() => {
+      setChat("items", held ? parked!.items : [])
+      setChat("loaded", held)
+    })
     parked = undefined
   })
   bridge.onChat(applyChat)
@@ -150,7 +156,10 @@ export function applyChat(e: ChatEvent): void {
   }
   switch (e.type) {
     case "reset":
-      reset(e.items)
+      batch(() => {
+        reset(e.items)
+        setChat("loaded", true)
+      })
       return
     case "item": {
       const i = indexOf(e.item.id)
@@ -286,6 +295,15 @@ export function expandNotes(): void {
 /** Something of the window's needs the whole window (a picture opened large): the page view,
  *  which paints over the window, is taken away meanwhile. */
 export const [pageCovered, setPageCovered] = createSignal(false)
+/** The open conversation's list of conversations (its name's drop-down) is open. Here, not in the
+ *  list, so its key (mod+shift+K, from the window or the page) can open and close it. */
+export const [conversationsOpen, setConversationsOpen] = createSignal(false)
+
+/** Puts the cursor in the message box, showing the panel first if it is hidden. The window
+ *  (app.tsx) sets it; until then it does nothing. */
+export let focusMessageBox: () => void = () => {}
+export const setFocusMessageBox = (fn: () => void) => void (focusMessageBox = fn)
+
 /** The list of projects, and what it was opened for: "all" from the conversation's "+" (a new
  *  conversation, or another project), "projects" from the project's name (another project). */
 export const [switcherOpen, setSwitcherOpen] = createSignal<false | "all" | "projects">(false)
