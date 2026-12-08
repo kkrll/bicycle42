@@ -16,14 +16,21 @@ import path from "node:path"
 import type { CaptureKind, Checkpoint, ModelRef, Rect } from "../shared/types"
 import { REVIEW_VERSION } from "./review"
 
-/** `pinned`: the conversations kept at the top of the site's list, by id. */
-/** `checkpoints`: the named points of its conversations, to go back to. */
+/** `checkpoints`: the named points of its conversations, to go back to.
+ *  `session`, `bg` and `pinned` are a site's from before the conversation was the project's: read
+ *  once at start into `projects` (core.ts: fromPlaces), and gone from the site after. */
 type Sites = Record<string, { directory: string; session?: string; bg?: string; url?: string; seen?: number; pinned?: string[]; checkpoints?: Checkpoint[] }>
+
+/** What is a project's, whichever of its addresses the page is at; by its folder. `session`: the
+ *  open conversation. `bg`: the background conversation (alt+Enter notes) of each conversation
+ *  that has had one, by that conversation's id. `pinned`: kept at the top of the list, by id. */
+export type Project = { session?: string; bg?: Record<string, string>; pinned?: string[] }
+type Projects = Record<string, Project>
 
 /** What belongs to one agent: its repo, pages and conversations. Folders and conversations of
  *  one agent mean nothing to another. `prefix` goes before a site's origin in the name of its
  *  notes file ("" for the first one, whose files were there before agents were kept apart). */
-export type Space = { folder?: string; lastUrl?: string; defaultModel?: ModelRef; sites: Sites; prefix: string }
+export type Space = { folder?: string; lastUrl?: string; defaultModel?: ModelRef; sites: Sites; projects?: Projects; prefix: string }
 
 /** An agent the app runs over ACP (`connectAgent` in core.ts), kept so it can be gone back to:
  *  which one ("claude", or "custom-…" for a command typed by hand) and the command that starts it;
@@ -64,6 +71,8 @@ export type Settings = {
   /** Key: the site's origin. */
   /** `url` and `seen`: the page last open on the site and when, to come back to with its project. */
   sites: Sites
+  /** See Project. */
+  projects?: Projects
   /** Sites of agents on other computers, opened here: by host as typed, the local port the page
    *  opens (http://127.0.0.1:<it>) and the port and address there it is forwarded from, so after
    *  a restart the same port there is forwarded to the same one here again. */

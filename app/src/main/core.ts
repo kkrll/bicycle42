@@ -14,9 +14,9 @@
 // note status → pins on the page and rows in the window.
 //
 // One site (a page origin in the repo that is open) maps to one folder and has its own notes.
-// The open conversation, and a second "background" one for alt+Enter notes, are the project's:
-// they go along when the page goes to another address of the same repo (`carry`). The same
-// origin in another repo is another site (`placeOf`). A note remembers the
+// The open conversation, the "background" one beside it for alt+Enter notes, and the pinned
+// ones are the project's (the folder's: `projectOf`), whichever of its addresses the page is at.
+// The same origin in another repo is another site (`placeOf`). A note remembers the
 // conversation it was sent to, so switching conversations never moves an older note's status.
 //
 // Nothing here is Electron's. `createCore(host)` is given what the shell around it has (`Host`:
@@ -88,7 +88,7 @@ import { siteAt } from "./site-address"
 import { checkHost, connectSsh, ownerOf, type RemoteMachine } from "./ssh"
 import { opsOf } from "./ops"
 import { createSnapshots, EMPTY_TREE, Refused, type Restore, type Reversal, type Snapshots, type Turn } from "./snapshots"
-import { createStore, type SavedServer, type Settings } from "./store"
+import { createStore, type Project, type SavedServer, type Settings } from "./store"
 import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
 
 type Level = "info" | "warn" | "error"
@@ -225,6 +225,7 @@ export function createCore(host: Host): Core {
   const host_ = host
   const store = createStore(host.dataDir, { log })
   retireServers()
+  fromPlaces()
   const noteShots = createShots(host.dataDir, log)
   /** What each unfinished note sends, on disk: a note waiting its turn, or one to retry, outlives a restart. */
   const outboxFiles = createOutbox(host.dataDir, log)
@@ -449,11 +450,11 @@ export function createCore(host: Host): Core {
       const bare = (v: object): Loose => Object.fromEntries(Object.entries(v).filter(([k]) => k !== "password"))
       const out = (x.servers ?? []).filter(isServer).map(bare)
       if (owns) {
-        const space = { ...(x.folder ? { folder: x.folder } : {}), ...(x.lastUrl ? { lastUrl: x.lastUrl } : {}), ...(x.defaultModel ? { defaultModel: x.defaultModel } : {}), sites: x.sites, prefix: x.prefix ?? "" }
+        const space = { ...(x.folder ? { folder: x.folder } : {}), ...(x.lastUrl ? { lastUrl: x.lastUrl } : {}), ...(x.defaultModel ? { defaultModel: x.defaultModel } : {}), sites: x.sites, ...(x.projects ? { projects: x.projects } : {}), prefix: x.prefix ?? "" }
         const own = out.find((v) => v.id === x.current)
         if (own) own.space = space
         else out.push({ ...bare(x.server ?? {}), space })
-        delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel
+        delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects
         x.sites = {}
         x.prefix = `r${Date.now().toString(36)}~`
       }
@@ -463,6 +464,30 @@ export function createCore(host: Host): Core {
       x.serversRetired = true
     })
     log("info", "OpenCode servers are no longer supported: the saved ones were put aside")
+  }
+
+  /** Settings from before the conversation was the project's, when each site had its own open
+   *  conversation, background one and pins: each project takes the open conversation (and its
+   *  background one) of its site seen last that had one, which is the one it would have opened
+   *  on, and the pins of all of them. Every agent's, not only the one in use. */
+  function fromPlaces() {
+    const s = store.settings()
+    const spaces = [s, ...(s.servers ?? []).flatMap((x) => (x.space ? [x.space] : []))]
+    const old = (sp: { sites: Settings["sites"] }) => Object.values(sp.sites ?? {}).some((e) => e.session || e.bg || e.pinned)
+    if (!spaces.some(old)) return
+    store.update(() => {
+      for (const sp of spaces.filter(old)) {
+        const projects = (sp.projects ??= {})
+        for (const e of Object.values(sp.sites).sort((a, b) => (b.seen ?? 0) - (a.seen ?? 0))) {
+          const p = (projects[e.directory] ??= {})
+          if (e.session) p.session ??= e.session
+          if (e.session && e.bg) (p.bg ??= {})[e.session] ??= e.bg
+          if (e.pinned) p.pinned = [...new Set([...(p.pinned ?? []), ...e.pinned])]
+          delete e.session, delete e.bg, delete e.pinned
+          if (!Object.keys(p).length) delete projects[e.directory]
+        }
+      }
+    })
   }
 
   // ── state ───────────────────────────────────────────────────────────────────────────────────────
@@ -545,11 +570,44 @@ export function createCore(host: Host): Core {
   /** What is saved of a place, whatever became of its folder. */
   const placeEntry = (place: string) => store.settings().sites[place]
   /** What is saved of a place that has a folder to work in. One whose folder is not on this
-   *  agent (`missingFolder`) has none until a folder is chosen; its entry is kept as it is, with
-   *  its conversation and what was pinned, since the folder may only be away. */
+   *  agent (`missingFolder`) has none until a folder is chosen; its entry is kept as it is, and
+   *  its project's conversation and what was pinned, since the folder may only be away. */
   const siteSettings = (origin: string) => {
     const entry = placeEntry(origin)
     return entry && entry.directory !== missingFolder ? entry : undefined
+  }
+
+  /** The conversations of the project a place works in (store.ts: Project): every address of
+   *  the project has the same, so the conversation goes on wherever the page goes in it (another
+   *  port, the live site, a sign-in page and back). Each address keeps its own notes. */
+  const projectOf = (place: string) => {
+    const entry = siteSettings(place)
+    return entry ? store.settings().projects?.[entry.directory] : undefined
+  }
+  /** The project's open conversation, and the background one beside it. */
+  const mainOf = (place: string) => projectOf(place)?.session
+  const bgOf = (place: string) => {
+    const p = projectOf(place)
+    return p?.session ? p.bg?.[p.session] : undefined
+  }
+  /** Changes what is saved of a project, by its folder; what is left empty goes. */
+  function setProject(directory: string, change: (p: Project) => void) {
+    store.update((x) => {
+      const p = ((x.projects ??= {})[directory] ??= {})
+      change(p)
+      if (p.bg && !Object.keys(p.bg).length) delete p.bg
+      if (p.pinned && !p.pinned.length) delete p.pinned
+      if (!Object.keys(p).length) delete x.projects[directory]
+    })
+  }
+  /** The project whose open conversation, or whose open conversation's background one, `id` is,
+   *  and which of the two: the lane the notes waiting for it are in. */
+  function laneOf(id: string): { directory: string; lane: Lane } | undefined {
+    for (const [directory, p] of Object.entries(store.settings().projects ?? {})) {
+      if (p.session === id) return { directory, lane: "main" }
+      if (p.session && p.bg?.[p.session] === id) return { directory, lane: "bg" }
+    }
+    return undefined
   }
 
   /** Where the app is before any page is open, once a repo is: a site of its own in every way
@@ -863,20 +921,22 @@ export function createCore(host: Host): Core {
     if (!s.current) return store.update((x) => void ((x.current = id), (x.prefix ??= "")))
     store.update((x) => {
       const out = x.servers?.find((v) => v.id === x.current)
-      if (out) out.space = { ...(x.folder ? { folder: x.folder } : {}), ...(x.lastUrl ? { lastUrl: x.lastUrl } : {}), ...(x.defaultModel ? { defaultModel: x.defaultModel } : {}), sites: x.sites, prefix: x.prefix ?? "" }
+      if (out) out.space = { ...(x.folder ? { folder: x.folder } : {}), ...(x.lastUrl ? { lastUrl: x.lastUrl } : {}), ...(x.defaultModel ? { defaultModel: x.defaultModel } : {}), sites: x.sites, ...(x.projects ? { projects: x.projects } : {}), prefix: x.prefix ?? "" }
       const into = x.servers?.find((v) => v.id === id)
       const space = into?.space ?? { sites: {}, prefix: `${id}~` }
       delete into?.space
-      delete x.folder, delete x.lastUrl, delete x.defaultModel
+      delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects
       if (space.folder) x.folder = space.folder
       if (space.lastUrl) x.lastUrl = space.lastUrl
       if (space.defaultModel) x.defaultModel = space.defaultModel
+      if (space.projects) x.projects = space.projects
       x.sites = space.sites
       x.prefix = space.prefix
       x.current = id
     })
     // Nothing loaded belongs here: notes still in flight on the other agent are read again when it is gone back to.
     sites.clear()
+    saidOnDisk.clear()
     owners.clear()
     outbox.clear()
     site = undefined
@@ -1095,11 +1155,10 @@ export function createCore(host: Host): Core {
       if (!s) sites.set(origin, (s = { origin, review: createReview(store.loadReview(reviewKey(origin))) }))
       site = s
       adopt(origin)
-      if (from && from !== s) carry(from.origin, origin)
-      const saved = siteSettings(origin)
-      same = !!from && from !== s && !!session && saved?.session === session.id
-      if (saved?.session) owners.set(saved.session, origin)
-      if (saved?.bg) owners.set(saved.bg, origin)
+      const main = mainOf(origin)
+      same = !!from && from !== s && !!session && main === session.id
+      if (main) owners.set(main, origin)
+      if (bgOf(origin)) owners.set(bgOf(origin)!, origin)
       for (const id of s.review.sessions()) owners.set(id, origin)
     }
     // The page is at another address of the same project: its conversation goes on as it is,
@@ -1116,61 +1175,36 @@ export function createCore(host: Host): Core {
     void openSite()
   }
 
-  /** A place seen for the first time works in the repo that is open. The first site opened also
-   *  takes over the conversation held before any page was (where the agent may just have been
-   *  asked to start it), so that it goes on beside the page. */
+  /** A place seen for the first time works in the repo that is open. Its conversation is the
+   *  repo's, so the first site opened goes on in the one held before any page was (where the
+   *  agent may just have been asked to start it). */
   function adopt(origin: string) {
     const folder = repoFolder()
     if (!folder) return
     if (placeEntry(origin)) return
-    const home = addressOf(origin) ? placeIn(folder, "") : undefined
-    const moved = home ? placeEntry(home)?.session : undefined
-    store.update((x) => {
-      x.sites[origin] = { directory: folder, ...(moved ? { session: moved } : {}) }
-      if (moved) delete x.sites[home!]?.session, delete x.sites[home!]?.bg
-    })
+    store.update((x) => void (x.sites[origin] = { directory: folder }))
   }
 
-  /** The conversation is the project's, not the address's: a page that goes to another address
-   *  (another port, the live site, a sign-in page and back) takes the open conversation, and its
-   *  background one, along. Each address keeps its own notes. `spare`: only to a place that has
-   *  none. Between projects nothing is taken. */
-  function carry(from: string, to: string, spare = false) {
-    const a = siteSettings(from)
-    const b = siteSettings(to)
-    if (!a?.session || !b || a.directory !== b.directory || b.session === a.session || (spare && b.session)) return
-    store.update((x) => {
-      const entry = x.sites[to]
-      if (!entry) return
-      entry.session = a.session
-      if (a.bg) entry.bg = a.bg
-      else delete entry.bg
-    })
-  }
-
-  /** The sites a conversation's notes are at, the one on screen first: a conversation that went
-   *  along from one address to another (carry) has notes at each. */
+  /** The sites a conversation's notes are at, the one on screen first: a conversation goes on
+   *  from one address of its project to another, so it has notes at each. */
   function sitesOf(id: string): Site[] {
     const owner = sites.get(owners.get(id) ?? "")
     const all = [...sites.values()].filter((s) => s === owner || s.review.sessions().includes(id))
     return all.sort((a, b) => Number(b === site) - Number(a === site) || Number(b === owner) - Number(a === owner))
   }
 
-  /** "storefront" from "/home/dev/code/storefront". */
-  const folderName = (directory: string) => directory.replace(/\/+$/, "").split("/").pop() || directory
-
   /** Opens the current site's conversation, creating one the first time. Needs a connection and a
    *  folder; without either it waits for whichever command supplies it. Opens run one after
    *  another: a second caller arriving mid-open finds the conversation the first one made, instead
-   *  of making its own. */
-  function openSite(): Promise<void> {
-    const run = opening.then(openSiteNow)
+   *  of making its own. `known`: the conversation as the agent just said it is, not asked again. */
+  function openSite(known?: SessionSummary): Promise<void> {
+    const run = opening.then(() => openSiteNow(known))
     opening = run.catch(() => undefined)
     return run
   }
   let opening: Promise<void> = Promise.resolve()
 
-  async function openSiteNow() {
+  async function openSiteNow(known?: SessionSummary) {
     const b = backend
     const s = site
     const saved = s && placeEntry(s.origin)
@@ -1188,23 +1222,20 @@ export function createCore(host: Host): Core {
     }
     if (missingFolder === saved.directory) missingFolder = undefined
     try {
-      let current = saved.session ? await b.session(saved.session) : null
+      const main = mainOf(s.origin)
+      let current = main ? (known?.id === main ? known : await b.session(main)) : null
       // A new conversation starts on the model the person chose: while that is being asked,
       // none is made. setDefaultModel comes back here.
       if (!current && modelChoice) return
       if (!current) {
         current = await b.createSession({
           directory: saved.directory,
-          title: placeholderTitle(addressOf(s.origin) ? new URL(addressOf(s.origin)).host : folderName(saved.directory)),
+          title: placeholderTitle(),
           ...(defaultModel() ? { model: defaultModel() } : {}),
         })
-        store.update((x) => {
-          const entry = x.sites[s.origin]
-          // A new conversation gets a new background one on demand; the old one belonged to the old.
-          if (entry) (entry.session = current!.id), delete entry.bg
-        })
-        // The page went to another address meanwhile: this is its conversation too, not one more.
-        if (site && site !== s) carry(s.origin, site.origin, true)
+        // The project's at once: the page at another address of it meanwhile opens this one too.
+        // Its background one is made on demand (each conversation has its own).
+        setProject(saved.directory, (p) => void (p.session = current!.id))
       }
       // The app has one mode, Build. A conversation left in another one (by an older version, or by
       // OpenCode itself) is put back, or notes would be planned and never made.
@@ -1213,12 +1244,21 @@ export function createCore(host: Host): Core {
       }
       if (backend !== b || site !== s) return
       owners.set(current.id, s.origin)
+      // Another conversation comes on screen once what was said in it has come (or a moment has
+      // passed): the window swaps the one for the other once, with no empty one in between. It
+      // keeps a reset that comes before the conversation's id, until the id comes.
+      if (session?.id !== current.id) {
+        await Promise.race([openChat(current.id), sleep(400)])
+        if (backend !== b || site !== s) return
+        // Named meanwhile, by what was first said in it (autoName).
+        const now = sessions.find((x) => x.id === current!.id)
+        if (now) current = { ...current, title: now.title }
+      } else void openChat(current.id)
       session = current
       void warm(saved.directory)
       push()
       void refreshRepo()
       void refreshSessions()
-      void openChat(current.id)
       void settle(s)
     } catch (err) {
       log("warn", "can't open the conversation", say(err))
@@ -1295,16 +1335,18 @@ export function createCore(host: Host): Core {
   /** What a saved agent is called: the reviewer's name, else its own. */
   const serverCalled = (x: SavedServer) => describe(x).name
 
-  /** The site's conversations as the list shows them: the ones not put away, the pinned first,
-   *  each with the count and the words of the notes it was sent (the background conversation's
-   *  count with the conversation it runs beside). */
+  /** The project's conversations as the list shows them: the ones not put away, the pinned
+   *  first, each with the count and the words of the notes it was sent at any of the project's
+   *  addresses (a background conversation's with the conversation it runs beside). */
   function listed(): SessionSummary[] {
     const saved = site && siteSettings(site.origin)
-    // Pinned at any address of the project: the list is the project's.
-    const pinned = new Set(saved ? Object.values(store.settings().sites).flatMap((x) => (x.directory === saved.directory ? (x.pinned ?? []) : [])) : [])
+    const project = saved ? store.settings().projects?.[saved.directory] : undefined
+    const pinned = new Set(project?.pinned ?? [])
+    const beside = new Map(Object.entries(project?.bg ?? {}).map(([main, bg]) => [bg, main]))
     const said = new Map<string, string[]>()
-    for (const n of site?.review.said() ?? []) {
-      const id = n.session === saved?.bg && saved.session ? saved.session : n.session
+    const places = saved ? Object.keys(store.settings().sites).filter((place) => placeEntry(place)?.directory === saved.directory) : []
+    for (const n of places.flatMap(saidAt)) {
+      const id = beside.get(n.session) ?? n.session
       said.set(id, [...(said.get(id) ?? []), n.text])
     }
     const all = sessions
@@ -1318,6 +1360,18 @@ export function createCore(host: Host): Core {
         }
       })
     return [...all.filter((x) => x.pinned), ...all.filter((x) => !x.pinned)]
+  }
+
+  /** What was said in a place's notes: from memory when the place is open this run, else from its
+   *  notes on disk, read once (a place not opened is not changed). */
+  const saidOnDisk = new Map<string, Array<{ session: string; text: string }>>()
+  function saidAt(place: string) {
+    const open = sites.get(place)
+    if (open) return open.review.said()
+    const key = reviewKey(place)
+    let said = saidOnDisk.get(key)
+    if (!said) saidOnDisk.set(key, (said = createReview(store.loadReview(key)).said()))
+    return said
   }
 
   /** A conversation has a new name: here at once, without waiting for the agent to say so. */
@@ -1352,25 +1406,20 @@ export function createCore(host: Host): Core {
     const s = site
     if (!s) return
     const next = sessions.find((x) => x.id !== id && !x.archived)
-    store.update((x) => {
-      const entry = x.sites[s.origin]
-      if (!entry || entry.session !== id) return
-      if (next) entry.session = next.id
-      else delete entry.session
-      delete entry.bg
-    })
+    const directory = siteSettings(s.origin)?.directory
+    if (directory)
+      setProject(directory, (p) => {
+        if (p.session !== id) return
+        if (next) p.session = next.id
+        else delete p.session
+      })
     session = null
     await openSite()
   }
 
   function unpin(id: string) {
-    store.update((x) => {
-      for (const entry of Object.values(x.sites)) {
-        if (!entry.pinned?.includes(id)) continue
-        entry.pinned = entry.pinned.filter((p) => p !== id)
-        if (!entry.pinned.length) delete entry.pinned
-      }
-    })
+    for (const [directory, p] of Object.entries(store.settings().projects ?? {}))
+      if (p.pinned?.includes(id)) setProject(directory, (p) => void (p.pinned = p.pinned!.filter((x) => x !== id)))
   }
 
   async function refreshSessions() {
@@ -1454,18 +1503,18 @@ export function createCore(host: Host): Core {
   /** A conversation was deleted on the agent. Its notes fail (with a way forward), and if it was
    *  the one on screen, the site gets a fresh one so the next note has somewhere to go. */
   function sessionGone(id: string) {
-    const origin = owners.get(id)
-    const s = origin ? sites.get(origin) : undefined
-    if (!origin || !s) return
-    if (s.review.gone(id)) changed(s)
-    const saved = siteSettings(origin)
-    if (saved?.bg === id) store.update((x) => void delete x.sites[origin]?.bg)
-    if (saved?.session !== id) return
-    store.update((x) => {
-      const entry = x.sites[origin]
-      if (entry) delete entry.session, delete entry.bg
-    })
-    if (s !== site) return
+    // Its notes fail at every address they were made at.
+    for (const s of sitesOf(id)) if (s.review.gone(id)) changed(s)
+    let open = false
+    for (const [directory, p] of Object.entries(store.settings().projects ?? {})) {
+      if (p.session !== id && !p.bg?.[id] && !Object.values(p.bg ?? {}).includes(id)) continue
+      open ||= p.session === id && !!site && siteSettings(site.origin)?.directory === directory
+      setProject(directory, (p) => {
+        if (p.session === id) delete p.session
+        if (p.bg) p.bg = Object.fromEntries(Object.entries(p.bg).filter(([main, bg]) => main !== id && bg !== id))
+      })
+    }
+    if (!open) return
     session = null
     push()
     void openSite()
@@ -1522,7 +1571,7 @@ export function createCore(host: Host): Core {
           if (e.status === "started") (starting = true), push()
           else void started(e.session, e.status === "succeeded")
         }
-        // Every address the conversation has notes at (it goes along with the page: carry), the
+        // Every address the conversation has notes at (it is the project's, at each address), the
         // one on screen first: the turn's pictures and files are shown there.
         const at = sitesOf(e.session)
         const s = at[0]
@@ -2489,12 +2538,13 @@ export function createCore(host: Host): Core {
     const saved = siteSettings(s.origin)
     if (!saved) throw new Error("Pick this site's folder first.")
     if (s === site && !session) await openSite()
-    const main = siteSettings(s.origin)?.session
+    const main = mainOf(s.origin)
     if (!main) throw new Error("No conversation is open for this site.")
     if (lane === "main") return main
-    const known = siteSettings(s.origin)?.bg
+    const known = bgOf(s.origin)
     if (known && (await backend.session(known))) return known
-    let pending = backgrounds.get(s.origin)
+    // One per conversation, whichever address its notes come from.
+    let pending = backgrounds.get(main)
     if (!pending) {
       const b = backend
       pending = (async () => {
@@ -2506,11 +2556,11 @@ export function createCore(host: Host): Core {
           ...(parent?.model ? { model: parent.model } : {}),
         })
         owners.set(made.id, s.origin)
-        store.update((x) => void (x.sites[s.origin] && (x.sites[s.origin]!.bg = made.id)))
+        setProject(saved.directory, (p) => void ((p.bg ??= {})[main] = made.id))
         return made.id
       })()
-      backgrounds.set(s.origin, pending)
-      void pending.catch(() => undefined).finally(() => backgrounds.delete(s.origin))
+      backgrounds.set(main, pending)
+      void pending.catch(() => undefined).finally(() => backgrounds.delete(main))
     }
     return pending
   }
@@ -2581,16 +2631,31 @@ export function createCore(host: Host): Core {
   const UNDO_CONFIRM = "yes"
   const quoted = (text: string) => JSON.stringify(text.length > 60 ? `${text.slice(0, 59)}…` : text)
 
-  /** Makes `id` the site's conversation and opens it. */
-  async function switchTo(id: string) {
+  /** Nothing has been said in a conversation yet: no message of the reviewer's in it, no note sent
+   *  to it or on its way, nothing waiting for it at the agent. One named by a person counts as
+   *  used. */
+  async function unsaid(b: Backend, c: SessionSummary): Promise<boolean> {
+    if (c.busy || !isPlaceholder(c.title)) return false
+    // Its background notes were said in it too.
+    if (Object.values(store.settings().projects ?? {}).some((p) => p.bg?.[c.id])) return false
+    const of = laneOf(c.id)
+    const mine = (s: Site) => of?.lane === "main" && placeEntry(s.origin)?.directory === of.directory
+    for (const s of sites.values()) {
+      if (s.review.sessions().includes(c.id)) return false
+      if (mine(s) && s.review.rows().some((r) => r.lane === "main" && r.status !== "done" && r.status !== "failed")) return false
+    }
+    if ((await b.waiting(c.id)).length) return false
+    return !(await b.transcript(c.id)).items.some((i) => i.kind === "user")
+  }
+
+  /** Makes `id` the project's conversation and opens it. The one on screen stays until this one
+   *  has been read (openSiteNow). `known`: as the agent just said it is. */
+  async function switchTo(id: string, known?: SessionSummary) {
     const s = site
-    if (!s || !siteSettings(s.origin)) return
-    store.update((x) => {
-      const entry = x.sites[s.origin]
-      if (entry && entry.session !== id) (entry.session = id), delete entry.bg
-    })
-    session = null
-    await openSite()
+    const directory = s && siteSettings(s.origin)?.directory
+    if (!directory) return
+    setProject(directory, (p) => void (p.session = id))
+    await openSite(known)
   }
 
   type Builtin = (b: Backend, current: SessionSummary, args: string, options?: SendOptions) => Promise<CommandResult | void>
@@ -3207,7 +3272,7 @@ export function createCore(host: Host): Core {
       store.update((x) => {
         x.servers = (x.servers ?? []).filter((v) => v.id !== id)
         // Not connected, and it was the one last in use: what is here was its own.
-        if (x.current === id) delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel, (x.sites = {})
+        if (x.current === id) delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects, (x.sites = {})
       })
       push()
     },
@@ -3401,11 +3466,10 @@ export function createCore(host: Host): Core {
       // on by itself later: the app's own queue (the notes waiting for their turn) is pumped again
       // on every reconnect and restart, and any prompt wakes the agent's.
       // The app's first: the end of the run, or a cancel below, pumps the lane again.
-      const origin = owners.get(id)
-      const s = origin ? sites.get(origin) : undefined
-      const saved = origin ? siteSettings(origin) : undefined
-      const lane: Lane | undefined = saved?.session === id ? "main" : saved?.bg === id ? "bg" : undefined
-      if (s && lane && s.review.cancelHeld(lane)) changed(s)
+      // At every address of the project: a note waiting at another one would go by itself when
+      // the page is back there.
+      const of = laneOf(id)
+      for (const s of sites.values()) if (of && placeEntry(s.origin)?.directory === of.directory && s.review.cancelHeld(of.lane)) changed(s)
       // Then the run: interrupting first leaves the agent's queue parked, so nothing in it is
       // delivered while it is emptied.
       const stopped = await b.stop(id)
@@ -3420,20 +3484,20 @@ export function createCore(host: Host): Core {
     },
     async newSession() {
       const s = site
-      if (!s || !siteSettings(s.origin)) throw new Error("Pick this site's folder first.")
-      need()
-      store.update((x) => {
-        const entry = x.sites[s.origin]
-        if (entry) delete entry.session, delete entry.bg
-      })
-      session = null
+      const directory = s && siteSettings(s.origin)?.directory
+      if (!directory) throw new Error("Pick this site's folder first.")
+      const b = need()
+      // Nothing said in the open one yet: it is the new one (no pile of empty conversations).
+      if (session && (await unsaid(b, session))) return
+      setProject(directory, (p) => void delete p.session)
       await openSite()
     },
     async openSession(id) {
       const s = site
       if (!s || !siteSettings(s.origin)) return
-      if (!(await need().session(id))) throw new Error("That conversation no longer exists.")
-      await switchTo(id)
+      const known = await need().session(id)
+      if (!known) throw new Error("That conversation no longer exists.")
+      await switchTo(id, known)
     },
     async refreshSessions() {
       await refreshSessions()
@@ -3453,7 +3517,8 @@ export function createCore(host: Host): Core {
       const s = site
       if (typeof id !== "string" || !id || !s) return
       unpin(id)
-      if (pinned) store.update((x) => void (x.sites[s.origin] && (x.sites[s.origin]!.pinned = [...(x.sites[s.origin]!.pinned ?? []), id])))
+      const directory = siteSettings(s.origin)?.directory
+      if (pinned && directory) setProject(directory, (p) => void (p.pinned = [...(p.pinned ?? []), id]))
       push()
     },
     async archiveSession(id, archived) {
@@ -3473,8 +3538,7 @@ export function createCore(host: Host): Core {
       unpin(id)
       // The agent says so too (sessionGone); by then the site has moved on, so that it goes to
       // the conversation before this one and not to a new one.
-      const owner = sites.get(owners.get(id) ?? "")
-      if (owner?.review.gone(id)) changed(owner)
+      for (const s of sitesOf(id)) if (s.review.gone(id)) changed(s)
       const open = session?.id === id
       if (open) await leave(id)
       sessions = sessions.filter((x) => x.id !== id)

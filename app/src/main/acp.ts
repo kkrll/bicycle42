@@ -1073,8 +1073,9 @@ export function createAcp(opts: AcpOptions): Acp {
   /** Conversations loaded in the agent and idle for long are let go there: Claude Code's adapter
    *  runs a program per loaded conversation (a quarter of a gigabyte each), for as long as it is
    *  loaded. What the app has of one stays as it is, and it is taken up again (`attach`, without
-   *  its history read again) when it is next read or sent to. Never the one used last (the one on
-   *  screen), one with anything under way or waiting, or one whose program runs a command. */
+   *  its history read again) when it is next read or sent to. Never the one used last, the one
+   *  read last (the one on screen, though a background note may have finished in another since),
+   *  one with anything under way or waiting, or one whose program runs a command. */
   function letGoIdle() {
     const p = proc
     if (!p || !has("close") || !has("resume")) return
@@ -1082,7 +1083,7 @@ export function createAcp(opts: AcpOptions): Acp {
     const last = loaded.reduce<Conv | undefined>((a, c) => (a && a.used >= c.used ? a : c), undefined)
     const now = Date.now()
     for (const c of loaded) {
-      if (c === last || now - c.used < timing.idle) continue
+      if (c === last || c.id === shown || now - c.used < timing.idle) continue
       if (c.busy || c.running || c.queue.length || c.loading || c.turn || c.unasked || c.stale || c.keeps === p.gen) continue
       if ([...permissionsPending.values(), ...questionsPending.values()].some((x) => x.session === c.id)) continue
       c.attached = 0
@@ -1096,6 +1097,8 @@ export function createAcp(opts: AcpOptions): Acp {
     }
   }
   let idleTimer: ReturnType<typeof setInterval> | undefined
+  /** The conversation last read whole (`transcript`): the one the window shows. */
+  let shown: string | undefined
 
   /** The agent said something with no message of ours under way: end that turn as `finish`
    *  would, once it is over. */
@@ -1886,6 +1889,7 @@ export function createAcp(opts: AcpOptions): Acp {
     async transcript(id) {
       const c = conv(id)
       c.used = Date.now()
+      shown = id
       const now = () => ({
         items: copy(c.items),
         permissions: [...permissionsPending.values()].filter((p) => p.session === id).map((p) => p.ask),

@@ -193,7 +193,7 @@ test("transcript after the agent is started again: session/load's replay gives t
   assert.equal(fake.calls.filter((c) => c.method === "session/load").length, 1)
 })
 
-test("idle conversations are let go in the agent, but not the one used last nor one whose program runs a command; one let go is shown as it was and taken up without being read again", async () => {
+test("idle conversations are let go in the agent, but not the one used last, the one on screen, nor one whose program runs a command; one let go is shown as it was and taken up without being read again", async () => {
   const fake = fakeAgent()
   fake.capabilities = { ...fake.capabilities, sessionCapabilities: { ...(fake.capabilities.sessionCapabilities as object), close: {}, resume: {} } }
   fake.onPrompt = async (turn) => {
@@ -226,6 +226,19 @@ test("idle conversations are let go in the agent, but not the one used last nor 
     assert.equal(fake.calls.filter((c) => c.method === "session/load").length, 0, "its history is not read again")
     await backend.prompt(idle, { text: "again" })
     await until(() => of(events, "run").filter((e) => e.session === idle && e.status === "succeeded").length === 2)
+
+    // The one read last is the one on screen: kept, though another was used after it (a
+    // background note that finished there).
+    const resumed = () => fake.calls.filter((c) => c.method === "session/resume" && c.params.sessionId === last).length
+    const before = resumed()
+    await backend.transcript(last)
+    // (Let go meanwhile, while another was used: taken up again.)
+    if (closed().includes(last)) await until(() => resumed() > before)
+    const upTo = closed().length
+    await backend.prompt(idle, { text: "later" })
+    await until(() => of(events, "run").filter((e) => e.session === idle && e.status === "succeeded").length === 3)
+    await sleep(200)
+    assert.deepEqual(closed().slice(upTo), [], `not the one on screen (${last})`)
   } finally {
     Object.assign(timing, was)
   }

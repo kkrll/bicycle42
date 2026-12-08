@@ -1,15 +1,15 @@
 // What a conversation is called.
 //
-// A conversation is made before anything is said in it, so it starts with a placeholder: where
-// it is ("Review · localhost:3000"). The first thing the reviewer says names it: the words of
-// the note, or of the message. A name a person gave (/rename, or the list) is never replaced:
-// only a placeholder is.
+// A conversation is made before anything is said in it, so it starts with a placeholder: "New
+// conversation" (before, where it was: "Review · localhost:3000"; it is the project's now, not
+// an address's). The first thing the reviewer says names it: the words of the note, or of the
+// message. A name a person gave (/rename, or the list) is never replaced: only a placeholder is.
 
-const PLACEHOLDER = /^Review · /
+const PLACEHOLDER = /^(Review · |New conversation$)/
 const MAX = 56
 
 /** The name a new conversation has until something is said in it. */
-export const placeholderTitle = (where: string) => `Review · ${where}`
+export const placeholderTitle = () => "New conversation"
 
 /** A name nobody chose: the placeholder, or none. */
 export const isPlaceholder = (title: string) => !title.trim() || PLACEHOLDER.test(title)

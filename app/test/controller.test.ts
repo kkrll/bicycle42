@@ -440,6 +440,174 @@ test("the conversation is the project's: the page at another address keeps it on
   }
 })
 
+/** An alt+Enter note: it goes to the background conversation beside the open one. */
+const bgNote = (h: H, id: string, text: string) =>
+  h.page.message({ type: "note", note: { id, text, url: `${SITE}/`, viewport: { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: { x: 1, y: 2, w: 3, h: 4 }, lane: "bg" } })
+/** The notes of the first address (SITE), as they are on disk: what is there while the page is at another. */
+const notesOnDisk = (h: H) => {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(h.dir, "reviews", `${encodeURIComponent(SITE)}.json`), "utf8")) as { notes: { n: number; status: string }[] }
+    return saved.notes.map((n) => `${n.n}:${n.status}`).join(" ")
+  } catch {
+    return "" // not written yet
+  }
+}
+
+test("the background conversation is the conversation's: made at one address, it is the one at another, and it is there again after another conversation was looked at", async () => {
+  const h = await boot()
+  const LIVE = "https://live.example"
+  try {
+    const first = await h.ready()
+    h.page.load(`${LIVE}/`)
+    await until(() => h.snap().site?.origin === LIVE)
+    bgNote(h, "bg1", "made at the second address")
+    await until(() => h.w.prompts.length === 1)
+    const bg = h.w.prompts[0]!.session
+    assert.notEqual(bg, first)
+    await turn(h, bg)
+
+    // Back at the first address: the same background conversation, not a second one.
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+    bgNote(h, "bg2", "made at the first address")
+    await until(() => h.w.prompts.length === 2)
+    assert.deepEqual([h.w.prompts[1]!.session, h.w.creates], [bg, 2])
+    await turn(h, bg)
+
+    // Another conversation looked at, and this one come back to: its background one still.
+    await h.cmd("newSession")
+    await until(() => !!h.snap().session && h.snap().session!.id !== first)
+    await h.cmd("openSession", first)
+    await until(() => h.snap().session?.id === first)
+    bgNote(h, "bg3", "after looking at another")
+    await until(() => h.w.prompts.length === 3)
+    assert.deepEqual([h.w.prompts[2]!.session, h.w.creates], [bg, 3])
+  } finally {
+    await h.close()
+  }
+})
+
+test("settings from before, when each address had its own conversation: the project takes the one of the address seen last, its background one, and every pin", async () => {
+  const OTHER = folder("other")
+  const LIVE = "https://live.example"
+  const sites = {
+    [SITE]: { directory: REPO, session: "s_old", bg: "s_oldbg", pinned: ["s_a"], seen: 1 },
+    [`${LIVE}#1`]: { directory: REPO, session: "s_new", bg: "s_newbg", pinned: ["s_b", "s_a"], url: `${LIVE}/`, seen: 5 },
+    "b42:repo#1": { directory: REPO, session: "s_home" },
+    [`${SITE}#2`]: { directory: OTHER, session: "s_other", seen: 9 },
+  }
+  const h = await boot({ settings: { version: 1, folder: REPO, lastUrl: `${LIVE}/`, sites } })
+  try {
+    await sleep(400) // the store's debounce
+    const saved = settingsOf(h)
+    assert.deepEqual(saved.projects, {
+      [REPO]: { session: "s_new", bg: { s_new: "s_newbg", s_old: "s_oldbg" }, pinned: ["s_b", "s_a"] },
+      [OTHER]: { session: "s_other" },
+    })
+    const { seen: _, ...live } = saved.sites[`${LIVE}#1`]
+    assert.deepEqual(live, { directory: REPO, url: `${LIVE}/` }, "what stays the address's")
+    assert.deepEqual(saved.sites["b42:repo#1"], { directory: REPO })
+  } finally {
+    await h.close()
+  }
+})
+
+test("a new conversation asked for while the page goes to another address of the project is the one the page has there", async () => {
+  const h = await boot()
+  const LIVE = "https://live.example"
+  try {
+    const first = await h.ready()
+    await h.cmd("renameSession", first, "Used")
+    h.page.load(`${LIVE}/`)
+    await until(() => h.snap().site?.origin === LIVE)
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+    const asked = h.cmd("newSession")
+    h.page.load(`${LIVE}/`)
+    await asked
+    await until(() => h.snap().site?.origin === LIVE && !!h.snap().session && h.snap().session!.id !== first)
+    const made = h.snap().session!.id
+    assert.equal(h.w.creates, 2)
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+    await sleep(50)
+    assert.deepEqual([h.snap().session?.id, h.w.creates], [made, 2])
+  } finally {
+    await h.close()
+  }
+})
+
+test("a new conversation is not made while nothing is said in the open one", async () => {
+  const h = await boot()
+  try {
+    const first = await h.ready()
+    await h.cmd("newSession")
+    await sleep(50)
+    assert.deepEqual([h.snap().session?.id, h.w.creates], [first, 1], "the open one is the new one")
+    h.note("now something is said")
+    await until(() => h.w.prompts.length === 1)
+    await h.cmd("newSession")
+    await until(() => !!h.snap().session && h.snap().session!.id !== first)
+    assert.equal(h.w.creates, 2)
+  } finally {
+    await h.close()
+  }
+})
+
+test("Stop and a deleted conversation reach every address: the notes waiting or at work at another one stop or fail too, and nothing goes by itself when the page is back there", async () => {
+  const h = await boot()
+  const LIVE = "https://live.example"
+  try {
+    const first = await h.ready()
+    h.note("a")
+    h.note("b")
+    await until(() => h.notes() === "1:working 2:queued" && h.w.prompts.length === 1)
+    h.page.load(`${LIVE}/`)
+    await until(() => h.snap().site?.origin === LIVE && h.snap().session?.id === first)
+    await h.cmd("stop")
+    await until(() => notesOnDisk(h) === "1:failed 2:failed")
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+    await sleep(150)
+    assert.equal(h.notes(), "1:failed 2:failed")
+    assert.equal(h.w.prompts.length, 1, "the waiting note did not go by itself")
+
+    // Deleted from the other address while a note is at work here: it fails here too.
+    await h.cmd("retryNote", h.snap().review.notes[0]!.id)
+    await until(() => h.notes() === "1:working 2:failed" && h.w.prompts.length === 2)
+    h.page.load(`${LIVE}/`)
+    await until(() => h.snap().site?.origin === LIVE)
+    await h.cmd("deleteSession", first)
+    await until(() => notesOnDisk(h).startsWith("1:failed"))
+  } finally {
+    await h.close()
+  }
+})
+
+test("another conversation comes on screen in one swap: what was said in it reaches the window before the window is told it is open", async () => {
+  const h = await boot()
+  try {
+    const first = await h.ready()
+    h.note("said in the first")
+    await until(() => h.w.prompts.length === 1)
+    await turn(h, first)
+    await h.cmd("newSession")
+    await until(() => !!h.snap().session && h.snap().session!.id !== first)
+    const from = h.shell.sent.length
+    await h.cmd("openSession", first)
+    const opens = ([k, v]: [string, unknown]) => k === "state" && (v as AppState).session?.id === first
+    await until(() => h.shell.sent.slice(from).some(opens))
+    const sent = h.shell.sent.slice(from)
+    const reset = sent.findIndex(([k, v]) => k === "chat" && (v as ChatEvent).type === "reset" && (v as ChatEvent & { session: string }).session === first)
+    const told = sent.findIndex(opens)
+    assert.ok(reset >= 0 && told > reset, `the reset (${reset}) before the state that opens it (${told})`)
+    const items = (sent[reset]![1] as ChatEvent & { items: { kind: string }[] }).items
+    assert.ok(items.some((i) => i.kind === "user"), "with what was said in it")
+  } finally {
+    await h.close()
+  }
+})
+
 test("setDirectory: the site on screen goes to the folder with its notes, unless the folder has this address already", async () => {
   const h = await boot()
   const [MOVED, OTHER] = [folder("moved"), folder("other")]
@@ -492,7 +660,7 @@ test("a project whose folder is gone, at an address another project had first: t
   const reviews = { [SITE]: note("firsts"), [`${SITE}#2`]: note("seconds") }
   const shown = (h: { snap(): AppState }) => [h.snap().site, h.snap().missingFolder, h.snap().session, h.snap().review.notes.map((n) => n.text)]
   let h = await boot({ settings: { version: 1, folder: GONE, lastUrl: `${SITE}/about`, sites }, reviews })
-  let saved: { folder?: string; lastUrl?: string; sites: Record<string, { directory: string; pinned?: string[] }> }
+  let saved: { folder?: string; lastUrl?: string; sites: Record<string, { directory: string }>; projects?: Record<string, { session?: string; pinned?: string[] }> }
   try {
     await h.connect()
     await until(() => h.snap().missingFolder === GONE)
@@ -503,13 +671,13 @@ test("a project whose folder is gone, at an address another project had first: t
     // Quit before a folder was chosen: what the project had is still on disk.
     await sleep(400)
     saved = settingsOf(h)
-    const kept = saved.sites[`${SITE}#2`] as { directory: string; session?: string; pinned?: string[] }
-    assert.deepEqual([saved.folder, kept.directory, kept.session, kept.pinned], [GONE, GONE, "s_x", ["s_x"]])
+    const kept = saved.projects?.[GONE]
+    assert.deepEqual([saved.folder, saved.sites[`${SITE}#2`]?.directory, kept?.session, kept?.pinned], [GONE, GONE, "s_x", ["s_x"]])
   } finally {
     await h.close()
   }
   // The next launch, with what was saved.
-  h = await boot({ settings: { version: 1, folder: saved.folder, lastUrl: saved.lastUrl, sites: saved.sites }, reviews })
+  h = await boot({ settings: { version: 1, folder: saved.folder, lastUrl: saved.lastUrl, sites: saved.sites, projects: saved.projects }, reviews })
   try {
     await h.connect()
     await until(() => h.snap().missingFolder === GONE)
@@ -1442,6 +1610,7 @@ test("first launch with an agent of several models: the app asks, makes no conve
     const open = h.snap().session!.id
     await h.cmd("setDefaultModel", { providerID: "acme", id: "acme/vision" })
     assert.equal(h.snap().session!.id, open)
+    await h.cmd("renameSession", open, "Used")
     await h.cmd("newSession")
     assert.deepEqual(created(), ["acme/vision-mini", "acme/vision"])
     await sleep(400) // the store's debounce
@@ -1522,7 +1691,7 @@ test("the agent's process dies and its first load after says the conversation is
     h.note("hello there")
     await h.agent.finishes(first)
     await until(() => h.notes() === "1:done")
-    const site = () => (settingsOf(h).sites as Record<string, { session?: string }> | undefined)?.[SITE]?.session
+    const site = () => (settingsOf(h).projects as Record<string, { session?: string }> | undefined)?.[REPO]?.session
     await until(() => site() === first)
     let refuse = 2
     h.w.fa.onLoad = async () => {
@@ -1702,7 +1871,7 @@ test("a conversation is named after the first thing said in it, once; a name som
   const titled = (s: string) => h.w.fa.calls.filter((c) => c.method === "session/set_title" && c.params.sessionId === s).map((c) => c.params.title).at(-1)
   try {
     const s = await h.ready()
-    assert.equal(h.snap().session!.title, "Review · site.test", "until something is said, it is called where it is")
+    assert.equal(h.snap().session!.title, "New conversation", "until something is said, it has no name of its own")
     h.note("make the  buy button bigger.\nand greener")
     await until(() => h.snap().session!.title === "Make the buy button bigger")
     await until(() => titled(s) === "Make the buy button bigger", 2000)
@@ -1738,10 +1907,13 @@ test("the list: a pin goes first and is saved; archiving or deleting the open co
   const h = await boot({ agent: (w) => (w.fa.capabilities = { ...w.fa.capabilities, sessionCapabilities: { ...(w.fa.capabilities.sessionCapabilities as object), archive: {} } }) })
   try {
     const first = await h.ready()
+    // (One with nothing said in it is the new one: each is named, so it counts as used.)
+    await h.cmd("renameSession", first, "First")
     await h.cmd("newSession")
     await until(() => !!h.snap().session && h.snap().session!.id !== first)
     const second = h.snap().session!.id
     await sleep(5)
+    await h.cmd("renameSession", second, "Second")
     await h.cmd("newSession")
     await until(() => ![first, second, undefined].includes(h.snap().session?.id))
     const third = h.snap().session!.id
@@ -1751,7 +1923,7 @@ test("the list: a pin goes first and is saved; archiving or deleting the open co
     await h.cmd("pinSession", first, true)
     await until(() => h.snap().sessions[0]!.id === first)
     assert.deepEqual(h.snap().sessions.map((x) => [x.id, !!x.pinned]), [[first, true], [third, false], [second, false]])
-    const saved = () => settingsOf(h).sites?.[SITE]
+    const saved = () => settingsOf(h).projects?.[REPO]
     await until(() => saved()?.pinned?.[0] === first)
 
     // Archive the open one: out of the list, kept by the agent, and the site is on another.

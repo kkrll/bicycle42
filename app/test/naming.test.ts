@@ -4,7 +4,10 @@ import { test } from "node:test"
 import { isPlaceholder, placeholderTitle, titleFrom } from "../src/main/naming"
 
 test("a placeholder is a name nobody chose", () => {
-  assert.equal(isPlaceholder(placeholderTitle("localhost:3000")), true)
+  assert.equal(isPlaceholder(placeholderTitle()), true)
+  assert.equal(placeholderTitle(), "New conversation")
+  assert.equal(isPlaceholder("Review · localhost:3000"), true, "the placeholder of before, too")
+  assert.equal(isPlaceholder("New conversation about pricing"), false)
   assert.equal(isPlaceholder(""), true)
   assert.equal(isPlaceholder("  "), true)
   assert.equal(isPlaceholder("Pricing page"), false)
