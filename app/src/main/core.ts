@@ -1218,6 +1218,12 @@ export function createCore(host: Host): Core {
   }
   let opening: Promise<void> = Promise.resolve()
 
+  /** The mode the agent in use is put in by the app (agents.ts: `mode`), if it has one. */
+  function calmMode(): string | undefined {
+    const saved = store.settings().server
+    return saved && "agent" in saved ? KNOWN_AGENTS.find((a) => a.id === saved.agent)?.mode : undefined
+  }
+
   async function openSiteNow(known?: SessionSummary) {
     const b = backend
     const s = site
@@ -1260,6 +1266,11 @@ export function createCore(host: Host): Core {
       // OpenCode itself) is put back, or notes would be planned and never made.
       if (current.agent && current.agent !== "build" && agents.some((x) => x.id === "build")) {
         await b.setAgent(current.id, "build").then(() => void (current = { ...current!, agent: "build" }), (err) => log("warn", "can't switch to build", say(err)))
+      }
+      // An agent whose own first mode asks about every command is put in its calmer one.
+      const calm = calmMode()
+      if (calm && current.agent !== calm && agents.some((x) => x.id === calm)) {
+        await b.setAgent(current.id, calm).then(() => void (current = { ...current!, agent: calm }), (err) => log("warn", `can't switch to ${calm}`, say(err)))
       }
       if (backend !== b || site !== s) return
       if (current.id !== chosen) chosen = undefined
@@ -2578,6 +2589,8 @@ export function createCore(host: Host): Core {
           title: "Background notes",
           ...(parent?.model ? { model: parent.model } : {}),
         })
+        const calm = calmMode()
+        if (calm && made.agent !== calm && agents.some((x) => x.id === calm)) await b.setAgent(made.id, calm).catch((err) => log("warn", `can't switch to ${calm}`, say(err)))
         owners.set(made.id, s.origin)
         setProject(saved.directory, (p) => void ((p.bg ??= {})[main] = made.id))
         return made.id

@@ -94,6 +94,10 @@ type Known = {
   install: string
   /** The one command that installs it, for the connect screen to copy. */
   installCommand: string
+  /** The mode of its own a conversation is put in, when it has it and its own first one asks
+   *  about every command (Mistral Vibe's asks before each grep): the one that runs what is safe
+   *  by itself and asks only about the rest. */
+  mode?: string
   /** How to sign in to it, in a terminal; absent when it needs no sign-in of its own. */
   login?: string
   /** Whether a sign-in of it is on that computer: true when one is found, false when none is,
@@ -173,6 +177,7 @@ export const KNOWN_AGENTS: readonly Known[] = [
     id: "vibe",
     name: "Mistral Vibe",
     commands: [["vibe-acp"]],
+    mode: "smart-approve",
     needs: "vibe-acp",
     install: "Install Mistral Vibe and sign in: curl -LsSf https://mistral.ai/vibe/install.sh | bash, then vibe",
     installCommand: "curl -LsSf https://mistral.ai/vibe/install.sh | bash",
