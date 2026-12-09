@@ -141,7 +141,7 @@ test("the app quits with a note under way: started again, the note is stopped wi
     // The saved agent is started again, its site opens, and what its process lost is said.
     await until(() => h.snap().connection.status === "online" && !!h.snap().session)
     await until(() => h.notes() === "1:failed")
-    assert.equal(h.snap().review.notes[0]?.stopped, true)
+    assert.equal(h.snap().review.notes[0]?.stopped, true, JSON.stringify(h.snap().review.notes[0]))
   } finally {
     await h.close()
   }
