@@ -40,7 +40,7 @@ test("a known agent: installed or not with what installs it, signed in or not wi
     // OpenCode needs no sign-in of its own; one that is not installed says what installs it.
     const opencode = await of("opencode")
     assert.equal(opencode.signIn, undefined)
-    if (!opencode.installed) assert.equal(opencode.install, "npm install -g opencode-ai")
+    if (!opencode.installed) assert.equal(opencode.install, "npm install -g @opencode/cli")
   } finally {
     process.env.HOME = kept.HOME
     process.env.PATH = kept.PATH
