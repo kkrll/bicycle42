@@ -8,8 +8,8 @@ Bicycle42 is a desktop app for reviewing a web page together with a coding agent
 review fills the window. You click or draw on it and type a note, or change it directly in edit
 mode (DOM tree, raw CSS, drag), and each note goes to a coding agent, which makes the change in
 the code while you keep going: one the app runs over [ACP](https://agentclientprotocol.com)
-(Claude Code, Codex, Gemini CLI, OpenCode, or any other ACP agent), on this computer or on
-another one over ssh.
+(Claude Code, Codex, Antigravity, OpenCode, Mistral Vibe, Grok Build, Pi, or any other ACP
+agent), on this computer or on another one over ssh.
 It is for designers who work with a coding agent, and it is open source.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/annotate-dark.png"><img src="assets/screenshots/annotate.png" alt="Annotate: a note drawn on the page's photo, sent, and the agent at work on it"></picture>
@@ -22,10 +22,10 @@ It is for designers who work with a coding agent, and it is open source.
 
 - For the packaged app: a Mac with Apple silicon, with macOS 13 or newer. That is the only one
   for now; from source it also runs on Intel Macs, Linux and Windows.
-- An agent: one of Claude Code, Codex, Gemini CLI or OpenCode installed and signed in on this
-  computer (Claude Code and Codex are reached through their ACP adapters, which `npx` fetches the
-  first time, at the version the app pins), or on another computer you reach with `ssh` (it
-  needs Node 18 or newer there).
+- An agent: one of Claude Code, Codex, Antigravity, OpenCode, Mistral Vibe, Grok Build or Pi
+  installed and signed in on this computer (Claude Code, Codex and Pi are reached through their
+  ACP adapters, which the app installs the first time, at the version it pins), or on another computer you reach with `ssh` (it
+  needs Node 18 or newer there for the app's helper, and 22 or newer for an adapter).
 - Node 22 or newer with npm, for the agents that run on this computer. The packaged app opens
   without it and does not bring one.
 - git, for the repo's branch and changes when the agent runs on this computer.

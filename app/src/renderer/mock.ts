@@ -161,7 +161,7 @@ const AGENTS: MentionOption[] = [
 // The known agents' adapters as main pins them (agents.ts); "Always the newest" turned on here.
 const mockLatest = new Set<string>()
 function mockAgent(id: string, latest: boolean): LocalAgent {
-  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.9.0", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.109.1", true]
+  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.13.0", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.115.1", true]
   const v = latest ? "latest" : version
   return { id, name, command: `npx -y ${pkg}@${v}`, installed: true, adapter: { version: v, tested: !latest && tested, latest, own: false } }
 }
@@ -388,7 +388,7 @@ const OPENCODE_MODELS: AppState["models"] = [
   { providerID: "opencode", id: "opencode/tidepool-alpha-free", name: "Tidepool Alpha", images: false, variants: ["low", "medium", "high"], tags: ["free", "alpha"] },
 ]
 
-/** `&agent=claude` (or codex, gemini, opencode, custom) in the address: that agent on this
+/** `&agent=claude` (or codex, antigravity, opencode, vibe, grok, pi, custom) in the address: that agent on this
  *  computer, over ACP, with the models it says; `&agent` alone is Claude Code. Without it, Claude
  *  Code on dev-box, over ssh. */
 function agentOf(): { connection: AppState["connection"]; harness: AppState["harness"]; models?: AppState["models"]; model?: ModelRef } {
@@ -396,7 +396,7 @@ function agentOf(): { connection: AppState["connection"]; harness: AppState["har
   if (!q.has("agent")) return { connection: { status: "online", url: "acp://claude@dev-box", version: "0.12.0" }, harness: { kind: "claude", name: "Claude Code", here: false, host: "dev-box" } }
   const id = q.get("agent") || "claude"
   if (id === "custom") return { connection: { status: "online", url: "acp://custom-1a2b3c4d", version: "0.3.0" }, harness: { kind: "custom", name: "my-agent", here: true } }
-  const name = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", opencode: "OpenCode" }[id] ?? id
+  const name = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", vibe: "Mistral Vibe", grok: "Grok Build", pi: "Pi" }[id] ?? id
   // What each says in its session's options: Claude Code's ids are plain words, grouped under
   // the agent's name; Codex's carry the effort after a "/".
   const models: AppState["models"] =
@@ -1073,7 +1073,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     localAgents: () => [
       mockAgent("claude", mockLatest.has("claude")),
       { ...mockAgent("codex", mockLatest.has("codex")), signIn: "codex login" },
-      { id: "gemini", name: "Gemini CLI", command: "gemini --experimental-acp", installed: false, needs: "Install Gemini CLI and sign in: npm install -g @google/gemini-cli, then gemini", install: "npm install -g @google/gemini-cli" },
+      { id: "antigravity", name: "Antigravity", command: "agy acp", installed: false, needs: "Install Antigravity CLI and sign in: curl -fsSL https://antigravity.google/cli/install.sh | bash, then agy acp --login", install: "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
       { id: "opencode", name: "OpenCode", command: "opencode acp", installed: true },
     ],
     setAgentLatest({ id, latest }) {
@@ -1083,10 +1083,10 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     },
     async connectAgent(agent) {
       await new Promise((r) => setTimeout(r, 600))
-      const known = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", opencode: "OpenCode" }[agent.id]
+      const known = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", vibe: "Mistral Vibe", grok: "Grok Build", pi: "Pi" }[agent.id]
       const id = known ? agent.id : "custom-1a2b3c4d"
       Object.assign(state, base(), {
-        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.109.1" },
+        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.115.1" },
         harness: { kind: known ? agent.id : "custom", name: known ?? agent.command?.split(" ")[0]?.split("/").pop() ?? "agent", here: !agent.host, ...(agent.host ? { host: agent.host } : {}) },
         ...(agent.host ? { home: "/home/dev" } : {}),
         can: { queue: true, steer: true, fork: true },
@@ -1105,7 +1105,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         agents: [
           { id: "claude", name: "Claude Code", command: "claude-agent-acp", installed: true },
           { id: "codex", name: "Codex", command: "npx -y @agentclientprotocol/codex-acp", installed: false, needs: "Install Codex and sign in: npm install -g @openai/codex, then codex login", install: "npm install -g @openai/codex" },
-          { id: "gemini", name: "Gemini CLI", command: "gemini --experimental-acp", installed: false, needs: "Install Gemini CLI and sign in: npm install -g @google/gemini-cli, then gemini", install: "npm install -g @google/gemini-cli" },
+          { id: "antigravity", name: "Antigravity", command: "agy acp", installed: false, needs: "Install Antigravity CLI and sign in: curl -fsSL https://antigravity.google/cli/install.sh | bash, then agy acp --login", install: "curl -fsSL https://antigravity.google/cli/install.sh | bash" },
           { id: "opencode", name: "OpenCode", command: "opencode acp", installed: true },
         ],
       }

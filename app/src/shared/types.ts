@@ -382,7 +382,7 @@ export type ConnectionState =
 
 /** Which agent does the work, for the mark the window draws for it: one of the ACP agents the
  *  app knows (`localAgents`), or any other ACP command ("custom"). */
-export type AgentKind = "claude" | "codex" | "gemini" | "opencode" | "custom"
+export type AgentKind = "claude" | "codex" | "antigravity" | "opencode" | "vibe" | "grok" | "pi" | "custom"
 
 /** An agent as the window names it. `name`: the reviewer's name for it, else the agent's own
  *  ("Claude Code", a custom command's program). `here`: it runs on this computer, so its folders
@@ -811,7 +811,7 @@ export type Commands = {
   /** Asks the agent, in the open conversation, to commit everything changed with this message. */
   commitChanges(message: string): void
   // connection and site
-  /** The ACP agents this computer can run (Claude Code, Codex, Gemini CLI, OpenCode), and
+  /** The ACP agents this computer can run (Claude Code, Codex, Antigravity, OpenCode, Mistral Vibe, Grok Build, Pi), and
    *  whether each is installed. */
   localAgents(): LocalAgent[]
   /** Whether a known agent's adapter is the newest on npm from its next start (`latest`) or the

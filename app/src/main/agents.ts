@@ -2,8 +2,8 @@
 // how each is started.
 //
 // An agent here is a program that speaks ACP (the Agent Client Protocol) on its stdin and
-// stdout; acp.ts starts it and talks to it. Some speak it themselves (`opencode acp`, `gemini
-// --experimental-acp`); Claude Code and Codex need an adapter from npm, which the app installs
+// stdout; acp.ts starts it and talks to it. Some speak it themselves (`opencode acp`, `agy
+// acp`); Claude Code, Codex and Pi need an adapter from npm, which the app installs
 // at its first start on that computer from a lockfile of its own (adapters.ts), and which then
 // uses the person's own login of that tool.
 //
@@ -57,7 +57,7 @@ const lockCache = new WeakMap<object, Map<string, AdapterLock | undefined>>()
 
 /** Which version of a known agent's adapter is to start, and why: `lock` when it is the pin,
  *  installed from the app's lockfile; else (the newest, a version forced, a pin with no lockfile)
- *  it is npx's. Undefined for an agent with no adapter (Gemini CLI, OpenCode: the person's own CLI). */
+ *  it is npx's. Undefined for an agent with no adapter (OpenCode, Antigravity: the person's own CLI). */
 export function adapterOf(
   id: string,
   prefs: StartPrefs = {},
@@ -115,8 +115,13 @@ const anyEnv = (p: Probe, ...names: string[]) => names.some((n) => !!p.env[n])
 
 /** Checked on 2026-11-21: Claude Code's adapter is @agentclientprotocol/claude-agent-acp (the
  *  @zed-industries one is deprecated), Codex's is @agentclientprotocol/codex-acp (it brings its
- *  own Codex, and uses the person's `codex login`), Gemini CLI 0.70 documents
- *  `--experimental-acp`, OpenCode 2.3 has `opencode acp`. */
+ *  own Codex, and uses the person's `codex login`), OpenCode has `opencode acp`.
+ *  On 2026-12-09, from ACP's registry and each one's own first answer: Antigravity CLI has
+ *  `agy acp` (Gemini CLI, which it took over from for all but enterprise licences in June 2026,
+ *  is no longer one of these: a saved one goes on as the command it was saved with), Mistral
+ *  Vibe installs `vibe-acp`, Grok Build has `grok agent stdio`, and Pi is reached through the
+ *  pi-acp adapter, which runs the person's `pi`. OpenCode 2 is @opencode/cli on npm (opencode-ai
+ *  stops at 1.x). */
 export const KNOWN_AGENTS: readonly Known[] = [
   {
     id: "claude",
@@ -147,26 +152,54 @@ export const KNOWN_AGENTS: readonly Known[] = [
     },
   },
   {
-    id: "gemini",
-    name: "Gemini CLI",
-    commands: [["gemini", "--experimental-acp"]],
-    needs: "gemini",
-    install: "Install Gemini CLI and sign in: npm install -g @google/gemini-cli, then gemini",
-    installCommand: "npm install -g @google/gemini-cli",
-    login: "gemini",
-    signedIn: async (p) => {
-      if (anyEnv(p, "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI") || (await p.exists(p.home(".gemini", "oauth_creds.json")))) return true
-      // A key in its own .env, or a choice of Vertex in its settings: can't be told from here.
-      return (await p.exists(p.home(".gemini", ".env"))) || /"selected(Auth)?Type"/.test(await p.read(p.home(".gemini", "settings.json"))) ? undefined : false
-    },
+    id: "antigravity",
+    name: "Antigravity",
+    commands: [["agy", "acp"]],
+    needs: "agy",
+    install: "Install Antigravity CLI and sign in: curl -fsSL https://antigravity.google/cli/install.sh | bash, then agy acp --login",
+    installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    // Its sign-in is in the system's keyring: can't be told from here.
+    login: "agy acp --login",
   },
   {
     id: "opencode",
     name: "OpenCode",
     commands: [["opencode", "acp"]],
     needs: "opencode",
-    install: "Install OpenCode: npm install -g opencode-ai",
-    installCommand: "npm install -g opencode-ai",
+    install: "Install OpenCode: npm install -g @opencode/cli",
+    installCommand: "npm install -g @opencode/cli",
+  },
+  {
+    id: "vibe",
+    name: "Mistral Vibe",
+    commands: [["vibe-acp"]],
+    needs: "vibe-acp",
+    install: "Install Mistral Vibe and sign in: curl -LsSf https://mistral.ai/vibe/install.sh | bash, then vibe",
+    installCommand: "curl -LsSf https://mistral.ai/vibe/install.sh | bash",
+    login: "vibe",
+    // A key is found; a sign-in with a Mistral account is kept where it can't be told from here.
+    signedIn: async (p) => (anyEnv(p, "MISTRAL_API_KEY") || (await p.exists(p.join(p.env.VIBE_HOME || p.home(".vibe"), ".env"))) ? true : undefined),
+  },
+  {
+    id: "grok",
+    name: "Grok Build",
+    commands: [["grok", "agent", "stdio"]],
+    needs: "grok",
+    install: "Install Grok Build and sign in: npm install -g @xai-official/grok, then grok login",
+    installCommand: "npm install -g @xai-official/grok",
+    login: "grok login",
+    signedIn: async (p) => anyEnv(p, "XAI_API_KEY") || (await p.exists(p.home(".grok", "auth.json"))),
+  },
+  {
+    id: "pi",
+    name: "Pi",
+    needs: "pi",
+    install: "Install Pi and sign in: npm install -g @earendil-works/pi-coding-agent, then pi",
+    installCommand: "npm install -g @earendil-works/pi-coding-agent",
+    login: "pi",
+    // Its own sign-ins are in a file; a provider's key in the environment can't be told apart
+    // from one it does not use.
+    signedIn: async (p) => ((await p.exists(p.join(p.env.PI_CODING_AGENT_DIR || p.home(".pi", "agent"), "auth.json"))) ? true : undefined),
   },
 ]
 
@@ -219,6 +252,32 @@ export async function commandOf(id: string, m: Machine = thisMachine(), prefs: S
   return (await startOf(id, m, prefs))?.line
 }
 
+/** The oldest Node an adapter from npm runs on (their `engines`). */
+export const ADAPTER_NODE = 22
+
+/** Rejects with a sentence when the node an adapter would run with there is too old for it: npm
+ *  only warns of that at the install, and the adapter then ends as it starts with an error of
+ *  its own. Asked at every start (a PATH changes); a node that does not say its version is let
+ *  through, and what goes wrong then is the adapter's to say. */
+const asking = new WeakMap<Machine, Promise<{ node: string | undefined; said: RegExpExecArray | null }>>()
+async function nodeFits(m: Machine, name: string, env: Record<string, string | undefined>): Promise<void> {
+  // One asking for the starts under way together, which then go on in the order they came (the
+  // first one's words are the ones the install says).
+  let asked = asking.get(m)
+  if (!asked) {
+    asked = (async () => {
+      const node = await m.which("node", env)
+      const r = node ? await m.run(node, ["--version"], { timeout: 10_000 }).catch(() => undefined) : undefined
+      return { node, said: /^v?(\d+)\.\d+\.\d+/.exec(r?.out.trim() ?? "") }
+    })()
+    asking.set(m, asked)
+    void asked.finally(() => asking.delete(m)).catch(() => undefined)
+  }
+  const { node, said } = await asked
+  if (!said || Number(said[1]) >= ADAPTER_NODE) return
+  throw new Error(`The ${name} adapter needs Node ${ADAPTER_NODE} or newer, and ${m.local ? "this computer" : m.where} has Node ${said[0].replace(/^v/, "")} (${node}). Install a newer one there (nodejs.org, nvm, or your package manager) and start it again.`)
+}
+
 /** The line to start a known agent with, once what it needs is there: the pin's adapter is
  *  installed from its lockfile on that computer first when it is not yet (`onStep` says so), and
  *  older installs of it are tidied after. Undefined when it can't start; rejects with a sentence
@@ -233,6 +292,7 @@ export async function prepareStart(
   if (!way?.lock) return way?.line
   const known = KNOWN_AGENTS.find((a) => a.id === id)!
   const env = await m.agentEnv()
+  await nodeFits(m, known.name, env)
   // Marked used now (that computer's clock), and the other installs of it there not used for 14
   // days go (never one running). Another app's tidying may take this one away between its install
   // and its mark (it had been unused for 14 days): then it is installed again, once.

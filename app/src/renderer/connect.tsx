@@ -208,7 +208,7 @@ function AgentRow(props: { agent: LocalAgent; using: boolean; busy: boolean; err
   )
 }
 
-/** Which version of its adapter from npm an agent runs, under its command: the app's pin ("0.109.1,
+/** Which version of its adapter from npm an agent runs, under its command: the app's pin ("0.115.1,
  *  tested", installed from the app's lockfile), the newest ("latest", through npx), or the
  *  reviewer's own install, which wins over both. */
 function AdapterVersion(props: { agent: LocalAgent; using: boolean; onLatest: (latest: boolean) => void }) {

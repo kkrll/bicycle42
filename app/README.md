@@ -142,7 +142,7 @@ src/shared/wire.ts      the wire between the app and that helper: lines read as 
 src/main/model-facts.ts what an agent says of its models beyond their names (OpenCode's model list), how its errors about them read
 src/shared/keys.ts      the keys matched in several places (the board's mod+shift+B, shift+1/0; the takes' digits), named once; one matcher for Electron's Input and a DOM KeyboardEvent; the menu's accelerators
 src/shared/models.ts    how a model is named to the reviewer: its provider when another has its name, its labels (free, alpha)
-src/main/agents.ts      the ACP agents the app knows (Claude Code, Codex, Gemini CLI, OpenCode), how each starts and installs, whether a sign-in is found
+src/main/agents.ts      the ACP agents the app knows (Claude Code, Codex, Antigravity, OpenCode, Mistral Vibe, Grok Build, Pi), how each starts and installs, whether a sign-in is found
 src/main/chat-items.ts  what a conversation is built with: a user message, a run's end, parseNote, reading untrusted JSON
 src/main/patch.ts       an edit's old and new text as a unified diff (ACP says edits that way)
 src/main/asks.ts        what the app itself asks the agent (site, commit, take back), what it tells it, and the line the chat shows for it
@@ -465,14 +465,20 @@ is a record): a pin moved on, or "Always the newest" turned on, applies to it at
 |---|---|
 | Claude Code | `claude-agent-acp` if installed, else `node ~/.bicycle42/adapters/<package>@<pin>-<lock hash>/…/dist/index.js`, installed there from the app's lockfile at its first start (needs `claude`, signed in, and node and npm) |
 | Codex | `codex-acp` if installed, else the same from its own lockfile (needs `codex`, signed in, and node and npm) |
-| Gemini CLI | `gemini --experimental-acp` |
+| Antigravity | `agy acp` |
 | OpenCode | `opencode acp` |
+| Mistral Vibe | `vibe-acp` |
+| Grok Build | `grok agent stdio` |
+| Pi | `pi-acp` if installed, else the same from its own lockfile (needs `pi`, signed in, and node and npm) |
 
-The two adapters are pinned to an exact version in `src/main/agent-pins.json`, the same on this
+The three adapters are pinned to an exact version in `src/main/agent-pins.json`, the same on this
 computer and on another one over ssh (the line is built here): each start runs what was tested,
 never what npm has newest that minute, with the reviewer's login, keys and repos. The Claude
 adapter bundles its own Claude Code (it pins `@anthropic-ai/claude-agent-sdk`), so a new model
-arrives with a new adapter. Gemini CLI and OpenCode are the person's own CLIs: nothing to pin.
+arrives with a new adapter. Antigravity, OpenCode, Mistral Vibe and Grok Build are the person's own CLIs: nothing to pin.
+Gemini CLI is no longer in the list (Google moved all but its enterprise licences to Antigravity
+CLI in June 2026); one saved before goes on as the command it was saved with, like any other
+command typed by hand.
 
 So is everything under a pinned adapter. `npx -y <package>@<pin>` pinned only the adapter: npm
 resolved the rest of its tree afresh on each computer (Codex's asks for `@openai/codex ^0.171.0`,

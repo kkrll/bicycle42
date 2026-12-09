@@ -6,8 +6,11 @@ import claudeLock from "./claude/package-lock.json"
 import claudeManifest from "./claude/package.json"
 import codexLock from "./codex/package-lock.json"
 import codexManifest from "./codex/package.json"
+import piLock from "./pi/package-lock.json"
+import piManifest from "./pi/package.json"
 
 export const LOCK_FILES: Readonly<Record<string, { manifest: unknown; lock: unknown }>> = {
   claude: { manifest: claudeManifest, lock: claudeLock },
   codex: { manifest: codexManifest, lock: codexLock },
+  pi: { manifest: piManifest, lock: piLock },
 }

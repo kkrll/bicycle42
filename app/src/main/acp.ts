@@ -1,5 +1,5 @@
 // The ACP backend: an agent on this computer that speaks the Agent Client Protocol (Claude Code
-// through its adapter, Codex, Gemini CLI, `opencode acp`, …), run by the app as a child process
+// through its adapter, Codex, `agy acp`, `opencode acp`, …), run by the app as a child process
 // and spoken to as JSON-RPC over its stdin and stdout. The only file that knows ACP.
 //
 //   process    one agent process for all of its conversations: started on the first call,

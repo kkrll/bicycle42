@@ -25,6 +25,18 @@ let root: string
 let registry: FakeRegistry
 /** Where the fake dependency's install script would leave its mark, had it run. */
 let ranScript: string
+test("a node too old for the adapter: the start says which one it found, and nothing is installed", async () => {
+  // `node` first on the PATH is one that says it is 20.
+  const c = computer("node")
+  fs.writeFileSync(path.join(c.home, "bin", "node"), "#!/bin/sh\necho v20.11.1\n", { mode: 0o755 })
+  const where = path.join(c.home, "bin", "node").replace(/[.+\\]/g, "\\$&")
+  await assert.rejects(
+    prepareStart("claude", c.m, none),
+    new RegExp(`^Error: The Claude Code adapter needs Node 22 or newer, and this computer has Node 20\\.11\\.1 \\(${where}\\)\\. Install a newer one there`),
+  )
+  assert.equal(fs.existsSync(path.join(c.adapters, lock().folder)), false)
+})
+
 const kept = { HOME: process.env.HOME, PATH: process.env.PATH, locks: { ...ADAPTER_LOCKS } }
 
 before(async () => {

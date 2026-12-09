@@ -34,25 +34,31 @@ const latest = (...ids: string[]): StartPrefs => ({ env: {}, latest: (id) => ids
 const locked = (id: string) => ["node", `/home/someone/.bicycle42/adapters/${adapterLock(id)!.folder}/node_modules/${PINS[id]!.package}/dist/index.js`]
 
 test("the pins: an exact version of each adapter, nothing to pin for the person's own CLIs", () => {
-  assert.deepEqual(Object.keys(PINS).sort(), ["claude", "codex"])
+  assert.deepEqual(Object.keys(PINS).sort(), ["claude", "codex", "pi"])
   for (const pin of Object.values(PINS)) {
     assert.match(pin.version, /^\d+\.\d+\.\d+$/, "an exact version, never a range or a tag")
-    assert.match(pin.package, /^@agentclientprotocol\//)
+    assert.match(pin.package, /^(@agentclientprotocol\/[\w-]+|pi-acp)$/)
   }
   assert.equal(PINS.claude!.package, "@agentclientprotocol/claude-agent-acp")
   assert.equal(PINS.codex!.package, "@agentclientprotocol/codex-acp")
-  assert.equal(adapterOf("gemini"), undefined)
+  assert.equal(PINS.pi!.package, "pi-acp")
+  assert.equal(adapterOf("antigravity"), undefined)
   assert.equal(adapterOf("opencode"), undefined)
 })
 
 test("the pin starts from the app's lockfile (node and the adapter's program); Always the newest starts npx @latest, for that agent only", async () => {
-  const m = computer("claude", "codex", "node", "npx", "gemini", "opencode")
+  const m = computer("claude", "codex", "node", "npx", "agy", "opencode", "vibe-acp", "grok", "pi")
   assert.deepEqual(await commandOf("claude", m, none), locked("claude"))
   assert.deepEqual(await commandOf("codex", m, none), locked("codex"))
   assert.deepEqual(await commandOf("claude", m, latest("claude")), ["npx", "-y", "@agentclientprotocol/claude-agent-acp@latest"])
   assert.deepEqual(await commandOf("codex", m, latest("claude")), locked("codex"), "codex stays pinned")
   // The person's own CLIs are started as they are, whatever is asked.
-  assert.deepEqual(await commandOf("gemini", m, latest("gemini")), ["gemini", "--experimental-acp"])
+  assert.deepEqual(await commandOf("antigravity", m, latest("antigravity")), ["agy", "acp"])
+  assert.deepEqual(await commandOf("vibe", m, none), ["vibe-acp"])
+  assert.deepEqual(await commandOf("grok", m, none), ["grok", "agent", "stdio"])
+  assert.deepEqual(await commandOf("pi", m, none), locked("pi"))
+  // Gemini CLI is no longer one of them.
+  assert.equal(await commandOf("gemini", computer("gemini"), none), undefined)
   assert.deepEqual(await commandOf("opencode", m, latest("opencode")), ["opencode", "acp"])
   // Without the CLI whose login it uses, or without node (npx for the newest): not startable.
   assert.equal(await commandOf("claude", computer("node"), none), undefined)
@@ -105,7 +111,7 @@ test("the connect screen's row says which version runs: pinned and tested from i
   const missing = await of(computer(), none, "codex")
   assert.equal(missing.installed, false)
   assert.equal(missing.command, locked("codex").join(" "))
-  assert.equal((await of(m, none, "gemini")).adapter, undefined)
+  assert.equal((await of(m, none, "antigravity")).adapter, undefined)
 })
 
 test("each pin has its lockfile: of the pinned version, every package with its address and sha512, none with an install script, the four platforms in it", () => {
@@ -117,7 +123,7 @@ test("each pin has its lockfile: of the pinned version, every package with its a
     const lock = adapterLock(id)!
     assert.equal(lock.version, pin.version)
     assert.equal(lock.entry, entryOf(files.lock, pin))
-    assert.match(lock.folder, /^@agentclientprotocol\+[\w-]+@\d+\.\d+\.\d+-[0-9a-f]{12}$/)
+    assert.match(lock.folder, /^(@agentclientprotocol\+)?[\w-]+@\d+\.\d+\.\d+-[0-9a-f]{12}$/)
     // The folder agents:check expects its check from the lockfile to run from is the app's.
     assert.equal(lockFolder(pin, files.manifest, files.lock), lock.folder, id)
     // Made once: the same object at each ask.

@@ -24,7 +24,7 @@ export const ownHome = (h: Harness | undefined) => !!h && (h.here || !!h.host)
 export const homePath = (path: string, here: boolean | undefined) => (here ? atHome(path, state.home) : path)
 
 /** A known agent's name and mark, for an agent that is not one of the saved ones yet. */
-const KNOWN: AgentKind[] = ["claude", "codex", "gemini", "opencode"]
+const KNOWN: AgentKind[] = ["claude", "codex", "antigravity", "opencode", "vibe", "grok", "pi"]
 export const kindOfAgent = (id: string): AgentKind => (KNOWN.includes(id as AgentKind) ? (id as AgentKind) : "custom")
 
 let measure: CanvasRenderingContext2D | null | undefined

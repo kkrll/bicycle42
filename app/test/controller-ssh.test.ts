@@ -112,7 +112,7 @@ test("an agent on another computer: the agents there are listed, it is started t
     const there = (await t.cmd("connectSsh", "dev-box")) as { host: string; home: string; agents: { id: string; installed: boolean }[] }
     assert.equal(there.host, "dev-box")
     assert.equal(there.home, t.h.home)
-    assert.deepEqual(there.agents.map((a) => a.id), ["claude", "codex", "gemini", "opencode"])
+    assert.deepEqual(there.agents.map((a) => a.id), ["claude", "codex", "antigravity", "opencode", "vibe", "grok", "pi"])
     await t.ready()
     const c = t.snap().connection
     assert.equal(c.status, "online")

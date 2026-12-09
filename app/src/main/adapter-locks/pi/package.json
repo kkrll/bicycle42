@@ -1,0 +1,7 @@
+{
+  "name": "bicycle42-adapter-pi",
+  "private": true,
+  "dependencies": {
+    "pi-acp": "0.0.35"
+  }
+}

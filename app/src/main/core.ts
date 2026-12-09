@@ -5,7 +5,7 @@
 //
 //   page.ts      the site under review, a native view with the overlay injected
 //   review.ts    the notes of a site and their status
-//   acp.ts       the agent: one the app runs over ACP (Claude Code, Codex, Gemini CLI,
+//   acp.ts       the agent: one the app runs over ACP (Claude Code, Codex, Antigravity,
 //                OpenCode, …), on this computer or on another one over ssh (ssh.ts: its
 //                Machine, machine.ts)
 //   store.ts     settings and notes on disk
