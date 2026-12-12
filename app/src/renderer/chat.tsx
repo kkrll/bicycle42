@@ -1,5 +1,5 @@
 // The conversation with the agent: switcher, transcript, things that need an answer, composer.
-import { For, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createRoot, createSelector, createSignal, on, onCleanup, onMount } from "solid-js"
 import type { JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import type {
@@ -371,8 +371,10 @@ function Assistant(props: { item: ChatAssistant }) {
       .map((p) => p.text.trim())
       .filter(Boolean)
       .join("\n\n")
+  /** The reply has its row of tools (Copy) under it: the row's room is the reply's to say (chat.css, .tooled). */
+  const tools = () => !!(props.item.done && props.item.parts.at(-1)?.kind === "text" && words())
   return (
-    <div class="msg assistant">
+    <div class="msg assistant" classList={{ tooled: tools() }}>
       <For each={props.item.parts}>
         {(part, i) => (
           <Switch>
@@ -393,7 +395,7 @@ function Assistant(props: { item: ChatAssistant }) {
           <span>{props.item.error}</span>
         </div>
       </Show>
-      <Show when={props.item.done && props.item.parts.at(-1)?.kind === "text" && words()}>
+      <Show when={tools()}>
         <div class="msg-tools">
           <CopyButton text={words} label="Copy this reply" />
         </div>
@@ -511,9 +513,11 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
   }
   const watch = new ResizeObserver(() => fitWords())
   onCleanup(() => watch.disconnect())
+  /** The turn has its row of tools (Copy, Compare) under it: the row's room is the turn's to say (chat.css, .tooled). */
+  const tools = () => !live() && !!(words() || props.done?.compare)
   createEffect(on(() => live() && [props.note?.text, paused(), held(), took(elapsed())], () => requestAnimationFrame(fitWords)))
   return (
-    <div class="msg assistant turn" data-item={props.items[0]!.id}>
+    <div class="msg assistant turn" classList={{ tooled: tools() }} data-item={props.items[0]!.id}>
       <Show when={steps().length}>
         <button
           class="turn-head"
@@ -602,7 +606,7 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
           {model()}
         </div>
       </Show>
-      <Show when={!live() && (words() || props.done?.compare)}>
+      <Show when={tools()}>
         <div class="msg-tools">
           <Show when={words()}>
             <CopyButton text={words} label="Copy this reply" />
@@ -1620,6 +1624,9 @@ export function Chat(props: {
     }
     return undefined
   })
+  /** Asked by every row, answered again only by the two rows it changes for (the one that was
+   *  under way and the one that is): a turn starting or ending is not every row's news. */
+  const isUnderway = createSelector(underway)
   /** "Working" is said once: in the header of the turn under way, which it has once the agent
    *  took a step (anything but words). Before that (no turn yet, or only words so far) one line
    *  at the transcript's foot says it. */
@@ -1714,7 +1721,7 @@ export function Chat(props: {
                   <Match when={item.kind === "assistant" && item}>
                     {(i) => {
                       const steps = stepsOf(i())
-                      const current = () => underway() === i().id
+                      const current = () => isUnderway(i().id)
                       // (its note, once that is done with pictures of the page to compare)
                       const done = () => {
                         const n = rows().notes.get(i().id)

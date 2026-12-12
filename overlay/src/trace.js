@@ -40,7 +40,15 @@ if (typeof animate === "function")
 /** canvas → { calls, frames, last, kind, err }: how many drawing calls, in how many frames of
  *  the page, since the counting began. */
 let drawn = new WeakMap();
-let frame = 0, ticking = 0;
+let frame = 0, ticking = 0, watching = false, drew = false;
+/** The frames are counted only while something draws: a drawing call asks for the next frame's
+ *  count, and the count goes on until a frame passes with no call in it. (Asked for from every
+ *  frame, as it was, the page had a frame to make sixty times a second with nothing on it moving.) */
+const tick = () => {
+  frame++;
+  ticking = drew ? requestAnimationFrame(tick) : 0;
+  drew = false;
+};
 const restore = [];
 const DRAWS = {
   CanvasRenderingContext2D: ["clearRect", "fillRect", "strokeRect", "fill", "stroke", "fillText", "strokeText", "drawImage", "putImageData"],
@@ -62,6 +70,8 @@ function counted(proto, name, kind) {
         if (!s) drawn.set(c, (s = { calls: 0, frames: 0, last: -1, kind, err: new Error() }));
         s.calls++;
         if (s.last !== frame) (s.last = frame), s.frames++;
+        drew = true;
+        if (!ticking) ticking = requestAnimationFrame(tick);
       } catch {}
       return was.apply(this, arguments);
     },
@@ -69,10 +79,12 @@ function counted(proto, name, kind) {
   restore.push(() => (proto[name] = was));
 }
 function watch(on) {
-  if (on === !!ticking) return;
+  if (on === watching) return;
+  watching = on;
   if (!on) {
     cancelAnimationFrame(ticking);
     ticking = 0;
+    drew = false;
     while (restore.length) restore.pop()();
     drawn = new WeakMap();
     return;
@@ -81,11 +93,6 @@ function watch(on) {
     const proto = window[type] && window[type].prototype;
     if (proto) for (const name of names) counted(proto, name, KIND[type]);
   }
-  const tick = () => {
-    frame++;
-    ticking = requestAnimationFrame(tick);
-  };
-  ticking = requestAnimationFrame(tick);
 }
 
 // ── asked ────────────────────────────────────────────────────────────────────────────────

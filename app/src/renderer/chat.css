@@ -239,11 +239,13 @@
   pointer-events: auto;
 }
 
-.transcript-content > .msg:has(> .msg-tools) + * {
+/* (.tooled: the reply has that row. Said by the reply, chat.tsx, not asked with :has(), which had
+   the transcript's styles worked out again with every word of a reply as it came.) */
+.transcript-content > .msg.tooled + * {
   margin-top: 8px;
 }
 
-.transcript-content > .msg:has(> .msg-tools):last-child {
+.transcript-content > .msg.tooled:last-child {
   margin-bottom: 8px;
 }
 

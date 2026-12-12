@@ -33,7 +33,9 @@ const node = {
   format: "cjs",
   target: "node22",
   external: ["electron"],
-  sourcemap: "inline",
+  // Beside the file, not in it: the map is three quarters of main.cjs, read and parsed at every
+  // start for nothing (25 ms of 83), and it is only wanted when a stack is looked into.
+  sourcemap: "linked",
   logLevel: "warning",
   absWorkingDir: root,
 }

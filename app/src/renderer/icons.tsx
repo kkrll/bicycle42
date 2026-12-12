@@ -81,14 +81,33 @@ export type IconName = keyof typeof PATHS
 const paint = (name: IconName) =>
   name === "paper" ? { fill: "currentColor", stroke: "none" } : { fill: name === "stop" ? "currentColor" : "none", stroke: "currentColor" }
 
-/** Every spinner turns in step with every other: its turn is counted from the start of the
- *  document's timeline, not from when it came. Two side by side (a turn at work, a tool it runs)
- *  are one rhythm, never two out of phase. */
-function inStep(el: Element, again = true) {
-  const turning = el.getAnimations()
-  for (const a of turning) a.startTime = 0
-  // (Not drawn yet, it has no animation: it is put in step on the next frame.)
-  if (!turning.length && again) requestAnimationFrame(() => inStep(el, false))
+/** A spinner turns in eight steps, and the window turns it: one timer for all of them, each step
+ *  worked out from the clock, so every spinner is in step with every other (a turn at work and a
+ *  tool it runs are one rhythm, never two out of phase). Not a CSS animation: on an <svg> that is
+ *  not handed to the compositor, and the window worked its styles out again sixty times a second
+ *  for a spinner that moves eight. With reduced motion it does not turn (it breathes: styles.css). */
+const TURN_MS = 900
+const STEP_MS = TURN_MS / 8
+const turning = new Set<SVGElement>()
+let turnTimer: ReturnType<typeof setTimeout> | undefined
+const still = matchMedia("(prefers-reduced-motion: reduce)")
+const angle = () => (still.matches ? "" : `${(Math.floor(performance.now() / STEP_MS) % 8) * 45}deg`)
+const nextStep = () => {
+  turnTimer = setTimeout(() => {
+    const r = angle()
+    for (const el of turning) el.style.rotate = r
+    nextStep()
+  }, STEP_MS - (performance.now() % STEP_MS) + 1)
+}
+function turn(el: SVGElement) {
+  turning.add(el)
+  el.style.rotate = angle()
+  if (turnTimer === undefined) nextStep()
+  return () => {
+    turning.delete(el)
+    el.style.rotate = ""
+    if (!turning.size) clearTimeout(turnTimer), (turnTimer = undefined)
+  }
 }
 
 /** A spinner out of view (scrolled away in the transcript, in a panel that is shut) does not turn:
@@ -110,7 +129,7 @@ export function Icon(props: { name: IconName; size?: 16 | 20 | 24; class?: strin
   const spinning = () => wanted() && inView()
   let el!: SVGSVGElement
   createEffect(() => wanted() && onCleanup(watch(el, setInView)))
-  createEffect(() => spinning() && inStep(el))
+  createEffect(() => spinning() && onCleanup(turn(el)))
   return (
     <svg
       ref={el}

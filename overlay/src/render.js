@@ -278,7 +278,9 @@ function frame() {
   render();
   // Through kick(): something in render() may have asked for the next frame already, and a
   // second request here would start a second chain (two renders a frame until the selection goes).
-  if (S.drag || S.pending || Canvas.busyFrames() || Motion.busyFrames() || performance.now() - lastInput < ACTIVE_MS || (S.enabled && animating(S.sel)))
+  // The input test first: the two that follow it may read every animation of the document
+  // (animating()), which is only worth it when nothing cheaper says there is a next frame.
+  if (S.drag || S.pending || performance.now() - lastInput < ACTIVE_MS || Canvas.busyFrames() || Motion.busyFrames() || (S.enabled && animating(S.sel)))
     kick();
   else if (S.enabled && !idleTimer)
     idleTimer = setTimeout(() => {

@@ -307,7 +307,7 @@ async function main() {
   )
   // One rhythm in a line at work: its spinner says it, the note's badge beside it stands still,
   // and every spinner in the window turns in step with every other.
-  const oneRhythm = (line: string) => ui(`(() => { const b = document.querySelector(${JSON.stringify(line)} + " .badge"); const spins = document.getAnimations().filter((a) => a.animationName === "spin"); return b ? getComputedStyle(b, "::after").animationName + " | " + spins.length + " spinning, " + spins.filter((a) => a.startTime === 0).length + " in step" : "" })()`) as Promise<string>
+  const oneRhythm = (line: string) => ui(`(() => { const b = document.querySelector(${JSON.stringify(line)} + " .badge"); const spins = [...document.querySelectorAll(".spin")]; return b ? getComputedStyle(b, "::after").animationName + " | " + spins.length + " spinning, " + spins.filter((el) => /deg$/.test(el.style.rotate) && el.style.rotate === spins[0].style.rotate).length + " in step" : "" })()`) as Promise<string>
   check("…its badge stands still beside the spinner, which turns in step with the window's others", /^none \| (\d+) spinning, \1 in step$/.test(await oneRhythm(".transcript .working")) && !/\| 0 spinning/.test(await oneRhythm(".transcript .working")), await oneRhythm(".transcript .working"))
   await (await turnNow())?.update({ sessionUpdate: "tool_call", toolCallId: "e2e-read", title: "Read", kind: "read", status: "completed", locations: [{ path: path.join(siteDir, "index.html") }] })
   check(

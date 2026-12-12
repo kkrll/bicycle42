@@ -199,17 +199,9 @@ pre,
   flex: none;
 }
 
-/* Eight steps a turn, not sixty frames a second: every frame of a turning spinner has the whole
-   window drawn again, and a smooth one cost a fifth of a core for as long as it was shown. */
-.spin {
-  animation: spin calc(var(--duration-slow) * 3) steps(8) infinite;
-}
-
-@keyframes spin {
-  to {
-    rotate: 1turn;
-  }
-}
+/* A spinner turns eight steps a turn, not sixty frames a second: every frame of a turning one has
+   the whole window drawn again, and a smooth one cost a fifth of a core for as long as it was
+   shown. The steps are set by the window (icons.tsx, turn), not by an animation here. */
 
 /* A popover opened by a click grows a little out of what opened it as it fades in: each sets its
    transform-origin at the side its control is on. A list that opens as one types (the / and @

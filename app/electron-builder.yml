@@ -6,6 +6,7 @@ files:
   - package.json
   - dist/**
   - "!dist/test{,/**}"
+  - "!dist/**/*.map"
 npmRebuild: false
 publish: null
 artifactName: bicycle42-mac-${arch}.${ext}
