@@ -67,7 +67,7 @@
   --del: color-mix(in srgb, var(--status-failed) 18%, transparent);
 
   --radius: 6px;
-  --bar: 40px;
+  --bar: 36px;
   --gutter: 4px;
 
   /* The panel's two left edges, the same in each of its cards (and its banners):
