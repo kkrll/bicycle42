@@ -75,7 +75,7 @@
 .pins.live .pin:hover { box-shadow: 0 0 0 2px var(--pa); }
 .vbar { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px; box-sizing: border-box;
   pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 8px; white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 13px/1 system-ui, -apple-system, sans-serif; }
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
 .vbar button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   min-width: 26px; height: 22px; padding: 0 6px; border-radius: 5px; cursor: pointer; font: inherit; }
 .vbar button .ic { display: block; flex: none; }
@@ -87,11 +87,11 @@
 .pin.paused, .pin.asking { --rw: 2px; }
 .tip, .sent { position: fixed; left: 0; top: 0; box-sizing: border-box; pointer-events: none; background: #1a1a1b; color: #ededed;
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  font: 13px/1.4 system-ui, -apple-system, sans-serif; }
+  font: 12px/1.4 system-ui, -apple-system, sans-serif; }
 /* "Hover held" (hover.js): at the foot of the page, while H holds a hover. */
 .hold { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); box-sizing: border-box; padding: 6px 10px; pointer-events: none;
   background: #1a1a1b; color: #fffaa0; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  font: 600 13px/1.4 system-ui, -apple-system, sans-serif; white-space: nowrap; }
+  font: 600 12px/1.4 system-ui, -apple-system, sans-serif; white-space: nowrap; }
 .hold[hidden] { display: none; }
 .tip { max-width: 280px; padding: 8px 10px; overflow-wrap: anywhere; }
 .tip[hidden], .sent[hidden] { display: none; }
@@ -150,7 +150,7 @@ textarea { all: unset; display: block; width: 100%; box-sizing: border-box; min-
 .csend:disabled { color: #5c5c5c; background: none; cursor: default; }
 textarea::placeholder { color: #9ca3af; }
 .chip { all: unset; display: inline-block; margin: 0 2px 4px; padding: 1px 8px; border-radius: 6px; cursor: pointer;
-  background: rgba(255, 250, 160, 0.16); color: #fffaa0; font: 500 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  background: rgba(255, 250, 160, 0.16); color: #fffaa0; font: 500 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .chip[hidden], .menu[hidden] { display: none; }
 .chip:hover::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m3 3 10 10M13 3 3 13'/%3E%3C/svg%3E") center / contain no-repeat; }
@@ -158,8 +158,8 @@ textarea::placeholder { color: #9ca3af; }
 .menu { margin: 6px -4px -2px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.1); max-height: 216px; overflow: auto; }
 .opt { display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
 .opt.on, .opt:hover { background: rgba(255, 255, 255, 0.08); }
-.opt-name { flex: none; color: #fffaa0; font: 500 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.opt-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9ca3af; font-size: 13px; }
+.opt-name { flex: none; color: #fffaa0; font: 500 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.opt-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9ca3af; font-size: 12px; }
 .refs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 2px 2px; }
 .refs[hidden] { display: none; }
 .ref { all: unset; position: relative; width: 56px; height: 56px; border-radius: 6px; overflow: hidden; cursor: pointer;
@@ -190,7 +190,7 @@ textarea::placeholder { color: #9ca3af; }
 .ins.v::before { left: -3px; top: -5px; } .ins.v::after { left: -3px; bottom: -5px; }
 .ins.h::before { top: -3px; left: -5px; } .ins.h::after { top: -3px; right: -5px; }
 .lab { padding: 2px 6px; border-radius: 5px; background: #1a1a1b; color: #ededed; white-space: nowrap;
-  font: 500 11px/16px ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums;
+  font: 500 12px/16px ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .lab.live { color: #fffaa0; }
 .lab.snap { background: #fffaa0; color: #171717; }
@@ -200,14 +200,14 @@ textarea::placeholder { color: #9ca3af; }
    and the brush are the host's too. */
 .bar { position: fixed; left: 56px; right: 56px; bottom: 14px; width: max-content; margin: 0 auto; display: flex; padding: 4px;
   box-sizing: border-box; max-width: calc(100vw - 112px); pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 10px; white-space: nowrap;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 13px/1 system-ui, -apple-system, sans-serif; }
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
 .bar.idle { display: none; }
 .count { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 5px;
   cursor: pointer; font: inherit; font-weight: 600; line-height: 24px; color: #fffaa0; font-variant-numeric: tabular-nums; }
 .count:hover { background: rgba(255, 255, 255, 0.1); }
 .count:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
 /* Notes mode's "?", in the corner, and its keys above it. */
-.corner { position: fixed; right: 12px; bottom: 14px; width: 36px; height: 36px; pointer-events: auto; font: 13px/1 system-ui, -apple-system, sans-serif; }
+.corner { position: fixed; right: 12px; bottom: 14px; width: 36px; height: 36px; pointer-events: auto; font: 12px/1 system-ui, -apple-system, sans-serif; }
 .help { all: unset; display: grid; place-items: center; width: 36px; height: 36px; box-sizing: border-box; border-radius: 8px; background: #1a1a1b; color: #b4b4b4;
   cursor: pointer; font: 600 14px/1 system-ui, -apple-system, sans-serif;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12); }
@@ -233,16 +233,16 @@ textarea::placeholder { color: #9ca3af; }
 @keyframes mfind { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pa) 55%, transparent); } to { box-shadow: 0 0 0 22px transparent; } }
 @media (prefers-reduced-motion: reduce) { .box.mfind { animation: none; } }
 .m-tag { position: fixed; left: 0; top: 0; padding: 0 6px; border-radius: 4px; background: var(--pa); color: var(--pat, #fff); pointer-events: none;
-  font: 500 11px/18px system-ui, -apple-system, sans-serif; white-space: nowrap; }
+  font: 500 12px/18px system-ui, -apple-system, sans-serif; white-space: nowrap; }
 /* Motion's stage ("Only this", motion/stage.js): a quiet chip at the top that says the rest of the
    page is hidden, and, when nothing shows the element, why, in the middle of the view. On the
    stage's own backdrop: dark words on a light one, light on a dark one. */
 .m-stage { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); padding: 0 8px; border-radius: 4px; pointer-events: none;
-  font: 500 11px/20px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
+  font: 500 12px/20px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
   color: rgb(0 0 0 / 0.62); background: rgb(0 0 0 / 0.06); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); }
 .m-none { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: min(420px, calc(100vw - 32px)); pointer-events: none;
-  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font: 400 13px/18px system-ui, -apple-system, sans-serif; color: rgb(0 0 0 / 0.55); }
-.m-none > b { font-weight: 600; font-size: 15px; line-height: 20px; color: rgb(0 0 0 / 0.86); }
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font: 400 12px/18px system-ui, -apple-system, sans-serif; color: rgb(0 0 0 / 0.55); }
+.m-none > b { font-weight: 600; font-size: 14px; line-height: 20px; color: rgb(0 0 0 / 0.86); }
 .m-stage.dark { color: rgb(255 255 255 / 0.7); background: rgb(255 255 255 / 0.08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }
 .m-none.dark { color: rgb(255 255 255 / 0.6); }
 .m-none.dark > b { color: rgb(255 255 255 / 0.92); }
@@ -250,7 +250,7 @@ textarea::placeholder { color: #9ca3af; }
 /* Edit's states stage (canvas/states.js): a label over each box, the chip at the top. */
 .st-labels[hidden], .st-label[hidden] { display: none; }
 .st-label { position: fixed; padding: 0 6px; border-radius: 4px; pointer-events: none; white-space: nowrap;
-  font: 500 11px/18px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; color: rgb(0 0 0 / 0.7); background: rgb(0 0 0 / 0.06); }
+  font: 500 12px/18px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; color: rgb(0 0 0 / 0.7); background: rgb(0 0 0 / 0.06); }
 .st-label.same { color: rgb(0 0 0 / 0.4); }
 .st-labels.dark .st-label { color: rgb(255 255 255 / 0.78); background: rgb(255 255 255 / 0.1); }
 .st-labels.dark .st-label.same { color: rgb(255 255 255 / 0.42); }

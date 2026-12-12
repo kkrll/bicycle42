@@ -946,7 +946,7 @@ details[open] > summary > .caret {
 }
 
 .modes.stacked .mode-label {
-  font-size: var(--text-micro);
+  font-size: var(--text-control);
   line-height: 1;
 }
 
@@ -1521,7 +1521,7 @@ details[open] > summary > .caret {
 
 .page-failed .chat-empty-lead {
   margin: 0;
-  font-size: var(--text-lead);
+  font-size: var(--text-ui);
   overflow-wrap: anywhere;
 }
 
@@ -2386,8 +2386,8 @@ button.note-group-name:hover {
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: var(--text-lead);
-  line-height: var(--text-lead--line-height);
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
 }
 
@@ -2933,8 +2933,8 @@ kbd {
 
 .user-wait {
   margin-top: 2px;
-  font-size: var(--text-micro);
-  line-height: var(--text-micro--line-height);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
   color: var(--muted);
   user-select: none;
 }
@@ -3365,11 +3365,6 @@ details[open] > summary > .caret {
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
-}
-
-.md :is(h1, h2) {
-  font-size: var(--text-lead);
-  line-height: var(--text-lead--line-height);
 }
 
 .md :is(ul, ol) {
@@ -4212,8 +4207,8 @@ details[open] > summary > .caret {
 }
 
 .dialog-head h2 {
-  font-size: var(--text-lead);
-  line-height: var(--text-lead--line-height);
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
 }
 

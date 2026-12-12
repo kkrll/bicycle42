@@ -157,7 +157,7 @@
 
 .board-error {
   color: var(--muted);
-  font-size: 28px;
+  font-size: var(--text-ui);
   padding: 32px;
   text-align: center;
 }

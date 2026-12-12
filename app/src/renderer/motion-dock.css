@@ -699,7 +699,7 @@
   left: 0;
   translate: -50% 0;
   color: var(--muted);
-  font: var(--weight-normal) var(--text-micro) / 12px var(--font-mono);
+  font: var(--weight-normal) var(--text-control) / 12px var(--font-mono);
   white-space: nowrap;
 }
 
@@ -1164,7 +1164,7 @@
   border-radius: 4px;
   background: var(--accent);
   color: var(--background);
-  font: var(--weight-strong) var(--text-micro) / 15px var(--font-mono);
+  font: var(--weight-strong) var(--text-control) / 15px var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

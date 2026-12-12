@@ -336,7 +336,7 @@
 .cd-mk {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-control);
 }
 
 .cd-tw {

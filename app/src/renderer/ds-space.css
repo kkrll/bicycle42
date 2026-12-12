@@ -149,7 +149,7 @@
     repeating-conic-gradient(var(--background-07) 0 25%, var(--background) 0 50%) 0 0 / 12px 12px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 12%, transparent);
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
+  font-size: var(--text-control);
 }
 
 /* (Under the pointer it has an edge and stays where it is: one that moved would slip from under
@@ -377,7 +377,7 @@
 }
 
 .ds-font {
-  font-size: var(--text-lead);
+  font-size: var(--text-ui);
 }
 
 /* ── the one that is chosen ────────────────────────────────────────────────────────────────── */
@@ -787,7 +787,7 @@
 
 .ds-slider-name {
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
+  font-size: var(--text-control);
   color: var(--muted);
 }
 
@@ -892,7 +892,7 @@
   width: 28px;
   height: 20px;
   border-radius: 4px;
-  font-size: var(--text-micro);
+  font-size: var(--text-control);
   font-weight: var(--weight-normal);
 }
 
@@ -923,7 +923,7 @@
   height: 20px;
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 12%, transparent);
-  font-size: var(--text-micro);
+  font-size: var(--text-control);
   font-weight: var(--weight-normal);
 }
 
