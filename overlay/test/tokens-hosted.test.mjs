@@ -131,11 +131,28 @@ test("a value set is one rule's: the other theme keeps its own, and a value put 
   await page.close();
 });
 
+test("a set among many variables sends the one that changed, in its place", async () => {
+  const many = Array.from({ length: 80 }, (_, i) => `--v${i}: ${i}px;`).join(" ");
+  const { page, errors } = await open(`:root { ${many} }`);
+  const was = await view(page);
+  const before = await page.evaluate(() => window.__harness.panel.length);
+  await act(page, { type: "set", name: "--v40", value: "7px" });
+  const sent = await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => ({ part: Object.keys(m.part), items: m.items?.tokens.map(([at, t]) => `${at} ${t.name} ${t.value}`) })), before);
+  const at = was.tokens.findIndex((t) => t.name === "--v40");
+  assert.deepEqual(sent, [{ part: [], items: [`${at} --v40 7px`] }]);
+  // …and the host's list is the one it had, with that one new.
+  const now = await view(page);
+  assert.equal(now.tokens.length, was.tokens.length);
+  assert.deepEqual(now.tokens.filter((t, i) => JSON.stringify(t) !== JSON.stringify(was.tokens[i])).map((t) => t.name), ["--v40"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a set sends the tokens only, and only the changed ones are new", async () => {
   const { page, errors } = await open(PAGE);
   const before = await page.evaluate(() => window.__harness.panel.length);
   await act(page, { type: "set", name: "--fg", value: "#333" });
-  const sent = await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part || { whole: 1 })), before);
+  const sent = await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part ? { ...m.part, ...m.items } : { whole: 1 })), before);
   assert.deepEqual(sent, [["tokens"]]);
   const t = await token(page, "--fg");
   assert.deepEqual([t.value, t.where[0].set, t.where[0].was], ["#333", "#333", "#222"]);
@@ -483,7 +500,7 @@ test("the page switches its theme while the view is up: what is in effect and li
   });
   assert.deepEqual(wheres(await token(page, "--t")), [":root = a", ".dark = b [on]"]);
   // (Only the tokens went, not the whole view.)
-  assert.deepEqual(await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part || { whole: 1 })), sent), [["tokens"]]);
+  assert.deepEqual(await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part ? { ...m.part, ...m.items } : { whole: 1 })), sent), [["tokens"]]);
   // A value set now is the dark theme's, in its rule: nothing on the root element, the light theme as it was.
   await act(page, { type: "set", name: "--t", value: "EDIT" });
   t = await token(page, "--t");
@@ -883,7 +900,7 @@ test("a stylesheet that changes no variable sends nothing; a colour the code now
   const before = await view(page);
   await f.evaluate(() => document.head.append(Object.assign(document.createElement("style"), { textContent: `:root { --y: 3px; }` })));
   await until(page, () => window.__harness.view("tokens").tokens.find((t) => t.name === "--y").value === "3px");
-  assert.deepEqual(await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part || m.view)), n), [["tokens"]]);
+  assert.deepEqual(await page.evaluate((n) => window.__harness.panel.slice(n).filter((m) => m.panel === "tokens").map((m) => Object.keys(m.part ? { ...m.part, ...m.items } : m.view)), n), [["tokens"]]);
   assert.deepEqual((await token(page, "--x")), before.tokens.find((t) => t.name === "--x"));
   for (const src of ["oklch(.5 .1 20)", "oklch(50% 0.1 20deg)", "OKLCH(0.5 0.1 20)"]) {
     await f.evaluate(() => (document.querySelector("style").textContent = `:root { --x: red; --y: 2px; }`));

@@ -89,7 +89,7 @@ function onMessage(msg) {
       if ("part" in msg) {
         const had = H.view(msg.panel);
         if (!had) H.act(msg.panel, { type: "whole" });
-        else H.panel.push({ ...msg, view: { ...had, ...msg.part } });
+        else H.panel.push({ ...msg, view: { ...had, ...msg.part, ...itemsIn(had, msg.items) } });
       } else H.panel.push(msg);
       break;
   }
@@ -193,3 +193,14 @@ const PAGES = { canvas: "./canvas.html", motion: "./motion-page.html", facts: ".
 const PAGE = PAGES[new URLSearchParams(location.search).get("page")] || "./page.html";
 frame.src = new URL(PAGE, import.meta.url).href;
 render();
+
+/** A part's `items` put into the lists of the view the host has: the lists made again, with the
+ *  items that came each in its place. */
+function itemsIn(had, items) {
+  const out = {};
+  for (const [key, list] of Object.entries(items || {})) {
+    out[key] = had[key].slice();
+    for (const [at, item] of list) out[key][at] = item;
+  }
+  return out;
+}

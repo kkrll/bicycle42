@@ -164,7 +164,14 @@ async function main() {
       if (msg.type === "panel" && "view" in msg) paneViews[msg.panel] = msg.view as object | null
       else if (msg.type === "panel" && "part" in msg) {
         const had = paneViews[msg.panel]
-        if (had) paneViews[msg.panel] = { ...had, ...msg.part }
+        if (had) {
+          const lists: Record<string, unknown[]> = {}
+          for (const [key, list] of Object.entries((msg.items ?? {}) as Record<string, [number, unknown][]>)) {
+            lists[key] = [...((had as Record<string, unknown[]>)[key] ?? [])]
+            for (const [at, item] of list) lists[key]![at] = item
+          }
+          paneViews[msg.panel] = { ...had, ...msg.part, ...lists }
+        }
         else page.send({ type: "panel", panel: msg.panel, act: { type: "whole" } })
       }
       // The one reply the overlay can't do without.

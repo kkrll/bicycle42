@@ -70,8 +70,11 @@ function whole(name) {
  *  not change sends none of it again, and one that builds everything anew sends everything, as
  *  before. So a view that went is never changed in place: a change is a new object. A view with
  *  other fields than the last, and no view (null), go whole.
- *  @param {import("../protocol").Pane} name @param {any} view */
-export function putView(name, view) {
+ *  `lists` names the fields that are long lists kept item by item (the item that did not change
+ *  is the object that went): of such a list as long as it was, with few items new, only those
+ *  go, each with its place (`items`), and the host puts them in its own list.
+ *  @param {import("../protocol").Pane} name @param {any} view @param {string[]} [lists] */
+export function putView(name, view, lists) {
   if (!hosted(name)) return;
   const had = SENT.has(name), was = SENT.get(name);
   SENT.set(name, view);
@@ -81,7 +84,28 @@ export function putView(name, view) {
   const changed = keys.filter((k) => view[k] !== was[k]);
   if (!changed.length) return;
   if (changed.length === keys.length) return send(/** @type {any} */ ({ type: "panel", panel: name, view }));
-  send(/** @type {any} */ ({ type: "panel", panel: name, part: Object.fromEntries(changed.map((k) => [k, view[k]])) }));
+  const part = {}, items = {};
+  let some = false;
+  for (const k of changed) {
+    const at = lists && lists.includes(k) ? itemsNew(was[k], view[k]) : null;
+    if (!at) part[k] = view[k];
+    else if (at.length) (items[k] = at), (some = true);
+  }
+  if (!some && !Object.keys(part).length) return; // (a list made again of the same items)
+  send(/** @type {any} */ ({ type: "panel", panel: name, part, ...(some ? { items } : {}) }));
+}
+
+/** The items of `now` that are not `was`'s at the same place, each with its place; null when the
+ *  two are not lists of one length, or more than an eighth is new (the list goes whole then). */
+function itemsNew(was, now) {
+  if (!Array.isArray(was) || !Array.isArray(now) || was.length !== now.length) return null;
+  const most = Math.max(1, now.length >> 3), out = [];
+  for (let i = 0; i < now.length; i++)
+    if (now[i] !== was[i]) {
+      if (out.length === most) return null;
+      out.push([i, now[i]]);
+    }
+  return out;
 }
 
 /** What a hosted pane shows now, sent with the frame (putView says what goes). Many in one

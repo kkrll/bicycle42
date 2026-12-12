@@ -983,7 +983,9 @@ function list(w) {
 
 const put = () => {
   const w = T.walk;
-  if (T.want && w) putView("tokens", { tokens: w.tokens, loose: w.looseOut, pairs: w.pairsOut, unread: w.unread, partial: w.partial });
+  // (The variables item by item: a value set makes again the few it changes, relist, and a
+  // slider sets sixty a second. The whole list was 83 kB a step with five hundred of them.)
+  if (T.want && w) putView("tokens", { tokens: w.tokens, loose: w.looseOut, pairs: w.pairsOut, unread: w.unread, partial: w.partial }, ["tokens"]);
 };
 
 /** The page's rules read again, with nothing of the layer's in them: the values set are taken

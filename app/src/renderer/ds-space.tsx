@@ -729,9 +729,24 @@ export function DsSpace() {
     return out
   })
 
-  // A value set: the page's at the next frame (a slider says sixty a second, the page one).
+  // A value set: the page's at the next frame (a slider says sixty a second, the page one), and
+  // the next one only once the page has done with the last: a page that takes thirty
+  // milliseconds to restyle for a variable was sent sixty a second, and fell further behind the
+  // hand the longer the drag. What is set meanwhile waits here, the newest value of each.
   const waiting = new Map<string, TokensAct>()
-  let frame = 0
+  let frame = 0, asked = false, gone = false
+  const flush = () => {
+    frame = 0
+    if (asked || !waiting.size) return
+    for (const act of waiting.values()) send(act)
+    waiting.clear()
+    asked = true
+    // (Answered after the values, which the page takes in order; or by no one, in a second.)
+    void dockPing("tokens").then(() => {
+      asked = false
+      if (waiting.size && !gone) frame ||= requestAnimationFrame(flush)
+    })
+  }
   /** A value that is what the rule already writes (a step up and one down, the old value typed
    *  again, a slider brought back): no change, and nothing to tell. The same text, or for a
    *  colour the same colour in the same notation (`oklch(0.570 0.190 145)` for `oklch(0.57 0.19 145)`). */
@@ -753,13 +768,14 @@ export function DsSpace() {
   const set = (name: string, value: string, where: At) => {
     if (noChange(name, value, where)) value = ""
     waiting.set(`${name}\n${where}`, { type: "set", name, value, ...(where === "root" ? {} : { scope: where }) })
-    frame ||= requestAnimationFrame(() => {
-      frame = 0
-      for (const act of waiting.values()) send(act)
-      waiting.clear()
-    })
+    frame ||= requestAnimationFrame(flush)
   }
-  onCleanup(() => cancelAnimationFrame(frame))
+  // (The view shut with values still waiting for the page's answer: they go, the last word said.)
+  onCleanup(() => {
+    cancelAnimationFrame(frame)
+    gone = true
+    if (asked) for (const act of waiting.values()) send(act)
+  })
 
   /** Every value set here and not put back: one a rule (or the root element's slot). */
   type Change = { key: string; t: Token; at: At; scope?: string; from: string; to: string }

@@ -43,8 +43,11 @@ export type PanelView = { panel: "motion"; view: MotionView } | { panel: "canvas
  *  host's own; the fields not named stay. Only the view's own fields, one level: a change inside
  *  a field sends that field. The first view of a pane, a view with other fields than the last,
  *  and null always come whole (PanelView). A host that gets a part and has no view to put it in
- *  asks for the whole one (the "whole" act). */
-export type PanelPart = { panel: Pane; part: Record<string, unknown> }
+ *  asks for the whole one (the "whole" act).
+ *  `items`: of a field that is a long list as long as it was (the variables of the "tokens"
+ *  pane), the few items that changed, each with its place in the host's list; the field is then
+ *  not in `part`, which may name nothing. */
+export type PanelPart = { panel: Pane; part: Record<string, unknown>; items?: Record<string, [at: number, item: unknown][]> }
 
 /** What the reviewer did in a hosted pane. Two are every pane's, and the overlay answers them
  *  itself: "ping", at once with a "panel" message carrying `pong: id` and no view (how long the
