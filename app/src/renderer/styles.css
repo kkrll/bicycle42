@@ -926,18 +926,18 @@ details[open] > summary > .caret {
 }
 
 /* A narrow bar (TopBar's `stacked`, once the address is down to its least): each mode's name
-   under its icon, in the micro size, so the names stay. The switch is as tall as the bar
-   leaves it (32 of 40), and as wide as its longest name. */
+   under its icon, so the names stay. The switch is as tall as the bar leaves it (32 of 36),
+   and as wide as its longest name. */
 .modes.stacked {
-  height: 36px;
+  height: 32px;
 }
 
 .modes.stacked .mode {
   flex-direction: column;
   justify-content: center;
   gap: 2px;
-  height: 32px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 5px;
 }
 
 .modes.stacked .icon {
