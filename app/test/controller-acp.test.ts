@@ -173,7 +173,7 @@ test("the same agent connected again while a note works: the note is stopped wit
     await h.connectAgain()
     await until(() => h.snap().connection.status === "online" && !!h.snap().session)
     await until(() => h.notes() === "1:failed")
-    assert.equal(h.snap().review.notes[0]?.stopped, true)
+    assert.equal(h.snap().review.notes[0]?.stopped, true, JSON.stringify(h.snap().review.notes[0]))
     // And the agent's ledger does not bring it back as done on the next start.
     await h.relaunch()
     await until(() => h.snap().connection.status === "online" && !!h.snap().session)
