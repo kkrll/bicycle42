@@ -622,6 +622,13 @@ details[open] > summary > .caret {
   -webkit-app-region: drag;
 }
 
+/* Give the address more room as the window narrows. */
+@media (max-width: 900px) {
+  .topbar {
+    gap: 8px;
+  }
+}
+
 /* macOS draws the window's traffic lights inside the bar. */
 .topbar.mac {
   padding-left: 76px;
