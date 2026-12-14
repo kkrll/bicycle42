@@ -463,6 +463,30 @@ test("steer: a message joins the turn under way when the agent offers it; withou
   release()
 })
 
+test("steer: what more comes of the message the agent was writing stays in the reply above the steered message", async () => {
+  const { backend, fake, events, items } = setup()
+  let release!: () => void
+  fake.onPrompt = async (turn) => {
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "1 2 " }, messageId: "a" })
+    await new Promise<void>((r) => (release = r))
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "3 4" }, messageId: "a" })
+    await turn.say({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "steered" }, messageId: "b" })
+  }
+  const s = await backend.createSession({ directory: "/repo" })
+  await backend.prompt(s.id, { id: "m1", text: "count" })
+  await until(() => items.some((i) => i.kind === "assistant"))
+  await backend.prompt(s.id, { id: "m2", text: "stop", delivery: "steer" })
+  release()
+  await until(() => of(events, "run").some((e) => e.status === "succeeded"))
+  const words = (id: string) => {
+    const i = items.find((x) => x.id === id)
+    return i?.kind === "assistant" ? i.parts.map((p) => (p.kind === "text" ? p.text : p.kind)) : undefined
+  }
+  assert.deepEqual(items.map((i) => i.id), ["m1", "a_m1", "m2", "a_m2"])
+  assert.deepEqual(words("a_m1"), ["1 2 3 4"])
+  assert.deepEqual(words("a_m2"), ["steered"])
+})
+
 test("the agent's process ends with work in flight: the message under way fails, what waits is cancelled, the agent is started again", async () => {
   const dir = tmp()
   const { backend, fake, events, items } = setup(fakeAgent(), dir)

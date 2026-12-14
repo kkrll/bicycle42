@@ -236,6 +236,10 @@ type Conv = {
   /** A stop or a failure: what is queued waits until something is sent again. */
   parked: boolean
   turn?: Turn
+  /** The message the agent was writing when another was steered into its turn: what more comes of
+   *  it (by the agent's id for it) goes on in the reply above the steered message, where a re-read
+   *  has it, not in the answer to that message. */
+  tail?: { item: string; key: string; kind: "text" | "reasoning"; message: string }
   /** The agent spoke with no message of ours under way: when its words are taken as ended. */
   unasked?: ReturnType<typeof setTimeout>
   /** Tool calls by id, merged as their updates come: the part is built from the whole. */
@@ -847,6 +851,18 @@ export function createAcp(opts: AcpOptions): Acp {
     const block = rec(content)
     const t = block.type === "text" ? (str(block.text) ?? "") : block.type === "resource_link" ? `[${str(block.name) ?? "link"}](${str(block.uri) ?? ""})` : ""
     if (!t) return
+    const tail = c.tail
+    if (tail) {
+      const above = tail.message === message && tail.kind === kind ? c.items.find((i) => i.id === tail.item) : undefined
+      const at = above?.kind === "assistant" ? above.parts.findIndex((p) => p.key === tail.key) : -1
+      const part = above?.kind === "assistant" ? above.parts[at] : undefined
+      if (above?.kind === "assistant" && part && part.kind === kind) {
+        above.parts[at] = { kind, key: part.key, text: part.text + t }
+        if (live) chat({ type: "delta", session: c.id, item: above.id, key: part.key, text: t })
+        return
+      }
+      c.tail = undefined
+    }
     const item = assistant(c, live)
     const turn = c.turn!
     const last = item.parts.at(-1)
@@ -2035,6 +2051,9 @@ export function createAcp(opts: AcpOptions): Acp {
     if (before?.kind === "assistant") upsert(c, { ...before, done: true, ended: now }, true)
     const was = c.turn && k.sent.find((x) => x.id === c.turn!.user)
     if (was) was.ended = now
+    const open = c.turn?.open
+    const written = before?.kind === "assistant" ? before.parts.find((p) => p.key === open?.key) : undefined
+    c.tail = before && open?.message && (written?.kind === "text" || written?.kind === "reasoning") ? { item: before.id, key: open.key, kind: written.kind, message: open.message } : undefined
     const model = currentModel(c)
     const pics = pictures(q.files).length > 0
     c.turn = defined({ user: q.id, assistant: `a_${q.id}`, time: now, ordinal: { text: 0, reasoning: 0 }, model })

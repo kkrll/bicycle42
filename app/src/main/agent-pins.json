@@ -2,20 +2,20 @@
   "claude": {
     "package": "@agentclientprotocol/claude-agent-acp",
     "bin": "claude-agent-acp",
-    "version": "0.115.1",
-    "tested": "2026-12-09",
-    "checks": "21/21"
+    "version": "0.117.1",
+    "tested": "2026-12-14",
+    "checks": "20/20"
   },
   "codex": {
     "package": "@agentclientprotocol/codex-acp",
     "bin": "codex-acp",
-    "version": "2.13.0",
+    "version": "2.14.1",
     "checks": "18/20"
   },
   "pi": {
     "package": "pi-acp",
     "bin": "pi-acp",
-    "version": "0.0.35",
-    "checks": "17/19"
+    "version": "0.0.36",
+    "checks": "18/20"
   }
 }

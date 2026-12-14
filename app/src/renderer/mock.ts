@@ -161,7 +161,7 @@ const AGENTS: MentionOption[] = [
 // The known agents' adapters as main pins them (agents.ts); "Always the newest" turned on here.
 const mockLatest = new Set<string>()
 function mockAgent(id: string, latest: boolean): LocalAgent {
-  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.13.0", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.115.1", true]
+  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.14.1", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.117.1", true]
   const v = latest ? "latest" : version
   return { id, name, command: `npx -y ${pkg}@${v}`, installed: true, adapter: { version: v, tested: !latest && tested, latest, own: false } }
 }
@@ -324,7 +324,7 @@ function transcript(): ChatItem[] {
         },
       ],
     },
-    { kind: "marker", id: "m1", time: t, text: "Model changed to Sonnet 4.5", tone: "info" },
+    { kind: "marker", id: "m1", time: t, text: "Model changed to Sonnet 5.5", tone: "info" },
     { kind: "user", id: "u3", time: t, text: "Can you also check that the footer links still line up?", images: [] },
     {
       kind: "assistant",
@@ -411,8 +411,8 @@ function agentOf(): { connection: AppState["connection"]; harness: AppState["har
           { providerID: name, id: "haiku", name: "Haiku 5.5", images: true, variants: [] },
         ]
       : [
-          { providerID: name, id: "gpt-5.1-codex", name: "gpt-5.1-codex", images: true, variants: ["low", "medium", "high"] },
-          { providerID: name, id: "gpt-5.1-codex-mini", name: "gpt-5.1-codex-mini", images: true, variants: ["medium", "high"] },
+          { providerID: name, id: "gpt-6.3-astra", name: "gpt-6.3-astra", images: true, variants: ["low", "medium", "high"] },
+          { providerID: name, id: "gpt-6-luna", name: "gpt-6-luna", images: true, variants: ["medium", "high"] },
         ]
   return {
     connection: { status: "online", url: `acp://${id}`, version: "0.12.0" },
@@ -455,16 +455,16 @@ function base(): AppState {
       { id: "s-4", title: "Dark mode contrast", updated: now - 12 * 24 * HOUR, busy: false, directory: DIRECTORY },
     ],
     models: agent.models ?? [
-      { providerID: "anthropic", id: "sonnet-4-5", name: "Sonnet 4.5", images: true, variants: ["low", "medium", "high"], context: 200_000 },
-      { providerID: "anthropic", id: "haiku-4-5", name: "Haiku 4.5", images: true, variants: [], context: 200_000 },
-      { providerID: "openai", id: "gpt-5", name: "GPT-5", images: true, variants: ["minimal", "high"], context: 400_000 },
+      { providerID: "anthropic", id: "sonnet-5-5", name: "Sonnet 5.5", images: true, variants: ["low", "medium", "high"], context: 200_000 },
+      { providerID: "anthropic", id: "haiku-5-5", name: "Haiku 5.5", images: true, variants: [], context: 200_000 },
+      { providerID: "openai", id: "gpt-6.3-astra", name: "GPT-6.3-Astra", images: true, variants: ["low", "high"], context: 272_000 },
       { providerID: "local", id: "qwen-coder", name: "Qwen Coder 32B", images: false, variants: [] },
     ],
     agents: [
       { id: "build", name: "Build" },
       { id: "plan", name: "Plan" },
     ],
-    defaultModel: agent.model ?? { providerID: "anthropic", id: "sonnet-4-5", variant: "medium" },
+    defaultModel: agent.model ?? { providerID: "anthropic", id: "sonnet-5-5", variant: "medium" },
     permissions: [],
     questions: [],
     // `&agent` in the address: one that offers no /compact and can't archive. Without, Claude
@@ -674,12 +674,12 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
       state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       state.models = [
-        { providerID: "anthropic", id: "opus-4-5", name: "Opus 4.5", images: true, variants: ["low", "medium", "high"] },
-        { providerID: "anthropic", id: "sonnet-4-5", name: "Sonnet 4.5", images: true, variants: ["low", "medium", "high"] },
-        { providerID: "anthropic", id: "haiku-4-5", name: "Haiku 4.5", images: true, variants: [] },
-        { providerID: "openai", id: "gpt-5", name: "GPT-5", images: true, variants: ["minimal", "high"] },
-        { providerID: "openai", id: "gpt-5-mini", name: "GPT-5 mini", images: true, variants: [] },
-        { providerID: "openai", id: "gpt-5-codex", name: "GPT-5 Codex", images: false, variants: ["low", "high"] },
+        { providerID: "anthropic", id: "opus-5-5", name: "Opus 5.5", images: true, variants: ["low", "medium", "high"] },
+        { providerID: "anthropic", id: "sonnet-5-5", name: "Sonnet 5.5", images: true, variants: ["low", "medium", "high"] },
+        { providerID: "anthropic", id: "haiku-5-5", name: "Haiku 5.5", images: true, variants: [] },
+        { providerID: "openai", id: "gpt-6.3-astra", name: "GPT-6.3-Astra", images: true, variants: ["low", "high"] },
+        { providerID: "openai", id: "gpt-6-luna", name: "GPT-6-Luna", images: true, variants: [] },
+        { providerID: "openai", id: "gpt-6.2-sol", name: "GPT-6.2-Sol", images: false, variants: ["low", "high"] },
         { providerID: "google", id: "gemini-2-5-pro", name: "Gemini 2.5 Pro", images: true, variants: [] },
         { providerID: "google", id: "gemini-2-5-flash", name: "Gemini 2.5 Flash", images: true, variants: [] },
         { providerID: "local", id: "qwen-coder", name: "Qwen Coder 32B", images: false, variants: [] },
@@ -688,8 +688,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         { providerID: "local", id: "mistral-small", name: "Mistral Small 24B", images: true, variants: [] },
         { providerID: "local", id: "phi-4", name: "Phi-4 14B", images: false, variants: [] },
       ]
-      state.defaultModel = { providerID: "anthropic", id: "opus-4-5" }
-      state.modelChoice = { suggested: { providerID: "anthropic", id: "opus-4-5" }, ...(params.has("previous") ? { previous: { providerID: "anthropic", id: "sonnet-4" } } : {}) }
+      state.defaultModel = { providerID: "anthropic", id: "opus-5-5" }
+      state.modelChoice = { suggested: { providerID: "anthropic", id: "opus-5-5" }, ...(params.has("previous") ? { previous: { providerID: "anthropic", id: "sonnet-5" } } : {}) }
       // &opencode: OpenCode's list, two providers with a "Kimi K3.1 Pro" each, its free ones.
       if (params.has("opencode")) {
         state.models = OPENCODE_MODELS
@@ -1086,7 +1086,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       const known = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", vibe: "Mistral Vibe", grok: "Grok Build", pi: "Pi" }[agent.id]
       const id = known ? agent.id : "custom-1a2b3c4d"
       Object.assign(state, base(), {
-        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.115.1" },
+        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.117.1" },
         harness: { kind: known ? agent.id : "custom", name: known ?? agent.command?.split(" ")[0]?.split("/").pop() ?? "agent", here: !agent.host, ...(agent.host ? { host: agent.host } : {}) },
         ...(agent.host ? { home: "/home/dev" } : {}),
         can: { queue: true, steer: true, fork: true },
