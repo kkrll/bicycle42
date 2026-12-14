@@ -5,11 +5,14 @@ import { adopt, BOOST } from "../page.js";
 import { root } from "../mount.js";
 import { send } from "../state.js";
 import { applyAll } from "./apply.js";
+import { crossContent, stateCells, statesLayout, TOP } from "./states-layout.js";
+import { applyContent, contentLabel, contentPlan, PRESETS } from "./states-content.js";
+import { createStatesToolbar, MAX_FIELDS } from "./states-toolbar.js";
 import { behind, dark, darkBehind, pageBg, rules } from "../motion/stage.js";
 
 // ── states: the selection alone, with its states side by side (S) ───────────────────────────
 // The rest of the page goes; the element stays where it is, and copies of it are laid out beside
-// it, one per state: hover, focus-visible, active, and disabled or checked where it can be. The
+// it. Controls cross states with text presets. Larger components show each preset once. The
 // whole is put in the middle of the view (a transform on the body, as Motion's stage does), each
 // labelled. Like the agent's /show-states (variants.js), but at once and with no agent.
 //  - A copy is the element as the page shows it then (a clone, like mod+D's: ids, stamps and
@@ -40,9 +43,6 @@ import { behind, dark, darkBehind, pageBg, rules } from "../motion/stage.js";
 
 export const ATTR = "data-b42s"; // which state a copy shows ("default": the element itself)
 const FORCE = "data-b42f"; // the pseudo-classes the app forces on a copy, by spaces
-const GAP = 40; // between two boxes, in the page's px
-const LABEL = 26; // the label's room above a box, in the view's px
-const FILL = 0.84, MAX = 3;
 const CONTROL = "button, input, select, textarea, fieldset, optgroup, option";
 const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]";
 const focusable = (el) => !el.matches("input[type=hidden]") && (el.matches(FOCUSABLE) || /** @type {HTMLElement} */ (el).tabIndex >= 0);
@@ -50,13 +50,21 @@ const focusable = (el) => !el.matches("input[type=hidden]") && (el.matches(FOCUS
 const St = {
   on: false,
   src: null, // the element
-  states: [], // [{ name, force?, set?(node) }]
+  states: [], // one descriptor per copy, content first, then state
+  available: [],
+  config: null,
+  plan: [],
+  hint: "",
+  columns: 1,
+  rows: 1,
+  grid: null,
+  panX: 0, panY: 0,
   nodes: [], // the copies, in the order of states
   sheet: null,
   obs: null,
   ro: null,
   queued: 0,
-  labels: null, // the layer's labels and chip
+  labels: null, // the layer's labels and toolbar
   same: new Set(), // the states that look as the element does
   sameTimer: 0,
 };
@@ -110,10 +118,17 @@ function copyFor(src, s) {
   for (const x of [node, ...node.querySelectorAll("[autofocus]")]) x.removeAttribute("autofocus");
   for (const x of node.querySelectorAll("input[type=radio][name]")) x.setAttribute("name", `${x.getAttribute("name")}~b42s-${s.name}`);
   if (node.matches("input[type=radio][name]")) node.setAttribute("name", `${node.getAttribute("name")}~b42s-${s.name}`);
+  // A field staged inside a form must not add its preview values to that form.
+  if (src.closest("form") || src.matches("[form]") || src.querySelector("[form]")) {
+    for (const field of [node, ...node.querySelectorAll("input, textarea, select, button")]) {
+      if (field.matches("input, textarea, select, button")) field.setAttribute("form", "");
+    }
+  }
   node.removeAttribute("contenteditable");
   node.setAttribute(ATTR, s.name);
   if (s.force) node.setAttribute(FORCE, s.force);
   if (s.set) s.set(node);
+  if (s.preset) applyContent(node, St.plan, s.preset, St.config.custom);
   return node;
 }
 
@@ -150,7 +165,10 @@ export function toggleStates() {
 function enter(el) {
   St.on = true;
   St.src = el;
-  St.states = statesOf(el);
+  St.config = { theme: "auto", zoom: 0, layout: "auto", hidden: [], presets: [], custom: {} };
+  St.panX = St.panY = 0;
+  window.addEventListener("wheel", pan, { capture: true, passive: false });
+  window.addEventListener("resize", resize);
   el.setAttribute(ATTR, "default");
   build();
   watch(true);
@@ -162,6 +180,15 @@ function enter(el) {
 export function leave() {
   if (!St.on) return;
   St.on = false;
+  window.removeEventListener("wheel", pan, true);
+  window.removeEventListener("resize", resize);
+  rebuild = false;
+  St.grid = St.config = null;
+  St.plan = [];
+  St.hint = "";
+  checkPlan = false;
+  St.available = [];
+  St.states = [];
   watch(false);
   cancelAnimationFrame(St.queued);
   clearTimeout(St.sameTimer);
@@ -174,7 +201,9 @@ export function leave() {
   St.same.clear();
   if (St.sheet) adopt(St.sheet, false);
   send({ type: "states", on: false });
-  showLabels(false);
+  St.labels?.toolbar.destroy();
+  St.labels?.box.remove();
+  St.labels = null;
   applyAll();
 }
 
@@ -186,10 +215,37 @@ export function followSel(el) {
   if (el && el.isConnected && el !== document.body && el !== document.documentElement && el.parentElement) enter(el);
 }
 
+// A table cell loses its column sizing when positioned independently of its table.
+function tablePart(src) {
+  return getComputedStyle(src).display.startsWith("table-");
+}
+
 /** Make the copies (again) from the element as it is now, after it. */
 function build() {
   for (const n of St.nodes) n.remove();
   C.stage.clear();
+  const { hidden, custom } = St.config;
+  const part = tablePart(St.src), cross = crossContent(St.src);
+  St.plan = part ? [] : contentPlan(St.src);
+  St.hint = part ? "Select the whole table to preview content." :
+    !St.plan.length || cross ? "" : "Content previews show the default state only.";
+
+  // A re-render may reuse a path for a different field. Only retain edits whose
+  // original text, path and field kind still match an editable slot.
+  const keys = new Set(St.plan.slice(0, MAX_FIELDS).map((slot) => slot.key));
+  for (const key of Object.keys(custom)) if (!keys.has(key)) delete custom[key];
+  if (!Object.keys(custom).length) St.config.presets = St.config.presets.filter((p) => p !== "custom");
+  const presets = PRESETS.filter((id) => St.plan.length && St.config.presets.includes(id));
+  const all = statesOf(St.src);
+  St.available = all.map((s) => s.name);
+  const states = all.filter((s) => !hidden.includes(s.name));
+  const { cells, columns, rows } = stateCells(states, presets, cross);
+  St.columns = columns;
+  St.rows = rows;
+  St.states = cells.map((s) => ({
+    ...s,
+    label: !s.preset ? s.state : cross ? `${contentLabel(s.preset)} · ${s.state}` : contentLabel(s.preset),
+  }));
   St.nodes = St.states.map((s) => copyFor(St.src, s));
   for (const n of St.nodes) C.stage.add(n);
   St.src.after(...St.nodes);
@@ -216,7 +272,7 @@ function sameSoon(ms) {
 const OWN = new Set([ATTR, STAMP, FORCE, "id", "autofocus"]);
 /** Attributes a state sets on a copy (or changes, as a radio's name): the page writing one of
  *  them in the element makes the copies again. */
-const STATED = new Set(["name", "disabled", "checked", "aria-checked", "aria-pressed", "contenteditable"]);
+const STATED = new Set(["name", "form", "type", "role", "href", "dir", "lang", "value", "placeholder", "disabled", "checked", "aria-checked", "aria-pressed", "contenteditable"]);
 
 /** The page wrote an attribute of `x` (the element or in it): the same on each copy's node. */
 function copyAttr(x, name) {
@@ -242,7 +298,7 @@ function watch(on) {
   St.obs = St.obs || new MutationObserver((recs) => {
     if (!St.on) return;
     const src = St.src;
-    let remake = false, patched = false;
+    let remake = false, patched = false, visibility = false;
     for (const r of recs) {
       if (r.type !== "attributes") {
         // (what is in the element changed, or the page took it or a copy away)
@@ -252,11 +308,19 @@ function watch(on) {
       const name = r.attributeName;
       if (OWN.has(name) || !src.contains(/** @type {Node} */ (r.target))) continue;
       if (STATED.has(name) || !copyAttr(r.target, name)) remake = true;
-      else patched = true;
+      else {
+        patched = true;
+        if (["class", "style", "hidden", "aria-hidden", "inert", "open"].includes(name)) visibility = true;
+      }
     }
     // (the copies are beside the element, not in it: writing them is no news here)
     if (remake) again(true);
-    else if (patched) (moved(), sameSoon(250));
+    else if (patched) {
+      // Class/style changes may switch which responsive text is visible.
+      if (visibility) resize();
+      else moved();
+      sameSoon(250);
+    }
   });
   St.obs.observe(St.src, { subtree: true, childList: true, characterData: true, attributes: true });
   if (St.src.parentElement) St.obs.observe(St.src.parentElement, { childList: true });
@@ -267,7 +331,7 @@ function watch(on) {
 }
 /** What can move a label without changing the element's size: placed again, once a frame at most.
  *  @type {Array<[EventTarget, string]>} */
-const MOVES = [[document, "transitionend"], [document, "scroll"], [window, "resize"]];
+const MOVES = [[document, "transitionend"], [document, "scroll"]];
 let movedQueued = 0;
 function moved() {
   if (!St.on || movedQueued) return;
@@ -277,7 +341,7 @@ function moved() {
   });
 }
 
-let rebuild = false;
+let rebuild = false, checkPlan = false;
 function again(remake) {
   rebuild = rebuild || remake;
   if (St.queued) return;
@@ -293,7 +357,12 @@ function again(remake) {
       else flash("The page took the element away");
       return;
     }
-    if (rebuild || St.nodes.some((n) => !n.isConnected) || src.nextElementSibling !== St.nodes[0]) {
+    if (checkPlan && !rebuild) {
+      const plan = tablePart(src) ? [] : contentPlan(src);
+      rebuild = plan.length !== St.plan.length || plan.some((slot, i) => slot.key !== St.plan[i].key);
+    }
+    checkPlan = false;
+    if (rebuild || St.nodes.some((n) => !n.isConnected) || (St.nodes.length && src.nextElementSibling !== St.nodes[0])) {
       rebuild = false;
       build();
       watch(true);
@@ -328,67 +397,115 @@ function write(text) {
 /** One copy's place: out of the flow, at the element's size. Of less weight than an edit's rule
  *  (three ids), so a width or a height edited shows on it; more than the page's. */
 const place = (name, x, y, w, h) =>
-  `[${ATTR}="${name}"]:not(#b42-y#b42-y) { position: absolute !important; left: ${x}px !important; top: ${y}px !important; right: auto !important; bottom: auto !important; margin: 0 !important; box-sizing: border-box !important; float: none !important;${w === null ? "" : ` width: ${w}px; height: ${h}px; min-width: 0; min-height: 0; max-width: none; max-height: none;`} }`;
+  `[${ATTR}="${name}"]:not(#b42-y#b42-y) { position: absolute !important; left: ${x}px !important; top: ${y}px !important; right: auto !important; bottom: auto !important; margin: 0 !important; box-sizing: border-box !important; float: none !important;${w === null ? "" : ` width: ${w}px; ${h === null ? "" : `height: ${h}px; min-height: 0; max-height: none;`} min-width: 0; max-width: none;`} }`;
 
 /** Put the element and its copies in a grid, the element at its corner, and the grid in the
  *  middle of the view. Measured with the body at a transform that moves nothing (it is what an
  *  absolute or fixed box is placed in), then written. */
 function restage() {
-  const src = St.src, bg = behind(src);
-  const look = (bg ? darkBehind(bg, src) : dark(pageBg())) ? "dark" : "light";
+  const { theme, layout, zoom } = St.config;
+  const src = St.src, bg = theme === "auto" ? behind(src) : theme === "dark" ? "#141414" : "#fafafa";
   const flat = rules("translate(0px)", bg);
-  write(sheetText(flat, St.states.map((s) => place(s.name, 0, 0, null, 0)).join("\n")));
+  const atOrigin = (w, h) => St.states.map((s) => place(s.name, 0, 0, w, s.preset ? null : h)).join("\n");
+  write(sheetText(flat, atOrigin(null, null)));
+  const look = (bg ? darkBehind(bg, src) : dark(pageBg())) ? "dark" : "light";
   const r = src.getBoundingClientRect(), b = document.body.getBoundingClientRect();
   const w = Math.max(src.offsetWidth || r.width, 1), h = Math.max(src.offsetHeight || r.height, 1);
+  // Stress the same width, letting a longer label wrap. Reserve room for visible overflow too.
+  write(sheetText(flat, atOrigin(w, h)));
   const origins = St.nodes.map((n) => n.getBoundingClientRect());
-  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-  // The number of columns that lets the grid be drawn largest.
-  const n = St.states.length + 1;
-  let best = { s: 0, cols: n };
-  for (let cols = 1; cols <= n; cols++) {
-    const rows = Math.ceil(n / cols), W = cols * w + (cols - 1) * GAP, H = rows * h + (rows - 1) * GAP;
-    const s = Math.min((FILL * vw) / W, (FILL * vh - rows * LABEL) / H);
-    if (s > best.s + 1e-6) best = { s, cols };
-  }
-  const cols = best.cols, rows = Math.ceil(n / cols);
-  const at = (k) => ({ x: r.left + (k % cols) * (w + GAP), y: r.top + Math.floor(k / cols) * (h + GAP) });
-  const copies = St.states.map((s, i) => {
-    const p = at(i + 1), o = origins[i];
-    return place(s.name, Math.round(p.x - o.left), Math.round(p.y - o.top), w, h);
+  let width = w, height = h;
+  St.nodes.forEach((node, i) => {
+    if (!St.states[i].preset) return;
+    const cs = getComputedStyle(node);
+    width = Math.max(width, origins[i].width, cs.overflowX === "visible" ? node.scrollWidth : 0);
+    height = Math.max(height, origins[i].height, cs.overflowY === "visible" ? node.scrollHeight : 0);
   });
-  const W = cols * w + (cols - 1) * GAP, H = rows * h + (rows - 1) * GAP;
-  let s = Math.min(best.s, MAX);
-  s = Math.abs(s - 1) < 0.05 ? 1 : Math.round(s * 1000) / 1000;
-  // (as in Motion's stage: a point p of the body is drawn at b + s·(p − b) + t)
-  const cx = r.left + W / 2, cy = r.top + H / 2;
-  const tx = Math.round(vw / 2 - b.left - s * (cx - b.left)), ty = Math.round(vh / 2 + LABEL / 2 - b.top - s * (cy - b.top));
-  write(sheetText(rules(`translate(${tx}px, ${ty}px) scale(${s})`, bg), copies.join("\n")));
-  showLabels(true, look);
+  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+  const g = statesLayout({ width, height, vw, vh, states: St.columns, rows: St.rows, layout, zoom });
+  const first = g.positions[0], scale = g.scale;
+  const nextColumn = g.positions.find((p) => p.x > first.x);
+  const copies = St.states.map((s, i) => {
+    const p = g.positions[i + 1], o = origins[i];
+    const x = r.left + (p.x - first.x) / scale - o.left, y = r.top + (p.y - first.y) / scale - o.top;
+    return place(s.name, x, y, w, s.preset ? null : h);
+  });
+  // As in Motion, a point p of the body is drawn at b + scale·(p − b) + t.
+  St.grid = {
+    bg, scale, copies: copies.join("\n"),
+    tx: first.x - b.left - scale * (r.left - b.left),
+    ty: first.y - b.top - scale * (r.top - b.top),
+    maxX: Math.max(0, (g.width - vw) / 2 + 16),
+    maxY: Math.max(0, (g.height - vh + TOP) / 2 + 16),
+    labelWidth: Math.max(12, (nextColumn?.x ?? vw) - first.x - 6),
+  };
+  drawGrid();
+  showLabels(look);
+}
+
+function resize() { checkPlan = true; again(false); }
+function drawGrid() {
+  const { tx, ty, maxX, maxY, scale, bg, copies } = St.grid;
+  St.panX = Math.max(-maxX, Math.min(maxX, St.panX));
+  St.panY = Math.max(-maxY, Math.min(maxY, St.panY));
+  write(sheetText(rules(`translate(${tx + St.panX}px, ${ty + St.panY}px) scale(${scale})`, bg), copies));
+}
+function pan(e) {
+  if (!St.grid || e.ctrlKey || e.composedPath().includes(St.labels?.box)) return;
+  const { maxX, maxY } = St.grid;
+  if (!maxX && !maxY) return;
+  e.preventDefault();
+  const step = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+  const horizontal = maxX && (e.shiftKey || !maxY);
+  St.panX -= (e.deltaX || (horizontal ? e.deltaY : 0)) * step;
+  if (!horizontal) St.panY -= e.deltaY * step;
+  drawGrid();
+  moved();
+}
+
+function configure(patch) {
+  Object.assign(St.config, patch);
+  if (patch.layout || patch.zoom !== undefined || patch.hidden || patch.presets) St.panX = St.panY = 0;
+  // Typing keeps the existing copies and their forced pseudo-classes.
+  if (patch.custom !== undefined && !patch.presets) {
+    St.states.forEach((s, i) => {
+      if (s.preset === "custom") applyContent(St.nodes[i], St.plan, "custom", patch.custom);
+    });
+    sameSoon(250);
+  }
+  again(!!(patch.hidden || patch.presets));
+}
+
+export function closeStatesMenu() {
+  const bar = St.labels?.toolbar;
+  if (!bar?.menuOpen()) return false;
+  bar.closeMenu();
+  return true;
 }
 
 // ── labels ──────────────────────────────────────────────────────────────────────────────────
-function showLabels(on, look) {
+function showLabels(look) {
   if (!root) return;
   if (!St.labels || St.labels.box.getRootNode() !== root) {
-    const box = document.createElement("div"), chip = document.createElement("div");
+    St.labels?.toolbar.destroy();
+    const box = document.createElement("div");
     box.className = "st-labels";
-    chip.className = "m-stage";
-    chip.textContent = "States · S or Esc to leave";
-    box.append(chip);
     root.append(box);
-    St.labels = { box, chip, items: [] };
+    const toolbar = createStatesToolbar(box, configure, leave);
+    St.labels = { box, toolbar, items: [] };
   }
   const L = St.labels;
-  L.box.hidden = !on;
-  if (!on) return;
   L.box.classList.toggle("dark", look === "dark");
-  L.chip.classList.toggle("dark", look === "dark");
-  const names = ["default", ...St.states.map((s) => s.name)];
-  while (L.items.length < names.length) L.box.append(L.items[L.items.push(document.createElement("div")) - 1]);
+  L.toolbar.update(St.config, St.available, look, St.grid.scale, St.plan, St.hint);
+  while (L.items.length <= St.nodes.length) {
+    const label = document.createElement("div");
+    label.className = "st-label";
+    L.items.push(label);
+    L.box.append(label);
+  }
   L.items.forEach((d, i) => {
-    d.className = "st-label";
-    d.hidden = i >= names.length;
-    if (i < names.length) d.textContent = names[i];
+    d.hidden = i > St.nodes.length;
+    d.style.maxWidth = `${St.grid.labelWidth}px`;
   });
   placeLabels();
 }
@@ -404,7 +521,8 @@ function placeLabels() {
     const r = el.getBoundingClientRect(), x = `${Math.round(r.left)}px`, y = `${Math.round(r.top - 22)}px`;
     if (d.style.left !== x) d.style.left = x;
     if (d.style.top !== y) d.style.top = y;
-    const name = i ? St.states[i - 1].name : "default", txt = St.same.has(name) ? `${name} · same` : name;
+    const state = St.states[i - 1], name = state?.name ?? "default";
+    const label = state?.label ?? name, txt = St.same.has(name) ? `${label} · same` : label;
     if (d.textContent !== txt) d.textContent = txt;
     d.classList.toggle("same", St.same.has(name));
   });
@@ -416,10 +534,15 @@ const LOOKS = ["color", "background-color", "background-image", "border-top-colo
   "text-decoration-line", "text-decoration-color", "fill", "stroke", "padding-top", "padding-left", "font-weight"];
 function readSame() {
   if (!St.on) return;
-  const a = [St.src, ...St.src.querySelectorAll("*")].slice(0, 60);
+  let a = [St.src, ...St.src.querySelectorAll("*")].slice(0, 60);
   St.same.clear();
   St.nodes.forEach((node, i) => {
     const b = [node, ...node.querySelectorAll("*")].slice(0, 60);
+    // Compare each state to the default with the same text and direction.
+    if (St.states[i].state === "default") {
+      a = b;
+      return;
+    }
     if (a.length !== b.length) return;
     for (let k = 0; k < a.length; k++) {
       const x = getComputedStyle(a[k]), y = getComputedStyle(b[k]);

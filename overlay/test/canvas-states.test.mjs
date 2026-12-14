@@ -121,6 +121,7 @@ test("S shows the selection alone with its states side by side; the app's forcin
   const by = Object.fromEntries(s.copies.map((c) => [c.state, c]));
   assert.deepEqual(s.copies.map((c) => c.state), ["default", "hover", "focus-visible", "active", "disabled"]);
   assert.equal(by.default.id, "buy");
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).cursor), "default");
   assert.ok(s.copies.slice(1).every((c) => !c.id), "the copies have no ids");
   assert.equal(by.default.bg, "rgb(37, 99, 235)");
   assert.equal(by.hover.bg, "rgb(30, 64, 175)");
@@ -283,6 +284,235 @@ test("an attribute the page writes inside the element reaches every copy, and th
   await f.waitForFunction(() => window.__copies.every((c) => !c.hasAttribute("data-tone")));
   assert.deepEqual(await f.evaluate(() => window.__copies.map((c) => [c.id, c.getAttribute("data-b42s")])), [["", "hover"], ["", "focus-visible"], ["", "active"], ["", "disabled"]]);
   assert.equal(await f.evaluate(() => window.__copies[3].disabled), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("States crosses custom and RTL text with forced states without changing the source", async () => {
+  const { page, f, errors, cdp } = await open();
+  page.setDefaultTimeout(4000);
+  await select(page, f, "#buy");
+  await until(page, "(v) => v.sel");
+  const v = await view(page);
+  await page.keyboard.press("s");
+  await f.locator(".st-menu-btn").last().click();
+  await f.locator(".st-item").filter({ hasText: "Right to left" }).click();
+  await frames(f);
+  await f.locator(".st-input").click();
+  await page.keyboard.type("saves");
+  await page.keyboard.press("Backspace");
+  await frames(f);
+  assert.equal(await f.locator("[data-b42s]").count(), 15);
+  assert.equal(await f.locator("[data-b42s=custom-hover]").textContent(), "save →");
+  assert.equal(await f.locator("[data-b42s=rtl-default]").getAttribute("dir"), "rtl");
+  assert.equal(await f.locator("#buy").textContent(), "Buy →");
+  await page.keyboard.press("Escape");
+  assert.equal(await f.locator(".st-menu:visible").count(), 0);
+  await forceAndSay(cdp, f);
+  const s = await stage(f);
+  assert.equal(s.copies.find((c) => c.state === "custom-hover").bg, "rgb(30, 64, 175)");
+  assert.ok(s.labels.includes("RTL · default"));
+  await act(page, { type: "text", field: "css", id: v.sel.id, text: "border-radius: 20px;" });
+  await f.waitForFunction(() => [...document.querySelectorAll("[data-b42s]")].every((el) => getComputedStyle(el).borderTopLeftRadius === "20px"));
+  await page.keyboard.press("Escape");
+  assert.equal(await f.locator("[data-b42s], .st-toolbar").count(), 0);
+  assert.equal(await f.locator("#buy").textContent(), "Buy →");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("States filters down to Default, restores all, switches backdrop, lays out and pans", async () => {
+  const { page, f, errors } = await open();
+  page.setDefaultTimeout(4000);
+  await select(page, f, "#words");
+  await until(page, "(v) => v.sel");
+  await page.keyboard.press("s");
+  await f.locator(".st-menu-btn").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await frames(f);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+  await frames(f);
+  assert.equal(await f.locator("[data-b42s]").count(), 1);
+  await f.getByRole("button", { name: "All", exact: true }).click();
+  await frames(f);
+  assert.equal(await f.locator("[data-b42s]").count(), 3);
+  await f.locator('[data-v="dark"]').click();
+  await frames(f);
+  assert.equal(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(20, 20, 20)");
+  await f.locator('[data-v="column"]').click();
+  await frames(f);
+  const col = (await stage(f)).copies;
+  assert.ok(col.every((c) => Math.abs(c.x - col[0].x) < 1));
+  await f.locator('[data-v="row"]').click();
+  await f.locator(".st-zval").click();
+  await frames(f);
+  const row = (await stage(f)).copies;
+  assert.ok(row.every((c) => Math.abs(c.y - row[0].y) < 1));
+  assert.ok(row[0].x < 0);
+  await page.mouse.move(400, 400);
+  await page.mouse.wheel(0, -3000);
+  await f.waitForFunction(() => document.querySelector("#words").getBoundingClientRect().left >= 0);
+  await f.locator(".st-zval").click();
+  await frames(f);
+  assert.ok((await stage(f)).copies.every((c) => c.x >= 0 && c.x + c.w <= 1200));
+  await f.locator(".st-close").click();
+  assert.equal(await f.locator("[data-b42s], .st-toolbar").count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/** A live component with enough padding to select the container itself. */
+async function component(markup, target = "#fixture") {
+  const ctx = await open();
+  const { page, f } = ctx;
+  page.setDefaultTimeout(5000);
+  await f.evaluate((html) => {
+    document.body.insertAdjacentHTML("afterbegin", html);
+    document.querySelector("#fixture").style.cssText = "width:320px;padding:20px;background:white";
+  }, markup);
+  await frames(f);
+  await select(page, f, target);
+  await until(page, "(v) => v.sel");
+  await page.keyboard.press("s");
+  await f.locator(".st-toolbar").waitFor();
+  assert.equal(await f.locator(target).getAttribute("data-b42s"), "default");
+  return ctx;
+}
+
+test("a pricing card previews every label once, keeping prices, icons, and CSS-hidden text intact", async () => {
+  const { page, f, errors } = await component(`<article id="fixture">
+    <style>.mobile-copy {display:none}</style>
+    <h3>Studio plan</h3><span class="price">$29.99</span>
+    <div>Manage your projects</div>
+    <div class="mobile-copy">A longer mobile description</div>
+    <button>Start free trial <span aria-hidden="true">→</span></button>
+  </article>`);
+  const original = await f.locator("#fixture").innerHTML();
+  const count = await f.locator("[data-b42s]").count();
+  await f.locator(".st-menu-btn").last().click();
+  for (const id of ["double", "blank", "rtl"]) {
+    await f.locator(`[data-preset=${id}]`).click();
+    await frames(f);
+  }
+  assert.equal(await f.locator("[data-b42s]").count(), count + 3);
+  const doubled = f.locator("[data-b42s=double-default]");
+  assert.equal(await doubled.locator("h3").textContent(), "Studio plan Studio plan");
+  assert.equal(await doubled.locator("div").first().textContent(), "Manage your projects Manage your projects");
+  assert.equal(await doubled.locator("button").textContent(), "Start free trial Start free trial →");
+  assert.equal(await doubled.locator(".mobile-copy").textContent(), "A longer mobile description");
+  assert.equal(await f.locator("[data-b42s=blank-default] h3:empty").count(), 1);
+  assert.equal(await f.locator("[data-b42s=blank-default] .price").textContent(), "$29.99");
+  assert.equal(await f.locator("[data-b42s=rtl-default]").getAttribute("dir"), "rtl");
+  assert.equal(await f.locator("[data-b42s=rtl-default] .price").textContent(), "$29.99");
+  assert.equal(await f.locator("#fixture").innerHTML(), original);
+  await f.locator(".st-close").click();
+  assert.equal(await f.locator("#fixture").innerHTML(), original);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("form previews keep placeholders as placeholders and preserve source field values", async () => {
+  const {page, f, errors} = await component(`<form id="fixture">
+    <label>Full name<input placeholder="Your name"></label>
+    <label>City<input value="San Diego"></label>
+    <input type="number" value="200">
+  </form>`);
+  await f.locator(".st-menu-btn").last().click();
+  await f.locator("[data-preset=double]").click();
+  const fields = f.locator("[data-b42s=double-default] input");
+  await fields.first().waitFor();
+  assert.equal(await fields.first().getAttribute("placeholder"), "Your name Your name");
+  assert.ok(await fields.first().evaluate((el) => el.matches(":placeholder-shown")));
+  assert.equal(await fields.nth(1).inputValue(), "San Diego San Diego");
+  assert.equal(await fields.last().inputValue(), "200");
+  assert.equal(await f.locator("#fixture input").nth(1).inputValue(), "San Diego");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a whole table previews all cells, but a single cell explains why Content is unavailable", async () => {
+  const {page, f, errors} = await component(`<table id="fixture"><tbody>
+    <tr><td id="city" style="padding:16px">New York</td><td>12%</td></tr>
+    <tr><td>San Francisco</td><td>45%</td></tr>
+  </tbody></table>`);
+  await f.locator(".st-menu-btn").last().click();
+  await f.locator("[data-preset=double]").click();
+  await frames(f);
+  assert.deepEqual(await f.locator("[data-b42s=double-default] td").allTextContents(),
+    ["New York New York", "12%", "San Francisco San Francisco", "45%"]);
+  await f.locator(".st-close").click();
+  await frames(f);
+  await select(page, f, "#city");
+  await page.keyboard.press("s");
+  const content = f.locator(".st-menu-btn").last();
+  await content.waitFor();
+  assert.ok(await content.isDisabled());
+  assert.match(await content.getAttribute("title"), /whole table/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Custom edits are independent and expire when a different label takes the same place", async () => {
+  const { page, f, errors } = await component(`<article id="fixture">
+    <h3>Studio plan</h3><div>Manage projects</div><button>Start trial</button>
+  </article>`);
+  await f.locator(".st-menu-btn").last().click();
+  const inputs = f.locator(".st-input");
+  await inputs.first().waitFor();
+  assert.equal(await inputs.count(), 3);
+  assert.equal(await inputs.first().inputValue(), "Studio plan");
+  const copy = f.locator("[data-b42s=custom-default]");
+  assert.equal(await copy.count(), 0);
+  await inputs.first().fill("Team plan");
+  await copy.waitFor();
+  await inputs.nth(2).fill("Try today");
+  await frames(f);
+  assert.deepEqual(await copy.locator("h3, div, button").allTextContents(), ["Team plan", "Manage projects", "Try today"]);
+  await f.locator("#fixture h3").evaluate((h) => { h.textContent = "Personal plan"; });
+  await frames(f);
+  assert.deepEqual(await copy.locator("h3, div, button").allTextContents(), ["Personal plan", "Manage projects", "Try today"]);
+  await inputs.nth(2).fill("Start trial");
+  await frames(f);
+  assert.equal(await copy.count(), 0);
+  assert.equal(await f.locator("#fixture button").textContent(), "Start trial");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("previews of a single field inside a form never submit duplicate values", async () => {
+  const { page, f, errors } = await component(`<form id="fixture">
+    <input id="name" name="name" value="Studio team" style="padding:12px">
+  </form>`, "#name");
+  await f.locator(".st-menu-btn").last().click();
+  await f.locator("[data-preset=double]").click();
+  await f.locator("[data-b42s=double-hover]").waitFor();
+  assert.equal(await f.locator("[data-b42s=double-hover]").inputValue(), "Studio team Studio team");
+  assert.deepEqual(await f.evaluate(() => [...new FormData(document.querySelector("#fixture"))]), [["name", "Studio team"]]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the Custom editor limits fields, accepts a blank value, and resets without dropping other presets", async () => {
+  const { page, f, errors } = await component(`<article id="fixture">${Array.from({ length: 10 }, (_, i) => `<div>Label ${i}</div>`).join("")}</article>`);
+  await f.locator(".st-menu-btn").last().click();
+  await f.locator("[data-preset=double]").click();
+  await frames(f);
+  assert.equal(await f.locator(".st-input").count(), 8);
+  assert.equal(await f.locator(".st-more").textContent(), "2 more not shown");
+  await f.locator("[data-preset=custom]").click();
+  await frames(f);
+  const copy = f.locator("[data-b42s=custom-default]");
+  assert.equal(await copy.count(), 0);
+  await f.locator(".st-input").first().fill("");
+  await copy.waitFor();
+  assert.equal(await copy.locator("div").first().textContent(), "");
+  assert.equal(await copy.locator("div").last().textContent(), "Label 9");
+  await f.getByRole("button", { name: "Reset", exact: true }).click();
+  await frames(f);
+  assert.equal(await copy.count(), 0);
+  assert.equal(await f.locator("[data-b42s=double-default] div").count(), 10);
   assert.deepEqual(errors, []);
   await page.close();
 });

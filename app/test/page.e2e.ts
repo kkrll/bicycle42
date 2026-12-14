@@ -765,6 +765,24 @@ async function main() {
     wc.sendInputEvent({ type: "keyDown", keyCode: "O", modifiers: [mod] })
     check("mod+O reaches the page and turns canvas mode on: the host's inspector gets its view", (await until(() => inCanvas() && !!view(), 2000)) === true)
 
+    // A real States matrix, including the debugger pass after changing the content rows.
+    await clickPt(centre(await pageBox("#cta")))
+    await js(`(() => { const s = document.createElement('style'); s.id = 'test-states'; s.textContent = '.primary:hover { color: rgb(1, 2, 3) !important }'; document.head.append(s) })()`)
+    await key("s", "KeyS", 83)
+    const barButton = (selector: string) => js(`${shadow}?.querySelector('${selector}')?.click()`)
+    await until(async () => !!(await js(`!!${shadow}?.querySelector('.st-toolbar')`)), 2000)
+    await barButton('[aria-label="Content previews"].st-menu-btn')
+    await barButton(".st-menu:not([hidden]) [data-preset=short]")
+    const matrix = await until(async () => await js(`(() => {
+      const hover = document.querySelector('[data-b42s="short-hover"]')
+      return hover?.textContent === 'Start' && getComputedStyle(hover).color === 'rgb(1, 2, 3)' &&
+        document.querySelector('#cta').textContent === 'Start free trial'
+    })()`), 3000)
+    check("States forces hover on the short label and keeps the button's own words", matrix === true)
+    await barButton(".st-close")
+    await js(`document.getElementById('test-states')?.remove()`)
+    check("closing States clears the copies and leaves no pending edits", (await until(async () => !view()?.states && !(await js(`!!document.querySelector('[data-b42s]')`)), 2000)) === true && !view()?.batch.edits)
+
     // ── a gap drag and a hide, sent with mod+Enter from the page ──────────────────────────────────
     await clickPt(centre(await pageBox(SECOND)))
     const card = await pageBox(SECOND)

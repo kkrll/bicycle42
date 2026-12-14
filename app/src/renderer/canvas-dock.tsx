@@ -1120,7 +1120,7 @@ export function CanvasDock() {
           class="btn cd-states"
           aria-pressed={!!view()?.states}
           disabled={!sel() && !view()?.states}
-          title={view()?.states ? "Back to the page (S)" : sel() ? "The selection alone, with its states side by side: hover, focus, active, disabled… (S)" : "Select an element to see its states (S)"}
+          title={view()?.states ? "Back to the page (S)" : sel() ? "Compare states, try different text and switch backgrounds (S)" : "Select an element to see its states (S)"}
           onClick={() => send({ type: "states" })}
         >
           States

@@ -252,8 +252,94 @@ textarea::placeholder { color: #9ca3af; }
 .m-stage[hidden], .m-none[hidden] { display: none; }
 /* Edit's states stage (canvas/states.js): a label over each box, the chip at the top. */
 .st-labels[hidden], .st-label[hidden] { display: none; }
-.st-label { position: fixed; padding: 0 6px; border-radius: 4px; pointer-events: none; white-space: nowrap;
+.st-label { overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; position: fixed; padding: 0 6px; border-radius: 4px; pointer-events: none; white-space: nowrap;
   font: 500 12px/18px system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; color: rgb(0 0 0 / 0.7); background: rgb(0 0 0 / 0.06); }
 .st-label.same { color: rgb(0 0 0 / 0.4); }
 .st-labels.dark .st-label { color: rgb(255 255 255 / 0.78); background: rgb(255 255 255 / 0.1); }
 .st-labels.dark .st-label.same { color: rgb(255 255 255 / 0.42); }
+/* Edit's states playground, its toolbar (canvas/states-toolbar.js): one compact bar at the top of
+   the stage, on the stage's own backdrop (light words on a dark one, .dark). Its menus hang under
+   it, outside the track, which scrolls sideways on a narrow window rather than wrap. */
+.st-toolbar { --st-fg: rgb(0 0 0 / 0.78); --st-mute: rgb(0 0 0 / 0.48); --st-bg: rgb(255 255 255 / 0.92); --st-line: rgb(0 0 0 / 0.1);
+  --st-hover: rgb(0 0 0 / 0.06); --st-on: rgb(0 0 0 / 0.09); --st-on-fg: rgb(0 0 0 / 0.92); --st-ring: #2563eb;
+  --st-shadow: 0 6px 20px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+  position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 1;
+  max-width: calc(100vw - 16px); pointer-events: auto; color: var(--st-fg); color-scheme: light;
+  font: 500 12px/16px system-ui, -apple-system, sans-serif; letter-spacing: 0.01em; -webkit-tap-highlight-color: transparent; user-select: none; }
+.st-toolbar.dark { --st-fg: rgb(255 255 255 / 0.82); --st-mute: rgb(255 255 255 / 0.5); --st-bg: rgb(28 28 30 / 0.92); --st-line: rgb(255 255 255 / 0.12);
+  --st-hover: rgb(255 255 255 / 0.08); --st-on: rgb(255 255 255 / 0.14); --st-on-fg: #fff; --st-ring: #7aa7ff;
+  --st-shadow: 0 6px 20px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.06); color-scheme: dark; }
+.st-toolbar *, .st-toolbar *::before { box-sizing: border-box; }
+.st-track { display: flex; align-items: center; gap: 2px; height: 34px; padding: 3px; border-radius: 10px; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; overscroll-behavior-x: contain; background: var(--st-bg); box-shadow: var(--st-shadow), inset 0 0 0 1px var(--st-line);
+  backdrop-filter: blur(12px) saturate(1.4); -webkit-backdrop-filter: blur(12px) saturate(1.4); }
+.st-track::-webkit-scrollbar { display: none; }
+.st-sep { flex: none; width: 1px; height: 16px; margin: 0 3px; background: var(--st-line); }
+.st-seg { flex: none; display: flex; gap: 1px; }
+.st-btn { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px;
+  padding: 0 8px; border-radius: 7px; cursor: default; color: inherit; font: inherit; white-space: nowrap; touch-action: manipulation; }
+.st-btn.st-icon { width: 28px; padding: 0; color: var(--st-mute); }
+.st-btn > svg { flex: none; display: block; }
+.st-btn:hover:not(:disabled) { background: var(--st-hover); color: var(--st-on-fg); }
+.st-btn.on, .st-btn.open { background: var(--st-on); color: var(--st-on-fg); }
+.st-btn:disabled { opacity: 0.38; }
+.st-btn:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
+@media (hover: none) { .st-btn:hover:not(:disabled):not(.on):not(.open) { background: none; color: inherit; } .st-btn.st-icon:hover:not(.on) { color: var(--st-mute); } }
+.st-menu-btn { padding: 0 6px 0 9px; }
+.st-menu-btn > svg { color: var(--st-mute); }
+.st-count { color: var(--st-mute); font-variant-numeric: tabular-nums; }
+.st-count:empty { display: none; }
+.st-zval { min-width: 44px; padding: 0 4px; font-variant-numeric: tabular-nums; }
+.st-zval.fit { color: var(--st-on-fg); }
+.st-close { margin-left: auto; }
+/* the menus */
+.st-menu { position: absolute; top: calc(100% + 6px); left: 0; min-width: 196px; max-width: min(280px, calc(100vw - 16px)); max-height: min(60vh, 360px);
+  overflow: auto; overscroll-behavior: contain; padding: 4px; border-radius: 10px; background: var(--st-bg); color: var(--st-fg);
+  box-shadow: var(--st-shadow), inset 0 0 0 1px var(--st-line); backdrop-filter: blur(12px) saturate(1.4); -webkit-backdrop-filter: blur(12px) saturate(1.4); }
+.st-menu[hidden], .st-menu [hidden] { display: none; }
+.st-head { display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 8px; color: var(--st-mute); font-size: 11px; }
+.st-link { all: unset; padding: 0 4px; border-radius: 4px; color: var(--st-ring); font: inherit; cursor: default; }
+.st-link:hover { text-decoration: underline; }
+.st-link:focus-visible { outline: 2px solid var(--st-ring); }
+.st-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px 4px 6px;
+  border-radius: 6px; cursor: default; font: inherit; color: inherit; }
+.st-item:hover:not([aria-disabled="true"]), .st-item:focus-visible { background: var(--st-hover); color: var(--st-on-fg); outline: none; }
+.st-item[aria-disabled="true"] { color: var(--st-mute); }
+.st-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--st-line); color: transparent; }
+.st-item[aria-checked="true"] > .st-check { background: var(--st-fg); box-shadow: none; color: var(--st-bg); }
+.st-item[aria-checked="true"][aria-disabled="true"] > .st-check { background: var(--st-mute); }
+.st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Content: presets, then the Custom editor, a field for each of the element's texts (the first
+   eight), each under its own words; an edited one reads full strength and gets a put-back button. */
+.st-menu.st-content { width: 264px; max-height: min(70vh, 460px); }
+.st-note { padding: 4px 8px; color: var(--st-mute); font-size: 11px; line-height: 15px; }
+.st-edit { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--st-line); }
+.st-fields { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 4px; }
+.st-field-lbl { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0 2px 2px; color: var(--st-mute); font-size: 11px; line-height: 14px; cursor: default; }
+.st-orig { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-kind { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.8; }
+.st-kind:empty { display: none; }
+.st-field-line { position: relative; }
+.st-input { all: unset; box-sizing: border-box; display: block; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; cursor: text; user-select: text; -webkit-user-select: text;
+  font: 400 12px/28px system-ui, -apple-system, sans-serif; color: var(--st-mute); background: var(--st-hover); box-shadow: inset 0 0 0 1px var(--st-line);
+  overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.st-input::placeholder { color: var(--st-mute); font-style: italic; opacity: 0.8; }
+.st-input:focus { color: var(--st-on-fg); box-shadow: inset 0 0 0 1.5px var(--st-ring); text-overflow: clip; }
+.st-input::selection { background: color-mix(in srgb, var(--st-ring) 30%, transparent); }
+.st-field.edited .st-input { color: var(--st-on-fg); padding-right: 28px; }
+.st-field.edited .st-field-lbl::after { content: ""; flex: none; order: -1; width: 6px; height: 6px; border-radius: 50%; background: var(--st-ring); align-self: center; }
+.st-undo { all: unset; box-sizing: border-box; position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px;
+  color: var(--st-mute); cursor: default; }
+.st-undo:hover { background: var(--st-on); color: var(--st-on-fg); }
+.st-undo > svg { display: block; }
+.st-edit:not(.on) .st-field.edited .st-input:not(:focus) { opacity: 0.7; }
+/* narrow: the separators go, then the menus' words (their counts say enough) */
+@media (max-width: 560px) { .st-sep { display: none; } .st-track { gap: 1px; } }
+@media (max-width: 440px) {
+  .st-menu-btn .st-lbl { display: none; } .st-menu-btn:has(.st-count:empty) .st-lbl { display: inline; }
+  .st-btn.st-icon { width: 26px; min-width: 26px; } .st-zval { min-width: 38px; }
+  .st-zstep { display: none; } /* (the value still goes Fit ⇄ 100%; a phone pinches) */
+  /* (touch: a 16 px field is not zoomed into on a phone) */
+  .st-input { font-size: 16px; }
+}
+@media (prefers-reduced-transparency: reduce) { .st-track, .st-menu { backdrop-filter: none; -webkit-backdrop-filter: none; } .st-toolbar { --st-bg: #fff; } .st-toolbar.dark { --st-bg: #1c1c1e; } }

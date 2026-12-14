@@ -54,7 +54,8 @@ export const TYPED_IN_OURS = ["keydown", "keyup", "keypress", "beforeinput", "in
 export function typedInOurs(e) {
   if (!isOurs(e)) return;
   e.stopImmediatePropagation();
-  if (e.type === "keydown") onKeyDown(e);
+  // The States toolbar handles its own shortcuts, including Escape inside a menu.
+  if (e.type === "keydown" && !e.composedPath()[0].closest?.(".st-toolbar")) onKeyDown(e);
   else if (e.type === "keyup") onKeyUp(e);
   if (e.type === "keydown" || e.type === "keyup") active();
   if (e.defaultPrevented) return; // a key of the layer's (a mode's, the peek, Enter): taken, as `block` does

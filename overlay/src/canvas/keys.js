@@ -4,7 +4,7 @@ import { redo, undo } from "./batch.js";
 import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
 import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
-import { leave, staging, toggleStates } from "./states.js";
+import { closeStatesMenu, leave, staging, toggleStates } from "./states.js";
 import { cancelDrag, modKey } from "./drag.js";
 import { endEdit, hasWords, startEdit } from "./text.js";
 import { flash } from "./bar.js";
@@ -29,7 +29,7 @@ export function cvKey(e) {
   if (e.key === "Escape") {
     block(e);
     if (C.drag) cancelDrag();
-    else if (staging()) leave();
+    else if (staging()) { if (!closeStatesMenu()) leave(); }
     else if (C.sel) select(null);
     else setMode("notes");
     return;

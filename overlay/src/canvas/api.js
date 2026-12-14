@@ -17,7 +17,7 @@ import { bar, HTML, mountCanvas } from "./mount.js";
 import { setMode } from "../mode.js";
 import { pagePress } from "../input.js";
 import { animating, kick } from "../render.js";
-import { leave as leaveStates } from "./states.js";
+import { closeStatesMenu, leave as leaveStates } from "./states.js";
 
 // ── on and off ──────────────────────────────────────────────────────────────────────────────
 /** Canvas mode's own part of switching it on or off. The switch is setMode (mode.js): it
@@ -84,7 +84,10 @@ export {
 export const on = () => C.on;
 /** A sent batch is switched off for the host's "before" picture: that counts as a capture. */
 export const hiding = () => C.hide.size > 0;
-export const pointerDown = (e, z) => pagePress(e) && cvDown(e, z); // after what notes mode does with a press too (input.js)
+export function pointerDown(e, z) {
+  closeStatesMenu();
+  return pagePress(e) && cvDown(e, z);
+}
 /** The event is inside the text being edited in place: the caret is the reviewer's there. */
 export const inEdit = (e) => !!C.edit && inEditedText(e);
 export const hasEdits = () => C.snap !== EMPTY;

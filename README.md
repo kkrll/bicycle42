@@ -289,7 +289,7 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | double-click text | Edit it in place. With elements inside (`Read the <a>docs</a> first`, an image, a line break), the words around them: what is inside stays, and each run of words is its own edit |
 | `Delete` | Hide the selection (a copy made in this batch is taken out, with the copies made of it) |
 | `mod+D` | Duplicate the selection: a copy right after it (without its ids), selected, to edit like any element. The note asks the agent for the copy, and edits made in it say so |
-| `S` | The selection alone, with its states side by side: as it is, hover, focus-visible (focus-within on a wrapper of a field), active, and disabled or checked where it can be. Copies of it, each forced into its state by the app; an edit of the element shows on all of them, and a click on one selects that place in the element. Hover that comes from a parent (`.card:hover .btn`) and states the page's script sets (`aria-expanded`, `data-state`) are not shown. `S` again or `Esc` puts the page back |
+| `S` | Open the **States** playground. Choose hover, focus, active, disabled or checked when available. Use **Content** to compare text variations alongside the original. Style edits apply across the matrix. Switch the backdrop, arrange states in rows or columns, and zoom or fit. Scroll to pan when zoomed in. Hover that comes from a parent (`.card:hover .btn`) and states the page's script sets (`aria-expanded`, `data-state`) are not shown. `S` again or `Esc` puts the page back |
 | `↑` / `↓` in a computed value | Step the number at the caret by 1, as in DevTools (`shift`: 10, `alt`: 0.1, `mod`: 100); on a keyword (`center`), the property's keyword before / after it. `Tab` / `shift+Tab` go from one computed value to the next |
 | double-click a number or keyword in the style boxes, then `↑` `↓` | The same in Element styles and Global, for what is selected (it stays selected, so the next press goes on). With a caret alone the arrows move it from line to line, as in any text box |
 | drag a computed value's name | Change its number, 1 a pixel (`shift`: 10, `alt`: 0.1); `Esc` puts it back. A click copies the line into Element styles |
@@ -299,6 +299,16 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | `↑` `↓` in that list, then `Enter`, `Tab` or a click | Show each value on the page / take it; `Esc` closes the list and puts back what was typed |
 | `mod+Z` / `mod+shift+Z` | Undo / redo |
 | `mod+Enter` (`Enter` in the note's field), or **Send** | Send all the edits as one note (`alt` too: to the background conversation) |
+
+**Trying different content in States**
+
+Select a control to compare each text variation across its interaction states. On larger selections such as cards, forms and tables, the original keeps its interaction states and each variation appears once in its default state. Select a whole table to preserve column widths.
+
+- **Short**, **Long** and **Double** change each eligible piece of text separately. Long includes an unbroken word to reveal overflow. **Blank** clears text while keeping the elements and rows in place.
+- **Right to left** uses sample Arabic words of comparable length and changes the reading direction. The words are generated locally and do not translate the page.
+- **Custom** lets you change up to eight fields. Unchanged fields keep their original text. Content previews disappear when you leave States and never enter the edit batch.
+
+The playground skips hidden text, icons and recognizable numeric values such as prices. It reads ordinary text nodes and supported text fields. Shadow DOM, CSS-generated text, image descriptions and accessible names supplied through attributes are outside the preview.
 
 | Motion mode | |
 |---|---|
