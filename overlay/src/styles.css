@@ -82,8 +82,11 @@
 .vbar button:hover { background: rgba(255, 255, 255, 0.1); }
 .vbar button:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
 .vname { padding: 0 6px; font-variant-numeric: tabular-nums; }
-.vkeep { margin-left: 4px; padding: 0 10px !important; background: #fffaa0; color: #171717; font-weight: 600 !important; }
+/* .vbar .vkeep, not .vkeep: `.vbar button` unsets every property and outranks a bare class, so the
+   ink stayed the bar's light one on the light fill. */
+.vbar .vkeep { margin-left: 4px; padding: 0 10px; background: #fffaa0; color: #171717; font-weight: 600; }
 .vbar .vkeep:hover { background: #fffcc4; }
+.vbar .vkeep:focus-visible { box-shadow: 0 0 0 2px #fffaa0, 0 0 0 3px #1a1a1b; }
 .pin.paused, .pin.asking { --rw: 2px; }
 .tip, .sent { position: fixed; left: 0; top: 0; box-sizing: border-box; pointer-events: none; background: #1a1a1b; color: #ededed;
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
