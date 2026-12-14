@@ -18,7 +18,7 @@ export const [firstRunConnecting, setFirstRunConnecting] = createSignal(false)
 
 /** The settings dialog opens at the connect form ("connect"), once: the agent switcher's
  *  "Connect another agent" sets it before it opens the dialog. */
-export const [settingsAt, setSettingsAt] = createSignal<"connect" | undefined>()
+export const [settingsAt, setSettingsAt] = createSignal<"connect" | "model" | undefined>()
 
 /** The connection in one sentence, for the settings dialog and the top bar's tooltip. */
 export function connectionText(c: ConnectionState): string {
@@ -757,7 +757,7 @@ function Preferences() {
 }
 
 export function SettingsDialog(props: { onClose: () => void }) {
-  const [choosing, setChoosing] = createSignal(false)
+  const [choosing, setChoosing] = createSignal(settingsAt() === "model")
   const defaultName = () => {
     const d = state.defaultModel
     const m = d && state.models.find((x) => sameModel(d, x))

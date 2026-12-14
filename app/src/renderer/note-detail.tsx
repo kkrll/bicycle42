@@ -169,11 +169,12 @@ function NoteDetail(props: { note: NoteRow }) {
   // The background conversation is not one to talk in: a follow-up on its note is said here.
   const elsewhereToOpen = () => (n().lane === "bg" ? undefined : elsewhere())
   const follow = () => {
+    const target = elsewhereToOpen()
+    // The reply is said in the note's conversation (opened first), else in the open one.
     const draft = () => {
-      setFollowUp({ text: `About note ${n().n} (“${clip(n().text)}”): `, at: Date.now() })
+      setFollowUp({ note: n().id, n: n().n, quote: clip(n().text), session: target ?? state.session?.id, at: Date.now() })
       setOpenedNote("")
     }
-    const target = elsewhereToOpen()
     if (!target) return draft()
     setBusy(true)
     setError("")
@@ -326,7 +327,7 @@ function NoteDetail(props: { note: NoteRow }) {
             >
               <button
                 class="btn"
-                title={elsewhereToOpen() ? "Opens its conversation and starts a message about it there" : "Say more about it in the conversation"}
+                title={elsewhereToOpen() ? "Opens its conversation and starts a reply about it there; what you were typing waits" : "Reply about it in the conversation; what you were typing waits"}
                 disabled={busy()}
                 onClick={follow}
               >

@@ -487,6 +487,8 @@ export type AppState = {
   /** The app window's zoom; absent at 100%. */
   zoom?: number
   page: {
+    /** The site icon rendered to a small PNG in the page. */
+    favicon?: string
     /** What the URL bar shows. Empty before the first page. */
     url: string
     loading: boolean

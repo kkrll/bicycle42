@@ -18,7 +18,8 @@ import type {
   Refused,
   SessionSummary,
 } from "../shared/types"
-import { Composer, openModelPicker } from "./composer"
+import { Composer } from "./composer"
+import { setSettingsAt } from "./connect"
 import { openCompare } from "./compare"
 import { CopyButton } from "./copy"
 import { Icon, toolIcon } from "./icons"
@@ -676,15 +677,15 @@ function CompareButton(props: { note: NoteRow }) {
 /** A run that failed because the model's provider refused the agent's key: the agent is signed
  *  in, so signing in again would not help. What would: another model, or a key for that
  *  provider, with the agent's own command for it to copy. */
-function RefusedLine(props: { text: string; refused: Refused }) {
+function RefusedLine(props: { text: string; refused: Refused; modelSettings: () => void }) {
   return (
     <div class="marker bad refused" role="note" title={props.text}>
       <span>
         {props.refused.model} could not answer: {props.refused.provider} refused the key {props.refused.agent} has for it. {props.refused.agent} itself is signed in.
       </span>
       <div class="refused-acts">
-        <button class="text-btn" onClick={openModelPicker}>
-          Choose another model
+        <button class="text-btn" onClick={props.modelSettings}>
+          Model for new conversations
         </button>
         <Show when={props.refused.fix}>
           {(fix) => (
@@ -787,6 +788,18 @@ function focusAfterAsk(): void {
 
 const modKey = (e: KeyboardEvent) => (mac() ? e.metaKey : e.ctrlKey)
 
+/** Enter held down answers nothing. Its repeats were pressed for something else: a message sent
+ *  from the composer as this card came, or the card before this one, answered with the press the
+ *  key is still held from, and its focus handed here. They are swallowed whole, so a focused
+ *  button is not pressed by them either (a button takes Enter's press as a click) and a text
+ *  field does not submit its form. Only a fresh press answers. True when it was one. */
+function heldEnter(e: KeyboardEvent): boolean {
+  if (e.key !== "Enter" || !e.repeat) return false
+  e.preventDefault()
+  e.stopPropagation()
+  return true
+}
+
 /** The conversation column's width, for cards that lay out differently when it is narrow. */
 const [chatSize, setChatSize] = createSignal({ width: 400, height: 800 })
 
@@ -851,7 +864,7 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
       tabIndex={-1}
       aria-label="The agent asks for permission"
       onKeyDown={(e) => {
-        if (busy() || e.isComposing) return
+        if (heldEnter(e) || busy() || e.isComposing) return
         // A change folded away is not allowed unseen by a key: Enter (or mod+Enter) shows it
         // first, and the next one answers. (A click on a button is its own answer.)
         const answers = e.key === "Enter" && (modKey(e) || (!e.shiftKey && !(e.target instanceof HTMLButtonElement)))
@@ -1064,7 +1077,7 @@ function Ask(props: { question: Question; count: number }) {
         settle(b42.invoke("answerQuestion", props.question.id, answer().out))
       }}
       onKeyDown={(e) => {
-        if (busy() || e.isComposing) return
+        if (heldEnter(e) || busy() || e.isComposing) return
         // Enter answers from anywhere in the form (a text field already does so by itself).
         if (e.key === "Enter" && !e.shiftKey && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "radio"))
           e.currentTarget.requestSubmit()
@@ -1414,6 +1427,11 @@ function Conversations(props: { openSettings: () => void }) {
         <Show when={state.session?.busy}>
           <span class="dot busy" />
         </Show>
+        <span class="convo-favicon" aria-hidden="true">
+          <Show when={state.page.favicon} fallback={<Icon name="globe" />}>
+            {(src) => <img src={src()} alt="" />}
+          </Show>
+        </span>
         <span class="convo-title">{state.session?.title || "Conversation"}</span>
         <Icon name="down" />
       </button>
@@ -1515,6 +1533,10 @@ export function Chat(props: {
   covered?: boolean
   children?: JSX.Element
 }) {
+  const modelSettings = () => {
+    setSettingsAt("model")
+    props.openSettings()
+  }
   let scroller!: HTMLDivElement
   let section!: HTMLElement
   let content!: HTMLDivElement
@@ -1743,7 +1765,7 @@ export function Chat(props: {
                               </div>
                             }
                           >
-                            {(r) => <RefusedLine text={i().text} refused={r()} />}
+                            {(r) => <RefusedLine modelSettings={modelSettings} text={i().text} refused={r()} />}
                           </Show>
                         }
                       >
@@ -1806,7 +1828,7 @@ export function Chat(props: {
           </div>
         )}
       </Show>
-      <Composer ref={props.composerRef} onSent={toBottom} />
+      <Composer modelSettings={modelSettings} ref={props.composerRef} onSent={toBottom} />
     </section>
   )
 }

@@ -2750,9 +2750,17 @@ export function createCore(host: Host): Core {
 
   const LATE_TURN = "The app's snapshot of the folder came late for that turn, so it can't tell exactly what the agent changed. Ask the agent to reverse it instead."
 
+  /** What the last plain "/undo" showed: the conversation it was typed in, the folder, and the
+   *  turn it said it would take back. "/undo yes" does only that, once: typed without it, in
+   *  another conversation, or after what /undo would take back changed, it takes back nothing. */
+  let undoAsked: { session: string; dir: string; turn: string } | undefined
+
   /** /undo: the agent's newest turn here that is not taken back already, from the app's history,
    *  files only. The conversation stays as it is; the agent is told with the next message. */
   async function undoFiles(current: SessionSummary, args: string): Promise<CommandResult> {
+    // One yes for one question: used up here, whatever comes of it.
+    const asked = undoAsked
+    undoAsked = undefined
     const on = here()
     const dir = await localDir(knownDir(current.id) ?? current.directory, on)
     if (!dir) throw new Error("The app keeps no history of this folder: it is not there.")
@@ -2768,11 +2776,16 @@ export function createCore(host: Host): Core {
     if (!turn) throw new Error("Nothing to undo: the agent has changed no file here that the app saw.")
     const notes = notesOf([turn])
     const what = (notes.length ? notes.map((x) => `note ${x.n} (${quoted(x.text)})`).join(" and ") : "its last turn") + (own ? "" : ", in an earlier conversation")
-    if (args !== UNDO_CONFIRM)
+    if (args !== UNDO_CONFIRM) {
+      undoAsked = { session: current.id, dir, turn: turn.id }
       return {
         say: `This takes back the changes the agent made to files for ${what}. The conversation stays as it is, and the agent is told with your next message. Press Enter to undo.`,
         draft: `/undo ${UNDO_CONFIRM}`,
       }
+    }
+    if (!asked) throw new Error("Type /undo first: it says what it would take back, and waits for a yes.")
+    if (asked.session !== current.id || asked.dir !== dir || asked.turn !== turn.id)
+      throw new Error("Nothing was taken back: what /undo would take back has changed since it asked. Type /undo to see what it is now.")
     if (turn.shared) throw new Error("Another conversation worked in this folder at the same time, so the app can't tell its changes apart. Ask the agent to reverse it instead.")
     if (turn.untrusted) throw new Error(LATE_TURN)
     if (await folderBusy(dir)) throw new Error("The agent is working in this folder. Stop it first, then /undo.")
@@ -3647,7 +3660,10 @@ export function createCore(host: Host): Core {
       const current = needSession()
       const b = need()
       await b.setModel(current.id, model)
-      store.update((s) => void (s.defaultModel = { providerID: model.providerID, id: model.id, ...(model.variant ? { variant: model.variant } : {}) }))
+      // Reasoning in an older conversation must not replace the model chosen for new ones.
+      const preferred = defaultModel()
+      if (!current.model || !sameModel(current.model, model) || !preferred || sameModel(preferred, model))
+        store.update((s) => void (s.defaultModel = { providerID: model.providerID, id: model.id, ...(model.variant ? { variant: model.variant } : {}) }))
       // The chip shows the model the agent now says the conversation is on, never only the one
       // that was asked for: an agent may answer with another.
       const now = await b.session(current.id).catch(() => null)

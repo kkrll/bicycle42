@@ -254,9 +254,12 @@ export const [focusedNote, setFocusedNote] = createSignal<{ id: string; at: numb
 /** The note that is open as a view of its own, over the list and the conversation; "" for none. */
 export const [openedNote, setOpenedNote] = createSignal("")
 
-/** Words put into the message box from elsewhere (a note's "Follow up"). `at` changes on every
- *  press, so the same words twice still count. */
-export const [followUp, setFollowUp] = createSignal<{ text: string; at: number } | null>(null)
+/** A note's "Follow up": the message box starts a reply about that note, apart from what was in
+ *  it (the draft comes back after the reply is sent or let go). `session` is the conversation the
+ *  reply is said in (the note's, opened first, or the open one); `at` changes on every press, so
+ *  the same note twice still counts. */
+export type FollowUp = { note: string; n: number; quote: string; session?: string; at: number }
+export const [followUp, setFollowUp] = createSignal<FollowUp | null>(null)
 
 /** The notes list is open (not folded to its header). Shared: the top bar's count and a clicked
  *  pin both open it. */
@@ -367,6 +370,8 @@ export type PendingItem = {
   open?: () => void
 }
 export type PendingSource = {
+  /** Edit's batch has the same key inside the inspector and outside it. */
+  key: "edit" | "motion" | "ds"
   items: () => PendingItem[]
   /** Send what is unsent with these words (and pictures, when it can carry them). */
   send: (words: string, background: boolean, pictures: PromptFile[]) => Promise<unknown> | void
@@ -374,6 +379,11 @@ export type PendingSource = {
 const [sources, setSources] = createSignal<readonly PendingSource[]>([])
 /** The sources with something to send now. */
 export const pendingSources = () => sources().filter((s) => s.items().length > 0)
+/** Excluding a view leaves its work intact across mode changes, until Include or restart. */
+const [leftOut, setLeftOut] = createSignal<Partial<Record<PendingSource["key"], boolean>>>({})
+export const isLeftOut = (source: PendingSource) => !!leftOut()[source.key]
+export const togglePending = ({ key }: PendingSource) => setLeftOut((old) => ({ ...old, [key]: !old[key] }))
+
 /** While the calling component is mounted, what it has unsent is the message box's to send. */
 export function offerPending(source: PendingSource): void {
   onMount(() => setSources((all) => [...all, source]))

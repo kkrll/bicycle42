@@ -72,9 +72,9 @@
 
   /* The panel's two left edges, the same in each of its cards (and its banners):
      · --edge-a, the content's inset: the agent's mark, the notes' chevron and badges, the
-       conversation's title, the transcript and its suggestions, a banner's icon;
+       conversation's favicon, a banner's icon;
      · --edge-b, the words after a leading mark: the agent's name, "12 notes", a note's words and
-       the line under it, the lost notes' explanation, a tool's verb, a banner's words.
+       the line under it, the conversation title, the lost notes' explanation and a banner's words.
      --lead is the room a leading mark takes, a note's badge with two digits (one digit's disc is
      20px, at its left): a 16px icon sits at its left, and --icon-lead is from that icon's left to
      the words. */
@@ -2694,7 +2694,21 @@ button.note-group-name:hover {
   color: var(--muted);
 }
 
-/* At work: the dot after the title, so the title stays on --edge-a. */
+.convo-favicon {
+  flex: none;
+  width: var(--lead);
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.convo-favicon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* At work the dot goes after the title, keeping the title on --edge-b. */
 .convo-current > .dot {
   order: 1;
 }
@@ -2790,7 +2804,7 @@ button.note-group-name:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px var(--gutter);
+  padding: 16px var(--gutter) 16px calc(var(--gutter) + 8px);
   line-height: 1.6;
   user-select: text;
   cursor: auto;

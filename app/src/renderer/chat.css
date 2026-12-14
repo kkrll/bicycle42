@@ -621,8 +621,7 @@
   color: var(--foreground);
 }
 
-/* Stop and Send at the row's end: Stop in words, Send, or Stop's square beside Send (28 + 3 + 28).
-   The slot keeps Stop's width in every case. */
+/* Reserve both buttons' widths even when Stop is absent. */
 .send-slot {
   flex: none;
   display: flex;
@@ -633,11 +632,6 @@
 
 .stop-btn {
   flex: none;
-  gap: 4px;
-  padding: 0 8px 0 6px;
-}
-
-.stop-btn.icon-only {
   width: 28px;
   padding: 0;
 }
@@ -685,17 +679,7 @@
   text-overflow: ellipsis;
 }
 
-.pick-prefix {
-  margin-right: 4px;
-}
-
 .pick-long {
-  color: var(--foreground);
-  font-weight: var(--weight-normal);
-}
-
-.pick-short {
-  display: none;
   color: var(--foreground);
   font-weight: var(--weight-normal);
 }
@@ -717,8 +701,76 @@
   color: var(--foreground);
 }
 
-.pick.effort {
+.pick.model[aria-expanded="true"] {
+  background: var(--surface);
+}
+
+.pick-level {
   flex: none;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--background-05);
+}
+
+.pick.model {
+  anchor-name: --model-button;
+}
+
+.model-pop {
+  position: fixed;
+  position-anchor: --model-button;
+  inset: auto;
+  left: anchor(left);
+  bottom: calc(anchor(top) + 6px);
+  width: 168px;
+  max-height: min(358px, 60vh);
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--background-05);
+  border-radius: 9px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-control);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.model-pop:popover-open {
+  animation: pop-in var(--duration-enter) var(--ease-entrance);
+  transform-origin: bottom left;
+}
+
+.model-heading {
+  padding: 6px 8px 9px;
+  color: var(--muted);
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--background-05);
+}
+
+.model-pop button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 4px;
+  min-height: 32px;
+  padding: 6px 8px;
+  text-align: left;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.model-pop button[aria-pressed="true"] {
+  background: var(--surface);
+}
+
+.model-pop button:hover {
+  background: var(--hover-fill);
+}
+
+.model-pop button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* ── the context meter, after the pickers ─────────────────────────────────────────────────── */
@@ -802,16 +854,9 @@
   color: var(--muted);
 }
 
-/* Narrow: the words stay, shorter ("Med", "Build"); the full sentence is in the tooltip. */
 @container composer (width < 370px) {
-  .pick-prefix,
-  .pick.effort .pick-long,
   .meter-word {
     display: none;
-  }
-
-  .pick.effort .pick-short {
-    display: inline;
   }
 }
 
@@ -1201,9 +1246,10 @@
   min-width: 0;
 }
 
-.pick.off {
-  opacity: 0.5;
-  pointer-events: none;
+.pick.model:disabled {
+  opacity: 1;
+  cursor: default;
+  background: transparent;
 }
 
 .ask-question {
@@ -1703,4 +1749,72 @@
   flex: none;
   margin-left: -4px;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── a reply about a note, and work left out (composer.tsx) ───────────────────────────────── */
+
+/* The note a reply is about: the first tab over the box, its number in the note's badge. */
+.reply-chip {
+  max-width: min(100%, 320px);
+}
+
+.reply-badge {
+  min-width: 18px;
+  height: 18px;
+}
+
+.reply-quote {
+  color: var(--muted);
+}
+
+/* Its conversation is still opening: nothing can be sent yet. */
+.reply-chip.waiting {
+  color: var(--muted);
+}
+
+/* A view's chips together; the group itself takes no box, so they wrap in rows as before. */
+.pending-group {
+  display: contents;
+}
+
+/* Work that does not go with this message (left out, or held for after a reply): quiet, the
+   words struck through, still there to open and take out. */
+.pending-group.out > .pending-chip {
+  color: var(--muted);
+  border-style: dashed;
+  border-bottom-style: solid;
+}
+
+.pending-group.out > .pending-chip > .pending-label {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+.pending-group.out > .pending-chip > .pending-swatch {
+  opacity: 0.5;
+}
+
+/* Leave out / Include: words after the group's chips, on the tabs' line. */
+.pending-skip {
+  flex: none;
+  align-self: flex-end;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pending-skip:hover,
+.pending-skip:focus-visible {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pending-skip[data-out] {
+  color: var(--foreground);
 }

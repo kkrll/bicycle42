@@ -122,6 +122,8 @@ conversation is mostly stale context: the first thing said on a later day (the d
 while the agent is working, asked something or owed a note, and not in a conversation opened
 from the list: that one is gone on in. `/new`, `/clear` or `mod+N` start a new one at any time.
 `/undo` in a new conversation reaches the last change an earlier one made, and says so.
+Press Enter again to confirm. If a newer change arrives or you switch conversations,
+run `/undo` again to see what it would take back.
 
 **Another project:** the project's name in the panel, or the **+** beside the conversation's
 name, lists the agent's projects (type to narrow, `↑` `↓`, `Enter`; `mod+1`…`9` for the first
@@ -148,9 +150,10 @@ stopped, taken back or not sent yet, and a grey one (`alt+Enter`) runs in parall
 agent asks you something (a permission, a question) moves to **Needs you**, its pin and its turn
 stop pulsing and say **Waiting for you**, and the turn's clock stops until you answer. The request
 takes the room it needs under the conversation; `Enter` is its **Allow once**, and when the change
-it would allow is folded away, the first `Enter` shows it. A request from a conversation that is
+it would allow is folded away, the first `Enter` shows it. Holding the key down won't approve
+the change or answer the next request. A request from a conversation that is
 not the open one says which (in “Pricing page review”), or that it is the background note's. While the agent works, **Stop** stays
-beside **Send** when you type a follow-up.
+to the left of **Send**. You can send a picture on its own with either **Send** or `Enter`.
 
 **Compare:** once a note's turn has ended and the page has settled, the note keeps the whole page
 as it was shown when the turn began and as it is then, at the same size and scroll (a turn of chat
@@ -180,6 +183,15 @@ A note that still waits for its turn is in the list and not in the conversation;
 says so and has **Remove from queue**, which takes it out and leaves it on the list, stopped,
 with Retry.
 
+**Follow up** opens an empty reply with the note number and a short quote. Your draft,
+including its pictures and mentions, comes back when you send the reply or cancel it with
+`Esc` or **×**. Pending edits stay out of the reply. The reply starts a separate turn in
+the conversation. The note’s **Take back** still applies to the original turn.
+
+For other messages, choose **Leave out** beside Edit, Motion or Design System changes to
+keep that work on the page without sending it. Choose **Include** to send it with your
+next message. The choice lasts until you change it or restart the app.
+
 **Checkpoints and commits:** `/checkpoint name` marks a point in the conversation. Its line
 has **Return here**, which puts back the files the agent changed since, from the app's own
 snapshots (the conversation stays as it is; `/redo` brings the files back until you say
@@ -187,6 +199,10 @@ something new). A note the app took back is brought back by `/redo` too, until t
 has uncommitted changes, the conversation's header shows how many lines are added and removed;
 open it for the branch, the files and a commit message started from the finished notes, and **Commit**
 asks the agent to commit everything, without pushing.
+
+**Model and reasoning** share one button below the message box. The conversation keeps its
+model. Click the button to adjust reasoning if the model offers it. To use a different model,
+change **Default model** in Settings and start a new conversation.
 
 **Context:** a long review fills what the agent can keep in mind. From half full, the message
 box shows how full it is, as a percentage beside the model (hover for the numbers); from 80% it

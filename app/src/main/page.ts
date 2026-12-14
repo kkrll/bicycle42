@@ -25,6 +25,7 @@ import { forceStates } from "./force-states"
 import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
 
 export type PageState = {
+  favicon?: string
   url: string
   loading: boolean
   error?: string
@@ -170,6 +171,23 @@ const HMR_PROBE = `!!(window.$RefreshReg$ || window.$RefreshHelpers$ || window._
   window.webpackHotUpdate || window.parcelHotUpdate || window.__NEXT_HMR_CB ||
   (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId === "development") ||
   document.querySelector('script[src*="/@vite/client"],script[src*="react-refresh"],script[src*="webpack-hot"],script[src*="livereload"],nextjs-portal'))`
+
+/** Resolve and draw inside the site, with its own network partition and origin rules.
+ *  Only a small raster crosses to the app window, never a site-supplied URL or SVG. */
+const FAVICON_PROBE = `(async () => {
+  const links = [...document.querySelectorAll('link[rel~="icon" i][href]')]
+  const link = links.reverse().find(el => !el.media || matchMedia(el.media).matches)
+  const src = new URL(link?.href || "/favicon.ico", location.href)
+  if (!["http:", "https:", "data:", "blob:"].includes(src.protocol)) return
+  const image = new Image(32, 32)
+  image.crossOrigin = "anonymous"
+  image.src = src.href
+  await image.decode()
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 32
+  canvas.getContext("2d").drawImage(image, 0, 0, 32, 32)
+  return canvas.toDataURL()
+})()`
 
 /** Where the top frame's document is scrolled: [x, y, fraction of how far it can scroll down]. */
 const SCROLLED = "(() => { const r = document.documentElement.scrollHeight - innerHeight; return [scrollX, scrollY, r > 0 ? scrollY / r : 0] })()"
@@ -740,6 +758,22 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   }
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────
+  let favicon: string | undefined
+  let iconVersion = 0
+  async function probeIcon() {
+    if (gone() || wc.isCrashed() || internal(wc.getURL())) return
+    const version = ++iconVersion
+    const data: unknown = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: FAVICON_PROBE }]).catch(() => undefined)
+    if (gone() || version !== iconVersion) return
+    const next = typeof data === "string" && data.length < 8192 && data.startsWith("data:image/png;base64,") ? data : undefined
+    if (next === favicon) return
+    favicon = next
+    opts.onChange()
+  }
+  each((w) => w.on("page-favicon-updated", mine(w, () => {
+    if (!loading) void probeIcon()
+  })))
+
   function state(): PageState {
     const shown = error ?? overlayError
     // The entries before the first real page are ours (blank, placeholder): not somewhere to go back to.
@@ -748,6 +782,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       url,
       loading,
       ...(shown ? { error: shown } : {}),
+      ...(favicon && !shown ? { favicon } : {}),
       ...(wc.isCrashed() ? { crashed: true as const } : {}),
       ...(refused ? { refused } : {}),
       ...(device === "phone" && tint ? { tint } : {}),
@@ -778,6 +813,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     opts.onChange()
     // Dev clients often attach a moment after load; look twice.
     void probeHmr()
+    void probeIcon()
     void probeTint()
     clearTimeout(probeTimer)
     probeTimer = setTimeout(() => (void probeHmr(), void probeTint()), 1500)
@@ -808,6 +844,8 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     opts.onChange() // back/forward may have changed even when the URL didn't
   }
   each((w) => w.on("did-navigate", mine(w, (_e, to) => {
+    iconVersion++
+    favicon = undefined
     forgeryLogged = false // a new document (not a hash change, which a page can do in a loop)
     refused = undefined
     navigated(to)
@@ -1091,6 +1129,8 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     to = to.trim()
     if (to && !/^[a-z][a-z0-9+.-]*:/i.test(to)) to = `http://${to}`
     // Shown at once, before it commits: when the load fails, the URL bar holds what to fix.
+    iconVersion++
+    favicon = undefined
     url = to
     hmr = false
     error = undefined

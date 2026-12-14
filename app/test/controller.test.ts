@@ -1670,6 +1670,11 @@ test("first launch with an agent of several models: the app asks, makes no conve
     const open = h.snap().session!.id
     await h.cmd("setDefaultModel", { providerID: "acme", id: "acme/vision" })
     assert.equal(h.snap().session!.id, open)
+    // Adjusting reasoning here must leave the new default alone.
+    await h.cmd("setModel", { providerID: "acme", id: "acme/vision-mini", variant: "high" })
+    assert.deepEqual(h.snap().session!.model, { providerID: "acme", id: "acme/vision-mini", variant: "high" })
+    assert.deepEqual(h.snap().defaultModel, { providerID: "acme", id: "acme/vision" })
+    assert.deepEqual(created(), ["acme/vision-mini"], "no model switch for a reasoning change")
     await h.cmd("renameSession", open, "Used")
     await h.cmd("newSession")
     assert.deepEqual(created(), ["acme/vision-mini", "acme/vision"])
@@ -2696,6 +2701,38 @@ test("file history: /undo says what it will take back and waits for a yes, the c
     await h.cmd("send", "and the footer")
     await until(() => h.snap().session?.busy === true)
     await assert.rejects(Promise.resolve(h.cmd("runCommand", "undo", "yes")), /The agent is working\. Stop it first, then \/undo\./)
+  } finally {
+    await t.close()
+  }
+})
+
+test("file history: /undo yes takes back only the turn /undo showed, in the conversation it was asked in, once", async () => {
+  const t = await historyOf()
+  const { h } = t
+  try {
+    await twoNotes(t)
+    // Typed without /undo asking first: nothing goes back.
+    await assert.rejects(Promise.resolve(h.cmd("runCommand", "undo", "yes")), /Type \/undo first/)
+    assert.equal(t.line(18), "line 18 NOTE TWO")
+    // Asked about note 2; then the agent changes more for note 3. The yes was for note 2's turn,
+    // which is no longer what /undo would take back: nothing goes back, and the yes is used up.
+    assert.match(((await h.cmd("runCommand", "undo", "")) as { say: string }).say, /for note 2 \("b"\)/)
+    h.note("c")
+    await until(() => h.w.prompts.length === 3)
+    await t.agentTurn(() => t.edit(10, "line 10 NOTE THREE"), "1:done 2:done 3:done", 3)
+    await assert.rejects(Promise.resolve(h.cmd("runCommand", "undo", "yes")), /has changed since it asked/)
+    assert.deepEqual([t.line(10), t.line(18)], ["line 10 NOTE THREE", "line 18 NOTE TWO"])
+    await assert.rejects(Promise.resolve(h.cmd("runCommand", "undo", "yes")), /Type \/undo first/)
+    // Asked in this conversation, confirmed in another: nothing goes back.
+    assert.match(((await h.cmd("runCommand", "undo", "")) as { say: string }).say, /for note 3 \("c"\)\./)
+    await h.cmd("runCommand", "clear", "")
+    await until(() => !!h.snap().session && h.snap().session!.id !== t.s)
+    await assert.rejects(Promise.resolve(h.cmd("runCommand", "undo", "yes")), /has changed since it asked/)
+    assert.equal(t.line(10), "line 10 NOTE THREE")
+    // Asked again here, the yes does it.
+    assert.match(((await h.cmd("runCommand", "undo", "")) as { say: string }).say, /for note 3 \("c"\), in an earlier conversation\./)
+    await h.cmd("runCommand", "undo", "yes")
+    assert.deepEqual([t.line(10), t.line(18)], ["line 10", "line 18 NOTE TWO"])
   } finally {
     await t.close()
   }

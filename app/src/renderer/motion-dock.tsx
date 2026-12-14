@@ -706,6 +706,7 @@ export function MotionDock() {
   // typed there its note (store.ts, offerPending): the dock's own note and Send are for when it
   // is not.
   offerPending({
+    key: "motion",
     items: () => (open()?.dirty ? [{ id: "motion", label: "1 animation", title: "The animation you changed in Motion, not sent yet" }] : []),
     send: (words, background) => {
       if (words !== (v()?.note ?? "")) send({ type: "note", text: words })

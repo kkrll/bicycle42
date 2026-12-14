@@ -898,6 +898,7 @@ export function CanvasDock() {
   // The batch is sent from the panel's message box while that is on screen, the words typed there
   // its note (store.ts, offerPending): the footer's own note and Send are for when it is not.
   offerPending({
+    key: "edit",
     items: () =>
       edits()
         ? [{ id: "edits", label: `${edits()} edit${edits() === 1 ? "" : "s"}`, title: "What you changed in Edit, not sent yet. × removes every edit (undoable)", remove: () => send({ type: "reset" }) }]

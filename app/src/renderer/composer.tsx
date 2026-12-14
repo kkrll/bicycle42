@@ -4,13 +4,32 @@
 // Mentions live beside the text as ranges. The textarea stays a plain textarea (selection, undo,
 // IME and paste all keep working); a mirror behind it paints a tint under each `@name`, so a
 // mention reads as a chip without the box becoming an editor of its own.
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import type { Mention, MentionOption, ModelInfo, PromptFile, SendOptions, SlashCommand } from "../shared/types"
-import { labelText, modelLabel, providerName } from "../shared/models"
+import { labelText, modelLabel } from "../shared/models"
 import { Icon, type IconName } from "./icons"
 import { SuggestMenu, type MenuItem } from "./menu"
 import { ContextMeter } from "./meter"
-import { act, awayHost, chat, dockAct, followUp, keys, mac, message, b42, offerPending, offline, pendingSources, setComposerReady, setNotice, state } from "./store"
+import {
+  act,
+  awayHost,
+  chat,
+  dockAct,
+  followUp,
+  isLeftOut,
+  keys,
+  mac,
+  message,
+  b42,
+  offerPending,
+  offline,
+  pendingSources,
+  setComposerReady,
+  togglePending,
+  setNotice,
+  state,
+  type FollowUp,
+} from "./store"
 
 // ── a line of news under the box ────────────────────────────────────────────────────────────────
 
@@ -27,19 +46,6 @@ export function announce(words: string, ms = 4000): void {
 
 // ── model, effort ─────────────────────────────────────────────────────────────────────────
 
-/** Opens the model list under the box (from a line that says the model is the trouble): the
- *  native list where it can be opened by a click elsewhere, else the picker gets the focus. */
-export function openModelPicker(): void {
-  const el = document.querySelector<HTMLSelectElement>(".pick.model select")
-  if (!el || el.disabled) return
-  el.focus()
-  try {
-    el.showPicker()
-  } catch {
-    // Opened only by a click of the reader's own: the focus says where it is.
-  }
-}
-
 /** The open conversation's model as the agent says it (`session.model`), else the one new
  *  conversations start with: its entry in the agent's list, when it has one. */
 export function currentModel(): ModelInfo | undefined {
@@ -47,160 +53,120 @@ export function currentModel(): ModelInfo | undefined {
   return c && state.models.find((m) => m.providerID === c.providerID && m.id === c.id)
 }
 
-function Pickers() {
+/** The conversation keeps its model. Only its reasoning level is adjustable here. */
+function ModelPicker() {
+  const info = createMemo(currentModel)
   const current = () => state.session?.model ?? state.defaultModel
-  const info = createMemo(() => {
-    const c = current()
-    return c && state.models.find((m) => m.providerID === c.providerID && m.id === c.id)
-  })
-  const groups = createMemo(() => {
-    const by = new Map<string, { model: ModelInfo; index: number }[]>()
-    state.models.forEach((model, index) => {
-      const list = by.get(model.providerID)
-      if (list) list.push({ model, index })
-      else by.set(model.providerID, [{ model, index }])
-    })
-    return [...by]
-  })
-  // A <select> shows what the reviewer picked, at once. If main then refuses, state never changes
-  // and nothing would put the control back, so a failed command resets it to what state says.
-  const request = (el: HTMLSelectElement, shown: () => string, call: Promise<void>) =>
-    call.catch((err) => {
-      setNotice(message(err))
-      el.value = shown()
-      if (el.selectedIndex < 0) el.selectedIndex = 0
-    })
-  const modelValue = () => String(state.models.indexOf(info() as ModelInfo))
-  const choose = (el: HTMLSelectElement) => {
-    const m = state.models[Number(el.value)]
-    if (!m) return
-    // Keep the effort level when the new model has the same one.
-    const variant = current()?.variant
-    const model = { providerID: m.providerID, id: m.id, ...(variant && m.variants.includes(variant) ? { variant } : {}) }
-    void request(el, modelValue, b42.invoke("setModel", model))
-  }
   const variant = () => current()?.variant ?? ""
-  /** What the closed picker says. An agent's default comes from main as "Default · Opus 5.5"
-   *  when the agent says which model it is (acp.ts: models), so the reviewer sees the model that
-   *  works; one that does not ("Default (recommended)") reads "Default model", the list keeps
-   *  the agent's words. A model the list does not have (the conversation's, from before) goes by
-   *  the last part of its id. */
+  const levels = () => state.session?.model ? info()?.variants ?? [] : []
+  const effort = (v: string) => v ? v.charAt(0).toUpperCase() + v.slice(1) : "Default"
+  const [saving, setSaving] = createSignal(false)
+  const [open, setOpen] = createSignal(false)
+  let trigger!: HTMLButtonElement
+  let pop!: HTMLDivElement
   const label = () => {
-    const name = info() ? modelLabel(info()!, state.models).name : current()?.id.split("/").pop()
+    const name = info()?.name ?? current()?.id.split("/").pop()
     if (!name) return "Model"
     const plain = name.replace(/\s*\((recommended|default)\)\s*$/i, "").trim() || name
     return /^default$/i.test(plain) ? "Default model" : plain
   }
-  /** One group needs no heading: an agent's models are all its own. */
-  const single = () => groups().length === 1
-  /** After the name, quieter: its provider when another provider has a model of that name, and
-   *  its labels (free, alpha). That it sees no images is said under the box. */
-  const extra = () => {
+  const extra = createMemo(() => {
     const m = info()
     if (!m) return ""
     const l = modelLabel(m, state.models)
     return [l.provider, l.tags].filter(Boolean).join(" · ")
-  }
-  /** An option of the native list: in a provider's group, the group says the provider. */
-  const option = (m: ModelInfo) => labelText({ ...modelLabel(m, state.models), ...(single() ? {} : { provider: undefined }) })
+  })
   const help = () => {
     const m = info()
-    const what = m ? labelText(modelLabel(m, state.models, { provider: single() ? "shared" : "always" })) : (current()?.id ?? "none chosen")
-    return `Model: ${what}${state.harness ? `, as ${state.harness.name} says` : ""}. Click to change it. A model marked “no images” sees only the notes' words.`
+    const what = m ? labelText(modelLabel(m, state.models)) : label()
+    return `Model: ${what}${levels().length ? " · Reasoning: " + effort(variant()) : ""}`
+  }
+  const close = () => {
+    pop.hidePopover()
+    trigger.focus()
+  }
+  createEffect(on(() => state.session?.id, () => pop?.hidePopover(), { defer: true }))
+  const choose = async (v: string) => {
+    const m = state.session?.model
+    if (!m || saving()) return
+    if (v === variant()) return close()
+    const session = state.session?.id
+    setSaving(true)
+    try {
+      await b42.invoke("setModel", { providerID: m.providerID, id: m.id, ...(v ? { variant: v } : {}) })
+      if (session === state.session?.id && pop?.matches(":popover-open")) close()
+    } catch (err) {
+      setNotice(message(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const navigate = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault()
+      const rows = [...pop.querySelectorAll("button")]
+      const i = rows.indexOf(e.target as HTMLButtonElement)
+      rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus()
+    } else if (e.key === "Enter" && e.repeat) e.preventDefault()
   }
   return (
     <div class="pickers">
-      <Show when={state.models.length}>
-        <Pick class="model" value={label()} extra={extra()} help={help()}>
-          <select class="pick-native" aria-label="Model" disabled={!state.session} onChange={(e) => choose(e.currentTarget)}>
-            <Show when={!info()}>
-              <option selected disabled>
-                Model
-              </option>
-            </Show>
-            <Show
-              when={!single()}
-              fallback={
-                <For each={groups()[0]?.[1]}>
-                  {(entry) => (
-                    <option value={entry.index} selected={entry.model === info()}>
-                      {option(entry.model)}
-                    </option>
-                  )}
-                </For>
-              }
-            >
-              <For each={groups()}>
-                {([provider, models]) => (
-                  <optgroup label={providerName(provider)}>
-                    <For each={models}>
-                      {(entry) => (
-                        <option value={entry.index} selected={entry.model === info()}>
-                          {option(entry.model)}
-                        </option>
-                      )}
-                    </For>
-                  </optgroup>
-                )}
-              </For>
-            </Show>
-          </select>
-        </Pick>
-      </Show>
-      <Show when={info()?.variants.length}>
-        <Pick
-          class="effort"
-          prefix="Effort"
-          value={variant() || "default"}
-          short={short(variant() || "default")}
-          help={`Effort: ${variant() || "the model's default"}. How long the model thinks before it acts: more is slower and more careful.`}
+      <Show when={state.models.length || current()}>
+        <button
+          ref={trigger}
+          class="pick model"
+          disabled={!levels().length}
+          title={help()}
+          aria-label={help()}
+          aria-haspopup={levels().length ? "dialog" : undefined}
+          aria-expanded={levels().length ? open() : undefined}
+          popovertarget="composer-reasoning"
         >
-          <select
-            class="pick-native"
-            aria-label="Effort"
-            disabled={!state.session}
-            onChange={(e) => {
-              const c = current()
-              const v = e.currentTarget.value
-              const model = c && { providerID: c.providerID, id: c.id, ...(v ? { variant: v } : {}) }
-              if (model) void request(e.currentTarget, variant, b42.invoke("setModel", model))
+          <span class="pick-text">
+            <span class="pick-long">{label()}</span>
+            <Show when={extra()}><span class="pick-extra">{extra()}</span></Show>
+          </span>
+          <Show when={levels().length}>
+            <span class="pick-level">{effort(variant())}</span>
+            <Icon name="down" />
+          </Show>
+        </button>
+        <Show when={levels().length}>
+          <div
+            id="composer-reasoning"
+            class="model-pop thin-scroll"
+            ref={pop}
+            popover="auto"
+            role="dialog"
+            aria-label="Reasoning"
+            aria-busy={saving()}
+            onKeyDown={navigate}
+            onToggle={() => {
+              const visible = pop.matches(":popover-open")
+              setOpen(visible)
+              if (visible) pop.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()
+            }}
+            onFocusOut={(e) => {
+              if (e.relatedTarget && !pop.contains(e.relatedTarget as Node) && e.relatedTarget !== trigger) pop.hidePopover()
             }}
           >
-            <option value="" selected={!variant()}>
-              default
-            </option>
-            <For each={info()!.variants}>{(v) => <option value={v} selected={v === variant()}>{v}</option>}</For>
-          </select>
-        </Pick>
+            <p class="model-heading">Reasoning</p>
+            <For each={["", ...levels()]}>
+              {(v) => (
+                <button aria-pressed={variant() === v} onClick={() => choose(v)}>
+                  {effort(v)}
+                  <Show when={variant() === v}><Icon name="check" /></Show>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
       </Show>
     </div>
-  )
-}
-
-/** "Med" for "medium", "Low" for "low": the effort level when the box is narrow. */
-const short = (word: string) => {
-  const w = word.charAt(0).toUpperCase() + word.slice(1)
-  return w.length <= 4 ? w : w.slice(0, 3)
-}
-
-/** A native <select>, invisible, over a label that reads in plain words: "Effort medium", or
- *  "Med" when the box is narrow. The select still takes the clicks and the keys. */
-function Pick(props: { class: string; prefix?: string; value: string; short?: string; extra?: string; help: string; children: JSX.Element }) {
-  return (
-    <label class={`pick ${props.class}`} classList={{ off: !state.session }} title={state.session ? props.help : "Open a conversation first"}>
-      <span class="pick-text">
-        <Show when={props.prefix}>
-          <span class="pick-prefix">{props.prefix}</span>
-        </Show>
-        <span class="pick-long">{props.value}</span>
-        <span class="pick-short">{props.short ?? props.value}</span>
-        <Show when={props.extra}>
-          <span class="pick-extra">{props.extra}</span>
-        </Show>
-      </span>
-      <Icon name="down" />
-      {props.children}
-    </label>
   )
 }
 
@@ -290,7 +256,7 @@ function recallable(): string[] {
 
 // ── the box ─────────────────────────────────────────────────────────────────────────────────────
 
-export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent: () => void }) {
+export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent: () => void; modelSettings: () => void }) {
   const [text, setText] = createSignal("")
   const [caret, setCaret] = createSignal(0)
   const [mentions, setMentions] = createSignal<Tracked[]>([])
@@ -323,9 +289,58 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     if (focus) field.focus()
   }
 
+  // ── a reply about a note ──
+  // A note's "Follow up" starts a reply of its own: what was in the box (words, mentions,
+  // pictures) is put aside and comes back once the reply is sent or let go (its × or Esc). The
+  // note is named in a tab over the box, and said to the agent before the words. Unsent work of
+  // the views (Edit, Motion, DS) does not go with a reply: it waits for the next message.
+  type Draft = { text: string; mentions: Tracked[]; images: PromptFile[] }
+  /** `armed`: its conversation is the open one (the note's may still be opening). */
+  const [reply, setReply] = createSignal<(FollowUp & { armed: boolean }) | null>(null)
+  let aside: Draft | null = null
+  const take = (): Draft => ({ text: text(), mentions: mentions(), images: images() })
+  const put = (d: Draft | null, focus = false) => {
+    draft(d?.text ?? "", d?.text.length ?? 0, focus)
+    setMentions(d?.mentions ?? [])
+    setImages(d?.images ?? [])
+  }
+  const startReply = (f: FollowUp) => {
+    // Another note's Follow up during a reply: the reply is about that note now; what was put
+    // aside stays put aside.
+    if (!reply()) {
+      aside = take()
+      browsing = -1
+      put(null)
+    }
+    setReply({ ...f, armed: !f.session || state.session?.id === f.session })
+    setError("")
+    field.focus()
+  }
+  /** Lets the reply go: what was put aside comes back. */
+  const endReply = (focus = false) => {
+    if (!reply()) return
+    setReply(null)
+    const back = aside
+    aside = null
+    browsing = -1
+    put(back, focus)
+  }
+  createEffect(on(followUp, (f) => f && startReply(f), { defer: true }))
+  // A reply belongs to its conversation: once that is open, leaving it lets the reply go.
+  createEffect(
+    on(
+      () => state.session?.id,
+      (id) => {
+        const r = reply()
+        if (!r?.session) return
+        if (id === r.session) !r.armed && setReply({ ...r, armed: true })
+        else if (r.armed) endReply()
+      },
+      { defer: true },
+    ),
+  )
+
   // ── the agent's commands, once per conversation ──
-  // A note's "Follow up": its words start the message, and the box takes the keyboard.
-  createEffect(on(followUp, (f) => f && draft(text().trim() ? `${text().trimEnd()}\n${f.text}` : f.text, undefined, true), { defer: true }))
 
   createEffect(
     on(
@@ -347,7 +362,7 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     const c = caret()
     const before = t.slice(0, c)
     const slash = /^\/(\S*)$/.exec(before)
-    if (slash && commands().length) return { kind: "slash", start: 0, end: c, query: slash[1]! }
+    if (!reply() && slash && commands().length) return { kind: "slash", start: 0, end: c, query: slash[1]! }
     const at = /(?:^|\s)@([^\s@]*)$/.exec(before)
     if (!at) return null
     const start = c - at[1]!.length - 1
@@ -460,11 +475,15 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   const busy = () => !!state.session?.busy
   /** There is a run to stop: the agent works, and is not paused (offline, at work nowhere). */
   const stoppable = () => busy() && !(offline() && !awayHost())
+  /** The views' unsent work that goes with the next message: none with a reply, and none the
+   *  reviewer left out. */
+  const going = () => (reply() ? [] : pendingSources().filter((src) => !isLeftOut(src)))
   /** Something is in the box to send. */
-  const typed = () => !!text().trim() || !!images().length || pendingSources().length > 0
+  const typed = () => !!text().trim() || !!images().length || going().length > 0
   // Edit's unsent edits outside Edit: its inspector, which offers them there, is not up, so they
   // are offered from here. The chip says they are waiting, opens Edit, and Send sends them.
   offerPending({
+    key: "edit",
     items: () => {
       const n = state.review.mode === "edit" ? 0 : state.review.edits
       return n
@@ -488,13 +507,16 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   const send = (steer: boolean) => {
     const raw = text()
     const body = raw.trim()
-    const unsent = pendingSources()
-    // (Pictures alone can be sent: they go with a few words that say so.)
-    if ((!body && !unsent.length && !images().length) || blocked()) return
+    const r = reply()
+    const unsent = going()
+    // (Pictures alone can be sent: they go with a few words that say so.) A reply waits for its
+    // conversation to be open.
+    if ((!body && !unsent.length && !images().length) || blocked() || (r && !r.armed)) return
     const lead = raw.length - raw.trimStart().length
     const marks = mentions().map((m) => ({ kind: m.kind, id: m.id, start: m.start - lead, end: m.end - lead, label: m.label }))
     const pictures = images()
-    const command = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(body)
+    // A reply is words about its note, never one of the commands.
+    const command = r ? null : /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(body)
     const known = command ? commands().find((c) => c.name === command[1]) : undefined
     const name = known?.name ?? ""
     const args = command?.[2] ?? ""
@@ -526,21 +548,28 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     }
     const saved = mentions()
     browsing = -1
-    draft("")
-    setImages([])
     setError("")
+    // A reply sent: what was put aside for it comes back.
+    if (r) endReply()
+    else {
+      draft("")
+      setImages([])
+    }
     props.onSent()
+    const words = body || (pictures.length > 1 ? "See the pictures" : "See the picture")
+    // A reply names its note first; its mentions move behind those words.
+    const about = r ? `About note ${r.n} (“${r.quote}”): ` : ""
     // Sending while the agent works is fine: the message queues. If it fails, the words come back.
     const call = name
       ? b42.invoke("runCommand", name, args, pictures, options(body.length - args.length))
-      : b42.invoke("send", body || (pictures.length > 1 ? "See the pictures" : "See the picture"), pictures, options(0))
+      : b42.invoke("send", about + words, pictures, options(-about.length))
     call.then(
       (result) => {
         // A built-in's answer: what it did, and maybe words for the box (the message /undo took
         // back, or the confirmation to send next), unless something was typed meanwhile.
         if (!result || typeof result !== "object") return
         if (result.say) say(result.say, result.draft ? 30_000 : 6000)
-        if (result.draft && !text()) draft(result.draft, result.draft.length, true)
+        if (result.draft && !text() && !reply()) draft(result.draft, result.draft.length, true)
       },
       (err) => {
         // One of the app's own commands that the agent would not do ("nothing to redo", "the
@@ -551,6 +580,16 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     )
     const fail = (err: unknown) => {
       setError(message(err))
+      if (r) {
+        // The reply comes back as a reply, in its conversation; what is in the box now is put
+        // aside again. (Not over another reply, nor in another conversation.)
+        if (reply() || (r.session && state.session?.id !== r.session)) return
+        aside = take()
+        setReply({ ...r, armed: true })
+        put({ text: raw, mentions: saved, images: pictures })
+        return
+      }
+      if (reply()) return
       if (!text()) {
         draft(raw)
         setMentions(saved)
@@ -563,12 +602,17 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   const attach = (files: File[]) => {
     const pictures = files.filter(isImage)
     if (files.length && !pictures.length) return say("Only pictures can be attached.")
+    const target = reply()
     const room = MAX_IMAGES - images().length
     if (pictures.length > room) say(`Up to ${MAX_IMAGES} pictures per message.`)
     for (const f of pictures.slice(0, Math.max(0, room)))
       void shrink(f).then((uri) => {
         if (!uri) return say(`Couldn't read ${f.name || "that picture"}.`)
-        if (images().length < MAX_IMAGES) setImages([...images(), { name: jpegName(f.name || "image"), uri }])
+        // Decoding may finish after Follow up switched drafts.
+        const image = { name: jpegName(f.name || "image"), uri }
+        if (!target && aside) {
+          if (aside.images.length < MAX_IMAGES) aside.images.push(image)
+        } else if (target?.at === reply()?.at && images().length < MAX_IMAGES) setImages([...images(), image])
       })
   }
   const paste = (e: ClipboardEvent) => {
@@ -603,6 +647,11 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   const mod = (e: KeyboardEvent) => (mac() ? e.metaKey : e.ctrlKey)
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return
+    // A held key must not send a command it just picked or accept a freshly drafted /undo yes.
+    if (e.key === "Enter" && e.repeat && !e.shiftKey) {
+      e.preventDefault()
+      return
+    }
     const m = menu()
     if (m) {
       const n = items().length
@@ -645,6 +694,13 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
       draft("")
       return
     }
+    // Esc lets a reply go, and what was put aside for it comes back.
+    if (e.key === "Escape" && reply()) {
+      e.preventDefault()
+      e.stopPropagation()
+      endReply(true)
+      return
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
       // mod+Enter steers only where the agent can take a message into the run under way.
@@ -677,12 +733,16 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
   let pendingHad = 0
   const pendingEnd = () => {
     const n = pendingItems().length
-    if (n > pendingHad && pendingList?.isConnected) pendingList.scrollTop = pendingList.scrollHeight
+    if (reply() && pendingList?.isConnected) pendingList.scrollTop = 0
+    else if (n > pendingHad && pendingList?.isConnected) pendingList.scrollTop = pendingList.scrollHeight
     pendingHad = n
   }
   const pendingRoom = new ResizeObserver(countPending)
+  /** How many of the chips go with the next message. */
+  const goingCount = createMemo(() => going().reduce((n, src) => n + src.items().length, 0))
   createEffect(() => {
     pendingItems()
+    reply()
     pendingRoom.disconnect()
     if (pendingList?.isConnected && pendingList.parentElement) pendingRoom.observe(pendingList.parentElement)
     countPending()
@@ -695,48 +755,105 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
       <Show when={error()}>
         <p class="form-error">{error()}</p>
       </Show>
-      <Show when={pendingSources().length}>
-        <div class="composer-pending-row">
-        <div class="composer-pending" aria-label="Goes with this message" ref={pendingList}>
-          <For each={pendingItems()}>
-            {(item) => (
-              <span class="pending-chip" title={item.title ?? item.label}>
-                <Show when={item.swatch}>
-                  <i class="pending-swatch" style={{ "--c": item.swatch }} />
-                </Show>
-                <Show when={item.open} fallback={<span class="pending-label">{item.label}</span>}>
-                  <button type="button" class="pending-label pending-open" onClick={() => item.open!()}>
-                    {item.label}
-                  </button>
-                </Show>
-                <Show when={item.remove}>
-                  <button
-                    type="button"
-                    class="icon-btn small pending-x"
-                    aria-label={item.removeLabel ?? `Take out: ${item.label}`}
-                    title={item.removeLabel}
-                    onClick={() => {
-                      item.remove!()
-                      // (The chip goes, and its button with it: the keys are left in the box.)
-                      field.focus()
-                    }}
-                  >
-                    <Icon name="close" />
-                  </button>
-                </Show>
+      <Show when={pendingSources().length || reply()}>
+        <div class="composer-pending-row" classList={{ replying: !!reply() }}>
+        <div class="composer-pending" aria-label={reply() ? "Reply and waiting edits" : "Pending edits"} ref={pendingList}>
+          {/* The note this message replies about: its × lets the reply go (as Esc does), and what
+              was typed before comes back. */}
+          <Show when={reply()}>
+            {(r) => (
+              <span
+                class="pending-chip reply-chip"
+                data-note={r().note}
+                classList={{ waiting: !r().armed }}
+                title={`A reply about note ${r().n}: “${r().quote}”. ${r().armed ? "" : "Its conversation is opening. "}What you were typing comes back once it is sent, or with × or Esc.`}
+              >
+                <span class="badge reply-badge">{r().n}</span>
+                <span class="pending-label">
+                  Reply · <span class="reply-quote">{r().quote}</span>
+                </span>
+                <button
+                  type="button"
+                  class="icon-btn small pending-x reply-x"
+                  aria-label={`Cancel the reply about note ${r().n}`}
+                  title={`Cancel the reply (${keys("Esc")})`}
+                  onClick={() => endReply(true)}
+                >
+                  <Icon name="close" />
+                </button>
               </span>
             )}
+          </Show>
+          {/* Each view's unsent work, its chips together. With a reply it waits for the next
+              message; otherwise it can be left out of the messages sent, and stays in its view. */}
+          <For each={pendingSources()}>
+            {(src) => {
+              const name = { edit: "Edit", motion: "Motion", ds: "Design System" }[src.key]
+              const out = () => !!reply() || isLeftOut(src)
+              return (
+                <span class="pending-group" classList={{ out: out(), held: !!reply() }} data-kind={src.key}>
+                  <For each={src.items()}>
+                    {(item) => (
+                      <span class="pending-chip" title={out() ? `${item.title ?? item.label}. Not with ${reply() ? "this reply" : "your messages"}: it waits in ${name}.` : (item.title ?? item.label)}>
+                        <Show when={item.swatch}>
+                          <i class="pending-swatch" style={{ "--c": item.swatch }} />
+                        </Show>
+                        <Show when={item.open} fallback={<span class="pending-label">{item.label}</span>}>
+                          <button type="button" class="pending-label pending-open" onClick={() => item.open!()}>
+                            {item.label}
+                          </button>
+                        </Show>
+                        <Show when={item.remove}>
+                          <button
+                            type="button"
+                            class="icon-btn small pending-x"
+                            aria-label={item.removeLabel ?? `Take out: ${item.label}`}
+                            title={item.removeLabel}
+                            onClick={() => {
+                              item.remove!()
+                              // (The chip goes, and its button with it: the keys are left in the box.)
+                              field.focus()
+                            }}
+                          >
+                            <Icon name="close" />
+                          </button>
+                        </Show>
+                      </span>
+                    )}
+                  </For>
+                  <Show when={!reply()}>
+                    <button
+                      type="button"
+                      class="pending-skip"
+                      data-out={isLeftOut(src) ? "" : undefined}
+                      aria-label={isLeftOut(src) ? `Send ${name}'s work with this message` : `Leave ${name}'s work out of this message`}
+                      title={
+                        isLeftOut(src)
+                          ? `Left out: it waits in ${name}, unsent. Press to send it with your next message`
+                          : `Don't send it with your messages: it stays in ${name}, unsent, until you put it back in`
+                      }
+                      onClick={() => {
+                        togglePending(src)
+                        field.focus()
+                      }}
+                    >
+                      {isLeftOut(src) ? "Include" : "Leave out"}
+                    </button>
+                  </Show>
+                </span>
+              )
+            }}
           </For>
         </div>
         {/* More of them than the rows show: how many there are in all, said quietly after them. */}
         <span class="pending-count" hidden ref={pendingCount}>
-          {pendingItems().length} to send
+          {reply() || !goingCount() ? `${pendingItems().length} waiting` : `${goingCount()} to send`}
         </span>
         </div>
       </Show>
       <div
         class="composer-box"
-        classList={{ dropping: dropping(), tabbed: pendingSources().length > 0 }}
+        classList={{ dropping: dropping(), tabbed: pendingSources().length > 0 || !!reply() }}
         onDragEnter={dragEnter}
         onDragOver={(e) => hasFiles(e) && e.preventDefault()}
         onDragLeave={dragLeave}
@@ -772,7 +889,7 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
             aria-autocomplete="list"
             aria-controls={menu() ? menuId : undefined}
             aria-activedescendant={menu() && items().length ? `${menuId}-${active()}` : undefined}
-            placeholder={blocked() || "Ask anything. / for commands, @ for files"}
+            placeholder={blocked() || (reply() ? (reply()!.armed ? `Reply about note ${reply()!.n}. Esc to cancel` : "Opening its conversation…") : "Ask anything. / for commands, @ for files")}
             disabled={!!blocked()}
             value={text()}
             onInput={(e) => {
@@ -835,41 +952,29 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
               field.focus()
             }}
           />
-          <Pickers />
+          <ModelPicker />
           <ContextMeter />
-          {/* While the agent works, Stop is there: in words while there is nothing to send, and
-              as its square beside Send once something is typed, so a follow-up never takes the
-              one way to stop the run. Not while it is paused (offline, and not at work
-              elsewhere): its process is gone, and with it the run Stop would end, so the box
-              keeps Send, and what is sent waits. They share one slot as wide as Stop in words
-              (the square and Send are as wide together), so nothing before them moves. */}
+          {/* Keep Send under the pointer after a click. Stop has its own place on the left. */}
           <div class="send-slot">
             <Show when={stoppable()}>
-              <button
-                class="btn stop-btn"
-                classList={{ "icon-only": typed() }}
-                title="Stop the agent"
-                aria-label={typed() ? "Stop" : undefined}
-                onClick={() => act("stop")}
-              >
+              <button class="btn stop-btn" title="Stop the agent" aria-label="Stop" onClick={() => act("stop")}>
                 <Icon name="stop" />
-                <Show when={!typed()}>Stop</Show>
               </button>
             </Show>
-            <Show when={!stoppable() || typed()}>
-              <button
-                class="icon-btn send"
-                title={busy() ? `Send when it's free (${keys("enter")})${state.can?.steer ? ` · ${keys("mod", "enter")} interrupts now` : ""}` : `Send (${keys("enter")})`}
-                aria-label="Send"
-                disabled={(!text().trim() && !pendingSources().length) || !!blocked()}
-                onClick={() => {
-                  send(false)
-                  field.focus()
-                }}
-              >
-                <Icon name="send" />
-              </button>
-            </Show>
+            <button
+              class="icon-btn send"
+              title={busy() ? `Send when it's free (${keys("enter")})${state.can?.steer ? ` · ${keys("mod", "enter")} interrupts now` : ""}` : `Send (${keys("enter")})`}
+              aria-label="Send"
+              disabled={!typed() || !!blocked() || reply()?.armed === false}
+              onClick={(e) => {
+                // A second click must not send a draft restored by the first.
+                if (e.detail > 1) return
+                send(false)
+                field.focus()
+              }}
+            >
+              <Icon name="send" />
+            </button>
           </div>
         </div>
         <Show when={dropping()}>
@@ -891,8 +996,8 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
         {(m) => (
           <p class="composer-hint blind-hint">
             <span>{modelLabel(m(), state.models).name} can't see pictures; notes send words only.</span>
-            <button class="text-btn" onClick={openModelPicker}>
-              Choose another model
+            <button class="text-btn" onClick={props.modelSettings}>
+              Model for new conversations
             </button>
           </p>
         )}

@@ -45,6 +45,9 @@ const SLOW_CHUNKS = 48
 function serveSite(): Promise<http.Server> {
   const server = http.createServer((req, res) => {
     const asked = new URL(req.url ?? "/", "http://x")
+    if (asked.pathname === "/favicon.ico") {
+      return void res.writeHead(200, { "content-type": "image/svg+xml" }).end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="green"/></svg>')
+    }
     if (asked.pathname === "/download") {
       const name = (asked.searchParams.get("name") ?? "report.csv").replace(/[^\w.-]/g, "_")
       return void res.writeHead(200, { "content-type": "text/csv", "content-disposition": `attachment; filename="${name}"`, "content-length": Buffer.byteLength(REPORT), "cache-control": "no-store" }).end(REPORT)
@@ -227,6 +230,27 @@ async function main() {
   await ui(`document.querySelector(".agent-pop").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
   check("…and Escape closes it", (await until(() => ui(`!document.querySelector(".agent-pop")`), 2000)) === true)
 
+  // The model and its reasoning share one picker, inside the panel beside the native page.
+  {
+    const show = async () => {
+      await ui(`document.querySelector(".pick.model").click()`)
+      await until(() => ui(`document.activeElement.matches('.model-pop button[aria-pressed="true"]')`))
+    }
+    const key = (key: string) => ui(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`)
+    await show()
+    const levels = await ui(`[...document.querySelectorAll(".model-pop button")].map(b => b.textContent).join()`)
+    check("the picker offers only reasoning levels for the active model", levels === "Default,High" && await ui(`document.querySelector(".model-heading").textContent === "Reasoning"`) === true, levels)
+    await key("ArrowDown")
+    await ui(`document.activeElement.click()`)
+    check("High changes reasoning without switching the model or conversation", await until(() => state().session?.model?.variant === "high" && ui(`!document.querySelector(".model-pop:popover-open") && document.querySelector(".pick-level").textContent === "High"`)) === true && state().session?.id === SES && state().session?.model?.id === "anthropic/sonnet")
+    await show()
+    await ui(`document.querySelector(".model-pop button").click()`)
+    check("Default leaves the same model selected", await until(() => state().session?.model?.id === "anthropic/sonnet" && !state().session?.model?.variant && ui(`!document.querySelector(".model-pop:popover-open")`)) === true)
+    await show()
+    await key("Escape")
+    check("Escape returns focus to the model button", await ui(`document.activeElement.matches(".pick.model") && !document.querySelector(".model-pop:popover-open")`) === true)
+  }
+
   // ── a note, from click to done ─────────────────────────────────────────────────────────────
   const wc = page.view.webContents
   const js = (code: string) => wc.executeJavaScript(code)
@@ -324,6 +348,11 @@ async function main() {
     JSON.stringify(await ui(liveSaid)),
   )
 
+  const enterDown = (repeat = false) => {
+    const modifiers: "isautorepeat"[] = repeat ? ["isautorepeat"] : []
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers })
+    win.webContents.sendInputEvent({ type: "char", keyCode: "Enter", modifiers })
+  }
   // ── the agent asks for permission: whose turn it is, said one way everywhere ──────────────
   // Held up on the reviewer, the turn is still (no spinner, no clock) and says so, the note is
   // under Needs you, and its pin stops pulsing too. In a short window the change is folded: Enter
@@ -365,7 +394,26 @@ async function main() {
       room.scrolls && room.transcript <= Math.min(96, room.chat * 0.2) + 1,
       JSON.stringify(room),
     )
-    await ui(enterOnCard)
+    // Enter held down answers nothing: its repeats (the OS's, trusted, as from a key held since
+    // the composer) on the card, and on a focused button, which would take Enter's press as a
+    // click (keyDown and its char, as a real key sends them).
+    let settled = false
+    void asking.then(() => (settled = true))
+    for (const target of [".asks .ask .ask-actions .btn:last-child", ".asks .ask .ask-actions .btn.primary", ".asks .ask"]) {
+      await ui(`document.querySelector(${JSON.stringify(target)}).focus()`)
+      enterDown(true)
+    }
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" })
+    await sleep(400)
+    check(
+      "Enter held down answers nothing: not on Deny or Allow once focused, nor on the card",
+      !settled && state().permissions.length === 1 && (await folded()) === "true",
+      `${settled ? "answered" : "waiting"}, ${state().permissions.length} waiting, change ${await folded()}`,
+    )
+    // A fresh press, trusted, as a real key sends it.
+    await ui(`document.querySelector(".asks .ask").focus()`)
+    enterDown()
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" })
     const answered = (await Promise.race([asking, sleep(4000).then(() => "no answer")])) as { outcome?: { optionId?: string } } | string
     check("…and the next Enter allows it once", typeof answered === "object" && answered.outcome?.optionId === "yes", JSON.stringify(answered))
     check(
@@ -404,6 +452,52 @@ async function main() {
       JSON.stringify(answered) === JSON.stringify({ action: "accept", content: { question_0: "List", question_1: ["Search", "Filters"] } }) && state().questions.length === 0,
       `${JSON.stringify(answered)} ${said}`,
     )
+  }
+
+  // ── Enter held through one request into the next: a permission answered with a fresh press,
+  // a question waiting behind it. The focus goes on to the question; the key's repeats that
+  // follow it there neither send nor dismiss it, nor say "Choose an answer first".
+  {
+    const turn = (await turnNow())!
+    const allowing = turn.ask({
+      toolCall: { toolCallId: "e2e-held", title: "Read", kind: "read", locations: [{ path: path.join(siteDir, "index.html") }] },
+      options: [
+        { optionId: "yes", name: "Allow", kind: "allow_once" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+    })
+    const asking = turn.elicit({
+      message: "One more thing.",
+      requestedSchema: { type: "object", properties: { size: { type: "string", title: "Size", oneOf: [{ const: "S", title: "Small" }, { const: "L", title: "Large" }] } } },
+    })
+    let asked = false
+    void asking.then(() => (asked = true))
+    await until(() => state().permissions.length === 1 && state().questions.length === 1)
+    await until(() => ui(`!!document.querySelector(".asks section.ask")`))
+    await ui(`document.querySelector(".asks section.ask").focus()`)
+    enterDown()
+    const allowed = (await Promise.race([allowing, sleep(4000).then(() => "no answer")])) as { outcome?: { optionId?: string } } | string
+    const onQuestion = await until(() => ui(`!!document.activeElement?.matches(".asks form.ask")`), 3000)
+    enterDown(true)
+    // …and on its buttons if the focus moves there.
+    for (const target of [".asks form.ask .answer-btn", ".asks form.ask .btn.ghost"]) {
+      await ui(`document.querySelector(${JSON.stringify(target)}).focus()`)
+      enterDown(true)
+    }
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" })
+    await sleep(400)
+    const said = String(await ui(`document.querySelector(".asks form.ask .form-error")?.textContent ?? ""`))
+    check(
+      "a fresh Enter allows the request, and the same Enter held answers nothing of the question the focus goes on to",
+      typeof allowed === "object" && allowed.outcome?.optionId === "yes" && onQuestion === true && !asked && state().questions.length === 1 && said === "",
+      `${JSON.stringify(allowed)}, focus on the question ${onQuestion}, ${asked ? "answered" : "waiting"}, ${state().questions.length} waiting, "${said}"`,
+    )
+    // A fresh press there answers as before: an option chosen, then Enter.
+    await ui(`(() => { [...document.querySelectorAll(".asks form.ask .option")].find((o) => o.textContent.trim() === "Large").querySelector("input").click(); document.querySelector(".asks form.ask").focus() })()`)
+    enterDown()
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" })
+    const answered = await Promise.race([asking, sleep(4000).then(() => "no answer")])
+    check("…and a fresh Enter there sends its answer", JSON.stringify(answered) === JSON.stringify({ action: "accept", content: { size: "L" } }), JSON.stringify(answered))
   }
 
   // ── alt+A held with the keyboard in the window: the peek, as from the page ────────────────
@@ -738,14 +832,15 @@ async function main() {
   }
   // The panel's cards share two left edges: what is in a card on one, the words after a leading
   // mark on the other.
+  check("the site favicon precedes the conversation title as a small PNG", await until(() => ui(`document.querySelector(".convo-favicon img")?.naturalWidth === 32 && !!document.querySelector(".convo-favicon + .convo-title")`)) === true)
   const edges = (await ui(`(() => {
     const x0 = document.querySelector(".panel > .place").getBoundingClientRect().left
     const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().left - x0)
     const words = (s) => { const r = document.createRange(); const el = document.querySelector(s); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) }); r.selectNodeContents(w.nextNode()); return Math.round(r.getClientRects()[0].left - x0) }
     const t = document.querySelector(".transcript-content"), pad = Math.round(t.getBoundingClientRect().left + parseFloat(getComputedStyle(t).paddingLeft) - x0)
-    return { a: [box(".place-mark"), box(".notes .section-toggle .caret"), words(".convo-title"), pad], b: [words(".place-agent-name"), words(".notes .section-name")] }
+    return { a: [box(".place-mark"), box(".notes .section-toggle .caret"), box(".convo-favicon"), pad - 8], b: [words(".place-agent-name"), words(".notes .section-name"), words(".convo-title")] }
   })()`)) as { a: number[]; b: number[] }
-  check("the panel's leading marks, titles and transcript start on one edge, the words after a mark on another", new Set(edges.a).size === 1 && new Set(edges.b).size === 1 && edges.b[0]! > edges.a[0]!, JSON.stringify(edges))
+  check("the panel marks align, their titles align, and the transcript is inset another 8px", new Set(edges.a).size === 1 && new Set(edges.b).size === 1 && edges.b[0]! > edges.a[0]!, JSON.stringify(edges))
   // Twelve notes and two pins that lost their element, handed to the window as main would send
   // them: a two-digit badge is wider, yet every row's words start on one edge; the list that
   // scrolls keeps its rows' width; "2 unpinned" stays put when the list folds (and the counts come
@@ -1083,7 +1178,7 @@ async function main() {
   const settleW = (ms = 160) => sleep(ms)
   /** The tree's row of the element with this id. */
   const treeRow = (id: string) => `[...document.querySelectorAll('.cd-trow')].find((r) => r.querySelector('.cd-ti')?.textContent === ${JSON.stringify(id)})`
-  const footer = () => ui(`(() => { const q = (s) => document.querySelector(s); return { count: q('.cd-count').textContent, undo: q('.cd-undo').disabled, redo: q('.cd-redo').disabled, reset: q('.cd-reset').disabled, send: q('.composer .send')?.disabled ?? true, tab: q('.composer-pending')?.textContent ?? "", own: !!q('.cd-send, .cd-note'), msg: q('.cd-msg')?.textContent ?? "" } })()`) as Promise<{ count: string; undo: boolean; redo: boolean; reset: boolean; send: boolean; tab: string; own: boolean; msg: string }>
+  const footer = () => ui(`(() => { const q = (s) => document.querySelector(s); return { count: q('.cd-count').textContent, undo: q('.cd-undo').disabled, redo: q('.cd-redo').disabled, reset: q('.cd-reset').disabled, send: q('.composer .send')?.disabled ?? true, tab: q('.composer-pending .pending-label')?.textContent ?? "", own: !!q('.cd-send, .cd-note'), msg: q('.cd-msg')?.textContent ?? "" } })()`) as Promise<{ count: string; undo: boolean; redo: boolean; reset: boolean; send: boolean; tab: string; own: boolean; msg: string }>
   const selectPlans = async () => {
     await ui(`${treeRow("#plans")}.click()`)
     await until(async () => (await header()) === "section#plans.row")
@@ -1173,6 +1268,22 @@ async function main() {
   await ui(`document.querySelector('#cd-css').blur()`)
   foot = (await until(async () => ((await footer()).count === "1 edit" ? footer() : null))) ?? (await footer())
   check("…with an edit: undo and Reset, and the batch is a tab on the message box, whose Send is on", !foot.undo && foot.redo && !foot.reset && !foot.send && foot.tab === "1 edit" && !foot.own, JSON.stringify(foot))
+  const includeEdit = () => ui(`document.querySelector('.pending-group[data-kind="edit"] .pending-skip').click()`)
+  await includeEdit()
+  check("leaving Edit out disables an otherwise empty Send and keeps the edit on the page", (await footer()).send && (await footer()).count === "1 edit" && (await pageStyle("#plans", "width")) === "300px")
+  await includeEdit()
+  check("including the same edit enables Send again", !(await footer()).send)
+  const followFirst = async () => {
+    await ui(`document.querySelector('.note-group-name[aria-expanded="false"]')?.click()`)
+    await ui(`document.querySelector('.notes-list .note:has(.badge[data-status="done"]) .note-main').click()`)
+    await until(() => ui(`!!document.querySelector(".note-acts .note-undo")`))
+    await ui(`[...document.querySelectorAll(".note-acts button")].find(b => b.textContent.trim() === "Follow up").click()`)
+    await until(() => ui(`!!document.querySelector(".reply-chip")`))
+  }
+  await followFirst()
+  check("a follow-up leaves the pending edit out", (await footer()).send && (await footer()).count === "1 edit" && await ui(`!!document.querySelector(".pending-group.out")`) === true)
+  await ui(`document.querySelector(".reply-x").click()`)
+  check("cancelling the reply brings the edit back to Send", !(await footer()).send && (await footer()).tab === "1 edit")
   await ui(`document.querySelector('.cd-undo').click()`)
   foot = (await until(async () => ((await footer()).count === "No edits" ? footer() : null))) ?? (await footer())
   check("…undo takes it back and lights redo", foot.count === "No edits" && !foot.redo && foot.tab === "" && (await pageStyle("#plans", "width")) !== "300px", JSON.stringify(foot))
@@ -1512,6 +1623,27 @@ async function main() {
   const typeBox = (words: string) =>
     ui(`(() => { const el = ${box}; el.focus(); el.value = ${JSON.stringify(words)}; el.setSelectionRange(el.value.length, el.value.length); el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
   const pressBox = (k: string) => ui(`${box}.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`)
+  await ui(`(async () => {
+    const data = new DataTransfer()
+    const blob = await new Promise(resolve => document.createElement("canvas").toBlob(resolve))
+    data.items.add(new File([blob], "reference.png", { type: "image/png" }))
+    ${box}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+  })()`)
+  await until(() => ui(`!!document.querySelector(".composer-image")`))
+  check("a picture alone enables Send", await ui(`!${box}.value && !document.querySelector(".composer .send").disabled`) === true)
+  await typeBox("keep this draft")
+  await followFirst()
+  check("the reply starts without the draft's words or picture", await ui(`!${box}.value && !document.querySelector(".composer-image") && document.querySelector(".composer .send").disabled`) === true)
+  await typeBox("just the heading")
+  const beforeReply = prompts().length
+  await pressBox("Enter")
+  await until(() => prompts().length > beforeReply)
+  const sentReply = prompts()[beforeReply]
+  check("only the note reference and reply reach the agent", !!sentReply && sentReply.text.includes("About note ") && sentReply.text.endsWith("just the heading") && !sentReply.text.includes("keep this draft") && sentReply.images.length === 0, sentReply?.text)
+  check("sending restores the draft with its picture", await ui(`${box}.value === "keep this draft" && !!document.querySelector(".composer-image") && !document.querySelector(".reply-chip")`) === true)
+  await reply("Updated the heading.")
+  await until(() => state().session?.busy === false)
+  await ui(`document.querySelector(".composer-image")?.click()`)
   await typeBox("/")
   const menu = (await until(() => ui(`(() => { const m = document.querySelector(".suggest"); return m && m.querySelectorAll(".suggest-item").length ? JSON.stringify([...m.children].map((c) => (c.classList.contains("suggest-group") ? "# " + c.textContent : c.querySelector(".suggest-label").textContent))) : "" })()`))) as string
   check("…with no entrance: it keeps up with the keys", (await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`)) === "none", await ui(`getComputedStyle(document.querySelector(".suggest")).animationName`))
@@ -1525,6 +1657,8 @@ async function main() {
   await pressBox("Enter") // picks /compact from the list
   await sleep(100)
   const statusesBefore = notes().map((n) => n.status).join()
+  await ui(`${box}.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }))`)
+  check("holding Enter after picking a command leaves it in the box", await ui(`${box}.value.trim()`) === "/compact")
   await pressBox("Enter") // sends it
   const compacts = () => prompts().filter((p) => p.text === "/compact").length
   await until(() => compacts() === 1)
@@ -1546,12 +1680,16 @@ async function main() {
   const meterRight = () => ui(`Math.round(document.querySelector(".composer-row .meter").getBoundingClientRect().right * 10) / 10`) as Promise<number>
   const endButton = () =>
     ui(`(() => { const t = document.querySelector(".composer-row .stop-btn"), s = document.querySelector(".composer-row .icon-btn.send"); return t && s ? "stop+send" : t ? "stop" : s ? "send" : "none" })()`) as Promise<string>
-  const meterBusyAt = (await endButton()) === "stop" ? await meterRight() : NaN
+  const sendPosition = () => ui(`document.querySelector(".composer .send").getBoundingClientRect().left`)
+  const meterBusyAt = (await endButton()) === "stop+send" ? await meterRight() : NaN
   await typeBox("a")
   const typedEnd = await until(async () => ((await endButton()) === "stop+send" ? "stop+send" : ""), 3000)
   check("while the agent works, a typed follow-up keeps Stop beside Send", typedEnd === "stop+send", typedEnd || (await endButton()))
   const meterTypedAt = await meterRight()
+  const sendLeft = await sendPosition()
   await typeBox("")
+  check("clearing the message leaves a disabled Send under the pointer and Stop to its left",
+    await sendPosition() === sendLeft && await ui(`document.querySelector(".composer .send").disabled && document.querySelector(".stop-btn").getBoundingClientRect().right <= ${sendLeft}`) === true)
   await counting?.usage(170_000, 200_000)
   check("from 80% it takes the warning colour", (await until(async () => (await meterText()) === "85%|true|Context: 170k of 200k tokens")) === true, String(await meterText()))
   counting?.end()
@@ -2827,7 +2965,7 @@ async function main() {
   // A real death clears busy, so the window is handed that state as main would send it: the box
   // must not offer a Stop with nothing to stop (round 3's `!(offline() && !awayHost())`).
   {
-    const button = () => ui(`(() => { const s = document.querySelector(".composer .icon-btn.send"), t = document.querySelector(".composer .stop-btn"); return s ? "send" + (s.disabled ? " (disabled)" : "") : t ? "stop" + (t.disabled ? " (disabled)" : "") : "none" })()`) as Promise<string>
+    const button = () => ui(`(() => { const s = document.querySelector(".composer .icon-btn.send"), t = document.querySelector(".composer .stop-btn"); return t ? "stop" + (t.disabled ? " (disabled)" : "") : s ? "send" + (s.disabled ? " (disabled)" : "") : "none" })()`) as Promise<string>
     const pose = (connection: Record<string, unknown>) => win.webContents.send("b42:state", { ...state(), connection: { status: "offline", url: "acp://fake", error: "it exited", ...connection }, session: { ...state().session!, busy: true } })
     await ui(`(() => { const f = document.querySelector(".composer textarea"); f.value = ""; f.dispatchEvent(new Event("input", { bubbles: true })) })()`)
     pose({ retry: true })
