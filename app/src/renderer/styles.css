@@ -617,7 +617,7 @@ details[open] > summary > .caret {
   height: var(--bar);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 0 8px;
   -webkit-app-region: drag;
 }
@@ -625,6 +625,10 @@ details[open] > summary > .caret {
 /* macOS draws the window's traffic lights inside the bar. */
 .topbar.mac {
   padding-left: 76px;
+}
+
+.topbar.mac > [data-action="panel"] {
+  margin-left: 8px;
 }
 
 .topbar button,
