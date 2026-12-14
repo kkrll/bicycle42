@@ -121,6 +121,7 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
     },
     connect() {
       fake.starts++
+      let keepNow: (() => void) | undefined
       if (opts.file && fs.existsSync(opts.file)) {
         const kept = JSON.parse(fs.readFileSync(opts.file, "utf8")) as { n: number; sessions: Session[] }
         n = kept.n
@@ -232,6 +233,8 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
         })
         .onRequest("session/prompt", async ({ params, client }) => {
           record("session/prompt")(params)
+          // A message it has is a conversation it has, however soon after the process is ended.
+          keepNow?.()
           const s = fake.sessions.get(params.sessionId)!
           const text = params.prompt.map((b) => (b.type === "text" ? b.text : "")).join("")
           const user = `u${s.history.length}`
@@ -257,7 +260,12 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
         })
       if (opts.file) {
         const file = opts.file
-        const keep = () => fs.writeFileSync(file, JSON.stringify({ n, sessions: [...fake.sessions.values()].map(({ cancel: _, ...s }) => s) }))
+        // Whole or not at all: a process ended while it writes leaves the file before.
+        const keep = () => {
+          fs.writeFileSync(`${file}.tmp`, JSON.stringify({ n, sessions: [...fake.sessions.values()].map(({ cancel: _, ...s }) => s) }))
+          fs.renameSync(`${file}.tmp`, file)
+        }
+        keepNow = keep
         // Often enough for a test: what a turn said is on disk before the process can be ended.
         const timer = setInterval(keep, 20)
         void ended.then(() => clearInterval(timer))
