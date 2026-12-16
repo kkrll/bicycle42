@@ -615,24 +615,33 @@ async function main() {
   })()`)
   const visible = () => js(`[...document.querySelectorAll('#variants > *')].filter((x) => x.offsetParent !== null).map((x) => x.textContent).join()`)
   check("only the current variant shows", (await until(async () => ((await visible()) === "Start" ? true : false), 2000)) === true, String(await visible()))
-  const barButton = async (i: number) => {
-    const at = (await until(() => js(`(() => { const b = ${shadow}.querySelectorAll('.vbar button')[${i}]; if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`), 2000)) as { x: number; y: number }
-    await mouse("mouseMoved", at.x, at.y, { button: "none" })
-    await mouse("mousePressed", at.x, at.y)
-    await mouse("mouseReleased", at.x, at.y)
-    await sleep(200)
+  const barPoint = async (cls: string) => (await until(() => js(`(() => {
+    const b = ${shadow}.querySelector('.vbar .${cls}')
+    if (!b || !b.checkVisibility()) return null
+    const r = b.getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })()`), 2000)) as { x: number; y: number }
+  const barButton = async (cls: string) => {
+    const { x, y } = await barPoint(cls)
+    wc.sendInputEvent({ type: "mouseMove", x, y })
+    wc.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 })
+    wc.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 })
+    await sleep(180)
   }
+  const arrowPositions = async () => JSON.stringify([await barPoint("vprev"), await barPoint("vnext")])
+  const initialArrows = await arrowPositions()
+  const beforeKeep = count("note")
   page.send({ type: "pins", pins: [{ id: "options", n: 9, status: "done", note: "/variants" }] })
-  await barButton(2)
-  check("Keep on Original checks undo before opening a note", messages.some(m => m.type === "keep-original" && m.group === "hero-cta"))
-  page.send({ type: "original-result", group: "hero-cta", draft: true })
-  check("an unavailable undo falls back to a Keep draft", await until(() => js(`${shadow}.querySelector('textarea').value === 'variant 0 (current) of hero-cta'`)) === true)
+  await barButton("vkeep")
+  check("Original opens a short /keep draft without sending or undoing", count("note") === beforeKeep &&
+    await js(`${shadow}.querySelector('.chip').textContent === '/keep' && ${shadow}.querySelector('textarea').value === 'variant 0 of hero-cta'`) === true)
+  check("the variants panel stays out of the open note", await js(`!${shadow}.querySelector('.vbar')?.checkVisibility()`) === true)
   await key("Escape", "Escape", 27)
   page.send({ type: "pins", pins: review.pins() })
-  await barButton(1)
+  await barButton("vnext")
   check("the switcher shows the next variant", (await visible()) === "START NOW" && /1 of 2 · bold/.test(String(await js(`${shadow}.querySelector('.vname').textContent`))), String(await visible()))
   await snap("overlay-variants")
-  await barButton(2)
+  await barButton("vkeep")
   check("Keep starts a /keep note naming the variant", (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/keep|variant 1 (bold) of hero-cta")
   await key("Escape", "Escape", 27)
   await js(`for (const n of [3, 4, 5]) {
@@ -642,23 +651,47 @@ async function main() {
     document.querySelector('#variants').append(option)
   }`)
   const roundText = () => js(`${shadow}.querySelector('textarea').value`) as Promise<string>
-  await barButton(4)
-  check("another round drafts five fresh options", (await roundText()).includes("5 new variants"), await roundText())
-  await key("Escape", "Escape", 27)
-  await barButton(1)
-  await barButton(3)
-  await barButton(1)
-  await barButton(1)
-  await barButton(3)
-  await barButton(4)
-  const round = await roundText()
-  check("the bar uses the same variant number as the note", (await js(`${shadow}.querySelector('.vname').textContent`)) === "4 of 5")
-  check("pinning 2 and 4 asks for three more and leaves the selection alone", round.includes("variants 2, 4 unchanged") && round.includes("3 new variants") && (await visible()) === "Option 4", round)
-  await key("Escape", "Escape", 27)
-  await barButton(2)
+  const round = async (n: number) => {
+    const before = count("note")
+    await barButton("vmore")
+    const msg = messages.filter((m) => m.type === "note")[before]
+    const note = pageNote(msg?.note)
+    check(`+${n} sends one round without opening an annotation`, count("note") === before + 1 &&
+      note?.template === "variant-round" && note.text.includes(`${n} new variants`) && note.text.length < 100 &&
+      await js(`${shadow}.querySelector('.card').hidden`) === true, JSON.stringify(note?.text))
+    if (note) {
+      check("the agent gets the instructions for replacing just the unpinned options", notePrompt(note, 1, {}).includes("Replace only the other options"))
+      page.send({ type: "captured", id: note.id })
+      await until(() => js(`!!${shadow}.querySelector('.vbar') && ${shadow}.querySelector('.sent').hidden`))
+    }
+    return note?.text ?? ""
+  }
+  await round(5)
+  await js(`document.querySelector('#variants [data-b42-variant="2"]').style.cssText = "height:220px;width:65%;margin-left:20%"`)
+  await barButton("vnext")
+  await barButton("vpin")
+  check("the arrows stay fixed across changes in size, label and pin count", await arrowPositions() === initialArrows)
+  check("a starred option is kept on +4", (await round(4)).includes("#2"))
+  await barButton("vnext")
+  await barButton("vnext")
+  await barButton("vpin")
+  const request = await round(3)
+  check("pinning 2 and 4 asks for three more and leaves the selection alone", request.includes("#2, #4") && (await visible()) === "Option 4", request)
+  await barButton("vkeep")
   check("Keep still chooses only the visible option", (await roundText()) === "variant 4 of hero-cta", await roundText())
   await key("Escape", "Escape", 27)
-  await js("document.querySelector('#variants').remove()")
+  await js(`(() => {
+    const other = document.querySelector('#variants').cloneNode(true)
+    other.id = 'other-variants'
+    other.dataset.b42Variants = 'footer-cta'
+    document.body.append(other)
+  })()`)
+  await barButton("vgnext")
+  check("one panel switches between groups without moving its arrows",
+    await js(`${shadow}.querySelectorAll('.vbar').length === 1 && ${shadow}.querySelector('.vgname').textContent === 'footer-cta'`) === true &&
+    await arrowPositions() === initialArrows)
+  await barButton("vgprev")
+  await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")
   await sleep(100)
 
   // A states group (/show-states): the same bar steps through states, and Done takes them away.
@@ -668,7 +701,7 @@ async function main() {
     document.body.prepend(w)
   })()`)
   check("a states group says Done and names states", (await until(() => js(`(() => { const b = ${shadow}.querySelectorAll('.vbar button'); return b.length === 3 && b[2].textContent === 'Done' && b[1].title === 'Next state' })()`), 2000)) === true)
-  await barButton(2)
+  await barButton("vkeep")
   check("Done starts a /done note naming the group", (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/done|the states of billing-card")
   await key("Escape", "Escape", 27)
   await js("document.querySelector('#states').remove()")

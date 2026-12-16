@@ -580,6 +580,10 @@ export function notePrompt(note, n, opts = {}) {
 
   const t = template(note);
   if (t) lines.push(`Template /${t.name}: ${t.prompt}${note.text ? " The reviewer's note above says what they want from it." : ""} Don't touch unrelated code.`);
+  else if (note.template === "variant-round") lines.push(
+    "Update the selected data-b42-variants group in place. Keep the original (0) and the numbered options named above unchanged. " +
+    "Replace only the other options with fresh alternatives, from subtle to bold. Preserve the wrapper and numbering 0–5, and update data-b42-label on each new option. Do not edit unrelated code."
+  );
   else if (canvas) lines.push("Make the smallest change that makes these edits real. Don't touch unrelated code. Reply in one line.");
   else if (motion && note.motion.kind === "keyframes") lines.push("Make the smallest change that makes this motion real. Don't touch unrelated code. Reply in one line.");
   else lines.push("Make the smallest change that does this. Don't touch unrelated code. Reply in one line.");

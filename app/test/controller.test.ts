@@ -2086,46 +2086,6 @@ async function historyOf(opts: { work?: string; board?: boolean } = {}) {
     },
   }
 }
-test("Keep original restores just the matching variant turn and preserves later edits", async () => {
-  const t = await historyOf()
-  const { h } = t
-  try {
-    h.note("/variants")
-    await t.agentTurn(() => t.edit(2, '<div data-b42-variants="hero">'), "1:done", 1)
-    t.edit(18, "separate change")
-    h.page.message({ type: "keep-original", group: "other" })
-    await until(() => h.page.sent.some(m => m.type === "original-result" && m.draft))
-    assert.equal(h.shell.dialogs.length, 0)
-    h.page.message({ type: "keep-original", group: "hero" })
-    await until(() => h.page.sent.some(m => m.type === "original-result" && !m.draft))
-    assert.equal(h.shell.dialogs.length, 1)
-    assert.equal(t.line(2), "line 2")
-    assert.equal(t.line(18), "separate change")
-    assert.equal(h.w.prompts.length, 1)
-    assert.equal(h.snap().review.notes[0]?.takenBack, "restored")
-  } finally {
-    await t.close()
-  }
-})
-
-test("Keep original leaves overlapping work intact and offers the draft", async () => {
-  const t = await historyOf()
-  const { h } = t
-  try {
-    h.note("/variants")
-    await t.agentTurn(() => t.edit(2, '<div data-b42-variants="hero">'), "1:done", 1)
-    t.edit(2, '<section data-b42-variants="hero">')
-    h.page.message({ type: "keep-original", group: "hero" })
-    await until(() => h.page.sent.some(m => m.type === "original-result"))
-    assert.equal(h.page.sent.find(m => m.type === "original-result")?.draft, true)
-    assert.equal(h.shell.dialogs.length, 0)
-    assert.equal(t.line(2), '<section data-b42-variants="hero">')
-    assert.equal(h.w.prompts.length, 1)
-  } finally {
-    await t.close()
-  }
-})
-
 type History = Awaited<ReturnType<typeof historyOf>>
 
 /** Two notes, each one turn: note 1 changes line 2, note 2 line 18. */

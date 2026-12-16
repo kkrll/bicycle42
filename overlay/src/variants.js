@@ -1,6 +1,7 @@
-import { S, send } from "./state.js";
+import { S } from "./state.js";
 import { icon, ICONS } from "./ui.js";
 import { rectOf } from "./page.js";
+import { submit } from "./notes/submit.js";
 import * as Notes from "./notes/api.js";
 import { active, pool } from "./render.js";
 import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
@@ -12,7 +13,7 @@ import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 //     <a data-b42-variant="1" data-b42-label="softer">…</a> …
 // The page has no switching code. This layer hides all but the chosen one with a style rule
 // (no attribute is written, so a framework re-render can't undo it), draws a small switcher
-// over each group, and "Keep" starts a /keep note that tells the agent to delete the rest.
+// at the foot of the viewport, and "Keep" starts a /keep note that tells the agent to delete the rest.
 // A group with data-b42-kind="states" (from /show-states) is one component in each of its states,
 // not options to choose from: its bar steps through states, and "Done" starts a /done note that
 // takes the scaffolding away. Nothing is kept.
@@ -81,28 +82,9 @@ function chooseVariant(g, step) {
   active();
 }
 
-let restoring = null;
-
-export function originalResult(group, draft) {
-  const g = restoring;
-  if (!g || g.id !== group) return;
-  restoring = null;
-  if (draft && g.el.isConnected && V.choice[group] === "0" && !S.card && !Notes.hasDraft()) keepVariant(g, true);
-  active();
-}
-
-function keepVariant(g, fallback = false) {
+function keepVariant(g) {
   const o = g.options.find((x) => x.k === V.choice[g.id]);
-  if (!o || S.pending || restoring) return;
-  if (!fallback && !g.states && o.k === "0" && /^[\w-]{1,100}$/.test(g.id) &&
-      S.pins.some((p) => p.status === "done" && /^\/variants\b/.test(p.note))) {
-    restoring = g;
-    // The host may have disconnected before answering.
-    setTimeout(() => { if (restoring === g) originalResult(g.id, false); }, 60000);
-    send({ type: "keep-original", group: g.id });
-    active();
-    return;
-  }
+  if (!o || S.pending || S.card || Notes.hasDraft()) return;
   S.sel = [g.el];
   S.area = null;
   S.strokes = [];
@@ -113,7 +95,7 @@ function keepVariant(g, fallback = false) {
     return;
   }
   Notes.setTemplate(S.templates.some((t) => t.name === "keep") ? "keep" : null);
-  Notes.textarea.value = `${S.template ? "" : "Keep "}variant ${o.k}${o.label ? ` (${o.label})` : ""} of ${g.id}${S.template ? "" : ", delete the others"}`;
+  Notes.textarea.value = `${S.template ? "" : "Keep "}variant ${o.k}${o.k !== "0" && o.label && o.label.length <= 48 ? ` (${o.label})` : ""} of ${g.id}${S.template ? "" : ", delete the others"}`;
   Notes.openCard();
 }
 
@@ -140,34 +122,56 @@ function moreVariants(g) {
   if (count < 1) return;
   S.sel = [g.el];
   Notes.setTemplate(null);
-  Notes.textarea.value = `For ${g.id}, keep the original (0)${pins.length ? " and " + (pins.length === 1 ? "variant " : "variants ") + pins.join(", ") : ""} unchanged. ` +
-    `Replace the other options with ${count} new ${count === 1 ? "variant" : "variants"}, from subtle to bold. ` +
-    "Keep the same data-b42-variants wrapper and numbers 0–5. Update data-b42-label for each new option.";
-  Notes.openCard();
+  // Keep the history entry short. The app supplies the detailed instructions.
+  const group = /^[\w-]{1,80}$/.test(g.id) ? ` for ${g.id}` : "";
+  const kept = pins.filter(k => /^[1-5]$/.test(k)).map(k => "#" + k);
+  Notes.textarea.value = `Keep the original${kept.length ? " and " + kept.join(", ") : ""}. Make ${count} new variant${count === 1 ? "" : "s"}${group}.`;
+  submit(false, "variant-round");
 }
 
+// One panel for every group, fixed to the foot of the viewport and of one width: nothing in it
+// follows the variant on show, so the arrows stay under the pointer while its size, place and
+// label change. With several groups a head row names the one in hand and steps between them.
+let current = null; // the group in hand: its wrapper element
+let currentId = "";
+
 function makeVariantBar() {
-  const bar = /** @type {any} */ (document.createElement("div")); // (it carries its group, as _group)
+  const bar = /** @type {any} */ (document.createElement("div")); // (it carries its groups, as _groups and _group)
   bar.className = "vbar";
-  const button = (text, title, run) => {
+  bar.setAttribute("role", "group");
+  const button = (cls, text, title, run) => {
     const b = document.createElement("button");
     b.type = "button";
-    if (ICONS[text]) {
-      b.innerHTML = icon(text);
-      b.setAttribute("aria-label", title);
-    } else b.textContent = text;
+    b.className = cls;
+    if (ICONS[text]) b.innerHTML = icon(text);
+    else b.textContent = text;
     b.title = title;
+    b.setAttribute("aria-label", title);
     b.addEventListener("click", () => bar._group && run(bar._group));
     return b;
   };
-  const name = document.createElement("span");
-  name.className = "vname";
-  const keep = button("Keep", "Keep this variant and delete the others", keepVariant);
-  keep.className = "vkeep";
-  // Both arrows lead, so they stay put while the label's width changes from variant to variant.
-  bar.append(button("chevron-left", "Previous variant", (g) => chooseVariant(g, -1)), button("chevron-right", "Next variant", (g) => chooseVariant(g, 1)), name, keep);
-  bar._pin = button("☆", "Pin this variant for the next round", togglePin);
-  bar._more = button("+5", "Create five more variants", moreVariants);
+  const span = (cls) => Object.assign(document.createElement("span"), { className: cls });
+  const stepGroup = (step) => {
+    const all = bar._groups || [];
+    const g = all[(all.indexOf(bar._group) + step + all.length) % all.length];
+    if (!g) return;
+    current = g.el;
+    currentId = g.id;
+    g.el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    active();
+  };
+  bar._head = span("vhead");
+  bar._head.append(span("vgname"), span("vgcount"),
+    button("vgprev", "chevron-up", "Previous group", () => stepGroup(-1)), button("vgnext", "chevron-down", "Next group", () => stepGroup(1)));
+  const main = span("vmain");
+  const name = span("vname");
+  name.setAttribute("aria-live", "polite");
+  bar._pin = button("vpin", "☆", "Pin this variant for the next round", togglePin);
+  bar._more = button("vmore", "+5", "Ask for five more variants", moreVariants);
+  main.append(button("vprev", "chevron-left", "Previous variant", (g) => chooseVariant(g, -1)),
+    button("vnext", "chevron-right", "Next variant", (g) => chooseVariant(g, 1)), name,
+    button("vkeep", "Keep", "Keep this variant and delete the others", keepVariant));
+  bar.append(main);
   return bar;
 }
 
@@ -175,58 +179,80 @@ function makeVariantBar() {
 function nameBar(bar, states) {
   if (bar._states === states) return;
   bar._states = states;
+  const keep = bar.querySelector(".vkeep");
   if (states) {
     bar._pin.remove();
     bar._more.remove();
-  } else bar.append(bar._pin, bar._more);
-  const [prev, next, , keep] = bar.children;
+  } else keep.before(bar._pin, bar._more);
   const thing = states ? "state" : "variant";
-  for (const [b, title] of [[prev, `Previous ${thing}`], [next, `Next ${thing}`]]) {
+  for (const [cls, title] of [[".vprev", `Previous ${thing}`], [".vnext", `Next ${thing}`]]) {
+    const b = bar.querySelector(cls);
     b.title = title;
     b.setAttribute("aria-label", title);
   }
   keep.textContent = states ? "Done" : "Keep";
-  keep.title = states ? "Done looking: remove these states and their mock data" : "Keep this variant and delete the others";
 }
 
 export function drawVariants(capturing) {
   scanVariants();
-  const shown = S.enabled && !capturing ? V.groups.filter((g) => g.el.isConnected) : [];
-  const bars = pool(variantsEl, shown.length, makeVariantBar);
-  shown.forEach((g, i) => {
-    const bar = bars[i];
-    bar._group = g;
-    nameBar(bar, g.states);
-    const at = g.options.findIndex((o) => o.k === V.choice[g.id]);
-    const o = g.options[at];
-    const r = rectOf(o && o.el.isConnected ? o.el : g.el);
-    const pins = g.states ? [] : pinned(g);
-    const busy = S.pending || S.card || Notes.hasDraft() || !!restoring;
-    const x = Math.round(Math.max(8, r.x));
-    const y = Math.round(r.y - 34 < 8 ? r.y + r.h + 6 : r.y - 34);
-    const drawn = `${g.id}|${at}|${g.options.length}|${o?.label}|${x}|${y}|${window.innerWidth}|${pins.join(",")}|${busy}|${g.states}|${o?.k}|${restoring?.id}`;
-    if (bar._drawn === drawn) return;
-    bar._drawn = drawn;
-    const keep = bar.querySelector(".vkeep");
-    keep.disabled = !!restoring;
-    keep.textContent = restoring?.id === g.id ? "Checking…" : g.states ? "Done" : "Keep";
-    // /variants numbers the original zero. Match the numbers in Keep and the next-round note.
-    const numbered = !g.states && g.options.every((option, i) => option.k === String(i));
-    const position = numbered ? (at === 0 ? "Original" : `${at} of ${g.options.length - 1}`) : `${at + 1} of ${g.options.length}`;
-    bar.querySelector(".vname").textContent = position + (o?.label && !(numbered && at === 0) ? ` · ${o.label}` : "");
-    if (!g.states) {
-      const pin = pins.includes(o?.k);
-      bar._pin.textContent = pin ? "★" : "☆";
-      bar._pin.setAttribute("aria-pressed", String(pin));
-      bar._pin.disabled = o?.k === "0" || (!pin && pins.length >= 5);
-      bar._pin.title = o?.k === "0" ? "The original is always kept" : `${pin ? "Unpin" : "Pin"} variant ${o?.k} for the next round`;
-      const n = Math.max(0, 5 - pins.length);
-      bar._more.textContent = `+${n}`;
-      bar._more.disabled = !!busy || !n;
-      bar._more.title = busy ? "Finish the open note first" : !n ? "Unpin a variant to make room" :
-        `Keep the original${pins.length ? " and " + pins.join(", ") : ""} and request ${n} new options`;
-    }
-    bar.style.transform = `translate(min(${x}px, calc(100vw - 100% - 8px)), ${y}px)`;
-  });
+  // Not while a note's card is open: the card is the one thing to answer then.
+  const shown = S.enabled && !capturing && !S.card ? V.groups.filter((g) => g.el.isConnected) : [];
+  if (!V.groups.length) { current = null; currentId = ""; }
+  const [bar] = pool(variantsEl, shown.length ? 1 : 0, makeVariantBar);
+  if (!bar) return;
+  let gi = shown.findIndex((g) => g.el === current);
+  if (gi < 0) gi = shown.findIndex((g) => g.id === currentId); // the page drew its wrapper anew
+  if (gi < 0) {
+    // The first one in view, else the first.
+    gi = Math.max(0, shown.findIndex((g) => {
+      const r = rectOf(g.el);
+      return r.y + r.h > 0 && r.y < window.innerHeight && r.x + r.w > 0 && r.x < window.innerWidth;
+    }));
+  }
+  const g = shown[gi];
+  current = g.el;
+  currentId = g.id;
+  bar._groups = shown;
+  bar._group = g;
+  nameBar(bar, g.states);
+  const at = g.options.findIndex((o) => o.k === V.choice[g.id]);
+  const o = g.options[at];
+  const pins = g.states ? [] : pinned(g);
+  const pending = !!S.pending;
+  const busy = pending || Notes.hasDraft();
+  const drawn = `${g.id}|${gi}|${shown.length}|${at}|${g.options.length}|${o?.k}|${o?.label}|${pins.join(",")}|${pending}|${busy}|${g.states}`;
+  if (bar._drawn === drawn) return;
+  bar._drawn = drawn;
+  const thing = g.states ? "state" : "variant";
+  bar.setAttribute("aria-label", `${g.states ? "States" : "Variants"} of ${g.id}`);
+  if (shown.length > 1) {
+    if (!bar._head.isConnected) bar.prepend(bar._head);
+    const [gname, gcount] = bar._head.children;
+    gname.textContent = gname.title = g.id;
+    gcount.textContent = `${gi + 1}/${shown.length}`;
+  } else bar._head.remove();
+  // /variants numbers the original zero. Match the numbers in Keep and the next-round note.
+  const numbered = !g.states && g.options.every((option, i) => option.k === String(i));
+  const position = numbered ? (at === 0 ? "Original" : `${at} of ${g.options.length - 1}`) : `${at + 1} of ${g.options.length}`;
+  const name = bar.querySelector(".vname");
+  name.textContent = name.title = position + (o?.label && !(numbered && at === 0) ? ` · ${o.label}` : "");
+  const keep = bar.querySelector(".vkeep");
+  keep.disabled = busy;
+  keep.setAttribute("aria-label", g.states ? "Done" : "Keep");
+  keep.title = busy ? "Wait for the note being sent" : g.states ? "Done looking: remove these states and their mock data" : `Keep this ${thing} and delete the others`;
+  if (g.states) return;
+  const pin = pins.includes(o?.k);
+  const label = (b, title) => {
+    b.title = title;
+    b.setAttribute("aria-label", title);
+  };
+  bar._pin.textContent = pin ? "★" : "☆";
+  bar._pin.setAttribute("aria-pressed", String(pin));
+  bar._pin.disabled = o?.k === "0" || (!pin && pins.length >= 5);
+  label(bar._pin, o?.k === "0" ? "The original is always kept" : !pin && pins.length >= 5 ? "Five are pinned already" : `${pin ? "Unpin" : "Pin"} variant ${o?.k} for the next round`);
+  const n = Math.max(0, 5 - pins.length);
+  bar._more.textContent = `+${n}`;
+  bar._more.disabled = busy || !n;
+  label(bar._more, pending ? "Wait for the note being sent" : busy ? "Finish the open note first" : !n ? "Unpin a variant to make room" :
+    `Ask for ${n} new ${n === 1 ? "variant" : "variants"} now, keeping the original${pins.length ? " and " + pins.join(", ") : ""}`);
 }
-

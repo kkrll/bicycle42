@@ -50,7 +50,9 @@ export function makePin() {
 // ── a note sent ─────────────────────────────────────────────────────────────────────────────
 /** A note from any mode goes to the host; finishCapture or refuseCapture follows.
  *  @param {import("../protocol").PageNote} note */
+let silent = false;
 export function dispatch(note) {
+  silent = note.template === "variant-round";
   // Hide the card (and, via S.pending, hover and pins) before the host takes its screenshot.
   Notes.closeCard();
   Notes.hideSent();
@@ -83,7 +85,7 @@ export function finishCapture(id) {
   Canvas.finish();
   Motion.finish(id);
   if (S.quiet === id) S.quiet = null;
-  else Notes.showSent(id);
+  else if (!silent) Notes.showSent(id);
   S.sel = [];
   Notes.finish();
   send({ type: "draft", draft: serializeDraft() });

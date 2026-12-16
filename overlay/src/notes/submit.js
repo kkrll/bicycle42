@@ -9,10 +9,10 @@ import { dispatch } from "../sent.js";
 import { setBrush } from "../mode.js";
 
 // ── submit ──────────────────────────────────────────────────────────────────────────────────
-export function submit(background) {
+export function submit(background, template = S.template) {
   const text = textarea.value.trim();
   // (A drawing or a pasted picture says it without words: prompt.js names such a note.)
-  if (!text && !S.template && !S.strokes.length && !S.images.length) return;
+  if (!text && !template && !S.strokes.length && !S.images.length) return;
   if (!hasDraft()) return;
   const targets = S.sel.filter((el) => el.isConnected).map(describe);
   const area = S.area ? round(docToViewRect(S.area)) : null;
@@ -31,7 +31,7 @@ export function submit(background) {
     time: Date.now(),
     ...(background ? { lane: /** @type {const} */ ("bg") } : {}),
     ...(S.images.length ? { images: S.images } : {}),
-    ...(S.template ? { template: S.template } : {}),
+    ...(template ? { template } : {}),
   };
   setBrush(false);
   dispatch(note);

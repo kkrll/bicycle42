@@ -277,16 +277,14 @@ Delete on the new div or moved element removes that preview and restores the ori
 ### Another round of variants
 
 Select an element in Annotate and type `/variants` in its note. The agent adds five options
-alongside the original. Use the arrows to try them on the page.
+alongside the original. The panel stays at the bottom of the viewport as you switch
+options. When several groups are present, use the upper row to move between them.
 
-- **+5** drafts a request to replace all five options and keep the original.
-- **☆** pins the option on screen for the next round. Pin options 2 and 4 and the button
-  becomes **+3**. Click it to draft a request that keeps those two and replaces the other
-  three. Add any direction before sending. Pins last while the group is mounted.
-- **Keep** on the original checks whether the app can undo the matching variant note from
-  file history. Review the files and confirm to skip the agent. If the change cannot be
-  isolated, the usual editable `/keep` note opens instead.
-- **Keep** on any other option drafts a request to keep just that option, even with other options pinned.
+- **+5** immediately requests five fresh options and keeps the original.
+- **☆** pins an option for the next round. Pin options 2 and 4 and click **+3** to
+  replace the other three. There’s no annotation to fill in or send.
+- **Keep** opens a short `/keep` note for the option on screen, including Original.
+  You can edit it or cancel before sending. Pins only affect new rounds.
 
 ## Keys
 

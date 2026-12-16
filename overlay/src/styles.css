@@ -73,23 +73,36 @@
   --ring: #171717; --rw: 1px; box-shadow: inset 0 0 0 var(--rw) var(--ring), 0 0 0 1px #fff, 0 1px 3px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
 .pins.live .pin { pointer-events: auto; cursor: pointer; }
 .pins.live .pin:hover { box-shadow: 0 0 0 2px var(--pa); }
-.vbar { max-width: calc(100vw - 16px); position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px; box-sizing: border-box;
-  pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 8px; white-space: nowrap;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
-.vbar button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  min-width: 26px; height: 22px; padding: 0 6px; border-radius: 5px; cursor: pointer; font: inherit; }
+/* The variants panel (variants.js): one for every group, fixed to the foot of the viewport and of
+   one width, so its arrows never move while the variant on show changes size, place or label. The
+   label takes what room is left and is cut short. The head row (several groups) grows upwards. */
+.vbar { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 3px;
+  width: min(360px, calc(100vw - 16px)); padding: 4px; box-sizing: border-box; --vh: 24px;
+  pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 10px; white-space: nowrap; user-select: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
+/* Above the edits count and the "Hover held" chip, which have the same foot. */
+.variants:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .vbar { bottom: max(56px, env(safe-area-inset-bottom)); }
+.vhead, .vmain { display: flex; align-items: center; gap: 2px; height: var(--vh); }
+.vhead { padding: 0 0 3px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: #a3a3a3; }
+.vgname, .vname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vgcount, .vname, .vbar .vmore { font-variant-numeric: tabular-nums; }
+.vgcount { padding: 0 6px; }
+.vname { padding: 0 8px; line-height: var(--vh); }
+.vbar button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: var(--vh); height: var(--vh); padding: 0 6px; border-radius: 6px; cursor: pointer; font: inherit; }
 .vbar button .ic { display: block; flex: none; }
-.vbar button:hover { background: rgba(255, 255, 255, 0.1); }
+.vbar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 .vbar button:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
-.vbar button:disabled { opacity: .45; cursor: default; }
-.vbar button[aria-pressed] { font-size: 16px; }
-.vbar button[aria-pressed="true"] { color: #fffaa0; }
-.vname { overflow: hidden; text-overflow: ellipsis; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.vbar button:disabled { opacity: .4; cursor: default; }
+.vbar .vpin { font-size: 15px; }
+.vbar .vpin[aria-pressed="true"] { color: #fffaa0; }
+.vbar .vmore { min-width: 30px; color: #c8c8c8; }
 /* .vbar .vkeep, not .vkeep: `.vbar button` unsets every property and outranks a bare class, so the
    ink stayed the bar's light one on the light fill. */
-.vbar .vkeep { margin-left: 4px; padding: 0 10px; background: #fffaa0; color: #171717; font-weight: 600; }
-.vbar .vkeep:hover { background: #fffcc4; }
-.vbar .vkeep:focus-visible { box-shadow: 0 0 0 2px #fffaa0, 0 0 0 3px #1a1a1b; }
+.vbar .vkeep { min-width: 52px; margin-left: 4px; padding: 0 10px; background: #fffaa0; color: #171717; font-weight: 600; }
+.vbar .vkeep:hover:not(:disabled) { background: #fffcc4; }
+.vbar .vkeep:focus-visible { box-shadow: 0 0 0 2px #1a1a1b, 0 0 0 4px #fffaa0; }
+@media (pointer: coarse) { .vbar { --vh: 32px; } }
 .pin.paused, .pin.asking { --rw: 2px; }
 .tip, .sent { position: fixed; left: 0; top: 0; box-sizing: border-box; pointer-events: none; background: #1a1a1b; color: #ededed;
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
