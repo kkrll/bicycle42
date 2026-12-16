@@ -2064,15 +2064,6 @@ details[open] > summary > .caret {
   opacity: 1;
 }
 
-.place-zed {
-  margin-left: auto;
-  color: var(--muted);
-}
-
-.place-zed + .place-settings {
-  margin-left: 0;
-}
-
 .place-settings {
   margin-left: auto;
   color: var(--muted);

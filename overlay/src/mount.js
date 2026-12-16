@@ -11,6 +11,7 @@ import { hostMode, retellMode } from "./mode.js";
 import { hostAct, hosted, setHosted } from "./panel.js";
 import { block, blockIfActive, endPeek, hostPeek, isOurs, keptFromPage, LEFT_FOR_US, leftForUs, onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, OURS_ONLY, oursOnly, setEnabled, setPins, TYPED_IN_OURS, typedInOurs } from "./input.js";
 import { active, kick, moved } from "./render.js";
+import { originalResult } from "./variants.js";
 import { setDevice } from "./device.js";
 import * as Hover from "./hover.js";
 import "./tokens/host.js"; // the page's variables, for the host's view of them
@@ -188,6 +189,9 @@ window.__b42 = {
         break;
       case "pins":
         setPins(msg.pins);
+        break;
+      case "original-result":
+        originalResult(msg.group, msg.draft);
         break;
       case "captured":
         if (msg.ok === false) refuseCapture(msg.id, msg.why);

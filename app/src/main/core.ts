@@ -90,7 +90,7 @@ import { opsOf } from "./ops"
 import { createSnapshots, EMPTY_TREE, Refused, type Restore, type Reversal, type Snapshots, type Turn } from "./snapshots"
 import { createStore, type Project, type SavedServer, type Settings } from "./store"
 import { git as repoGit } from "./vcs"
-import { findZed, projectFile, type openZed } from "./zed"
+import { findZed, projectFile, sourceLines, type openZed } from "./zed"
 import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
 
 type Level = "info" | "warn" | "error"
@@ -101,6 +101,7 @@ export type Emitted = { state: AppState; chat: ChatEvent; note: NoteFocus; panel
 /** What the controller needs of the shell it runs in. */
 export type Host = {
   openZed?: typeof openZed
+  confirmOriginal?(group: string, n: number, files: string[]): Promise<boolean>
   /** The folder settings, notes, and what unfinished notes send are kept in. */
   dataDir: string
   /** To the window. With no window to tell, nothing happens. */
@@ -2260,6 +2261,35 @@ export function createCore(host: Host): Core {
     push()
   }
 
+  // The page can ask for a preview of an undo. Only the app's own confirmation
+  // can authorise it, and only for an isolated /variants turn that added this group.
+  let checkingOriginal = false
+  async function keepOriginal(s: Site, group: string): Promise<boolean> {
+    if (!host.confirmOriginal) return false
+    const candidates = s.review.rows().filter(n => n.status === "done" && !n.takenBack && /^\/variants\b/.test(n.text))
+    for (const row of candidates.slice(-6).reverse()) {
+      const note = s.review.note(row.id)
+      if (!note?.message || !note.session) continue
+      const mine = await noteTurn(s, { session: note.session, message: note.message })
+      if (!mine || mine.reversed) continue
+      const changes = await mine.on.sn.diff(mine.dir, mine.turn.before, mine.turn.after)
+      const groups = changes.flatMap(c => c.patch.split("\n").filter(l => l.startsWith("+") && !l.startsWith("+++"))
+        .flatMap(l => Array.from(l.matchAll(/data-b42-variants\s*=\s*["']([\w-]+)["']/g), m => m[1])))
+      if (!groups.includes(group)) continue
+      if (groups.length !== 1 || mine.turn.messages.length !== 1 || site !== s) return false
+      const plan = await takeBack(row.id)
+      if (plan.how !== "restored" || plan.mine?.turn.id !== mine.turn.id || site !== s) return false
+      if (!await host.confirmOriginal(group, note.n, plan.files)) return true
+      if (site !== s) return false
+      const now = await takeBack(row.id)
+      if (site !== s || now.how !== "restored" || now.mine?.turn.id !== mine.turn.id ||
+          JSON.stringify(now.files) !== JSON.stringify(plan.files)) return false
+      await restore(now.mine.dir, note.session, [now.mine.turn], now.mine.on, now.dry)
+      return true
+    }
+    return false
+  }
+
   function onPage(msg: PageMessage) {
     const s = site
     if (!s) return void (msg.type === "note" && refuseNote(msg.note, "no site is open"))
@@ -2290,6 +2320,16 @@ export function createCore(host: Host): Core {
         review.draft = msg.draft ?? null
         store.saveReview(reviewKey(s.origin), () => review.stored())
         return
+      case "keep-original": {
+        const group = msg.group
+        if (checkingOriginal || typeof group !== "string" || !/^[\w-]{1,100}$/.test(group)) return
+        checkingOriginal = true
+        void keepOriginal(s, group).catch(() => false).then((handled) => {
+          checkingOriginal = false
+          if (site === s) page?.send({ type: "original-result", group, draft: !handled })
+        })
+        return
+      }
       case "pin":
         // A pin was clicked on the page: the window shows that note. Only an id we know goes on.
         if (typeof msg.id === "string" && review.note(msg.id)) host.emit("note", { id: msg.id })
@@ -3463,8 +3503,11 @@ export function createCore(host: Host): Core {
     async zedFiles(query) {
       const directory = site && siteSettings(site.origin)?.directory
       if (!directory || typeof query !== "string") return []
-      const files = await need().findFiles(directory, query.slice(0, 256))
-      return files.filter((f) => f.kind === "file").map((f) => f.id)
+      const [files, hits] = await Promise.all([
+        need().findFiles(directory, query.slice(0, 256)),
+        sourceLines(machine, directory, query),
+      ])
+      return [...files.filter((f) => f.kind === "file").map((f) => ({ file: f.id })), ...hits]
     },
     async openInZed(target) {
       const directory = site && siteSettings(site.origin)?.directory

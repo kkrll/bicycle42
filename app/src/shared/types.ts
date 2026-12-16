@@ -856,7 +856,7 @@ export type Commands = {
   /** Only the active project supplies the computer and folder to open. */
   openInZed(target?: { file: string; line?: number; column?: number; repo?: boolean } | { sources: Array<{ file: string; line?: number; column?: number }> }): boolean
   zedCli(): string | null
-  zedFiles(query: string): string[]
+  zedFiles(query: string): Array<{ file: string; line?: number }>
   /** Switches to another project: the repo in that folder. With `server`, with that saved agent:
    *  it is started first. Its site comes back as it was last
    *  open (page, notes, conversation); a project with no site yet opens with no page, at the

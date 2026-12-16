@@ -69,6 +69,15 @@ const RELEASES = "https://github.com/kkrll/bicycle42/releases"
 
 const core = createCore({
   openZed,
+  async confirmOriginal(group, n, files) {
+    if (!window) return false
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question", message: `Keep the original for “${group}”?`,
+      detail: `Undo all changes from variant note ${n} in these files without asking the agent.\n\n${files.join("\n")}`,
+      buttons: ["Keep original", "Cancel"], defaultId: 0, cancelId: 1,
+    })
+    return response === 0
+  },
   dataDir: app.getPath("userData"),
   capture: (kind) => extensions.press(kind),
   uncapture: (kind) => extensions.unload(kind),

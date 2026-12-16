@@ -86,3 +86,12 @@ test("a same-size stylesheet update can move a rule to another line", () => {
   assert.equal(ruleAt(node, "a{} b{}", 1, "").line, 1);
   assert.equal(ruleAt(node, "a{}\nb{}", 1, "").line, 2);
 });
+
+test("React creation stacks identify Vite JSX files and skip generated bundles", async () => {
+  const { componentOf, stackSource } = await import("../src/component.js");
+  const stack = "Error\n    at jsx (http://127.0.0.1:4173/node_modules/.vite/deps/react.js:12:8)\n    at Offer (http://127.0.0.1:4173/src/Offer.tsx?t=123:37:10)";
+  const c = componentOf({ __reactFiber$dev: { type: "article", _debugStack: { stack }, return: { type: function Offer() {} } } });
+  assert.deepEqual(parseAt(c.source), { label: "", file: "src/Offer.tsx", line: 37, column: 10 });
+  assert.equal(stackSource("at app (http://127.0.0.1:4173/_next/static/chunks/app.js:1:55)"), undefined);
+  assert.equal(parseAt("https://third.party/src/Offer.tsx:2:1"), null);
+});

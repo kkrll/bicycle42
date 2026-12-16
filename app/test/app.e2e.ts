@@ -731,7 +731,7 @@ async function main() {
     check("…its switches' colour and knob move on one curve, in one time", curves[0] === curves[1] && curves[2] === curves[3], JSON.stringify(curves))
     const zedSwitch = `[...document.querySelectorAll('dialog.dialog .toggle')].find(b => b.textContent === 'Zed button')`
     await ui(`${zedSwitch}?.click()`)
-    check("Settings can show Open in Zed in the top bar", await ui(`!!document.querySelector('[data-action="zed"]')`) === true)
+    check("Settings can show Open in Zed in the top bar", await ui(`!!document.querySelector('.captures [data-action="zed"]') && !document.querySelector('.place-zed')`) === true)
     await ui(`${zedSwitch}?.click()`)
     check("Settings can hide the Zed button", await ui(`!document.querySelector('[data-action="zed"]')`) === true)
     // (Pressed and read in one go: the dialog is there for 150 ms only, and a second call can be later than that.)
@@ -1031,8 +1031,8 @@ async function main() {
     fs.writeFileSync(component, "\n\nexport function Offer() {}")
     fs.writeFileSync(css, "\n.card { --test-source: 1 }")
     try {
-      await ui(`document.querySelector('.place-zed').click()`)
-      check("the Zed button opens this project", (await until(() => args() === siteDir)) === true, args())
+      await ui(`window.b42.invoke("openInZed")`)
+      check("Zed opens this project without a file", (await until(() => args() === siteDir)) === true, args())
       await ui(`document.querySelector('.cd-zed').click()`)
       const picker = 'dialog[aria-label="Open in Zed"]'
       const search = await until(() => ui(`!!document.querySelector('${picker} input')`))
@@ -1651,9 +1651,18 @@ async function main() {
 
   // The swatch opens only project colours, replacing the whole computed value.
   await paste("#cd-css", "")
-  const openColours = () => ui(`document.querySelector('.cd-palette[aria-label$="for color"]').click()`)
+  const openColours = () => ui(`(() => { const s = document.querySelector('.cd-palette[aria-label$="for color"]'); s.scrollIntoView({block:"center"}); s.click() })()`)
   await openColours()
   const projectColours = await sugW()
+  const paletteGap = () => ui(`(() => {
+    const s = document.querySelector('.cd-palette[aria-label$="for color"]').getBoundingClientRect()
+    const p = document.querySelector('.cd-sug')?.getBoundingClientRect()
+    return !!p && Math.min(Math.abs(p.top - s.bottom), Math.abs(s.top - p.bottom)) < 10
+  })()`)
+  check("the colour list opens beside the swatch", await paletteGap() === true)
+  await ui(`document.querySelector('.cd-comp').scrollBy(0, -26)`)
+  await sleep(80)
+  check("the colour list follows the row after scrolling", await paletteGap() === true)
   check("the colour swatch offers project colours only", !!projectColours?.items.includes("var(--brand)") && projectColours.items.every((v, i) => v.startsWith("var(") && !!projectColours.swatches[i]), JSON.stringify(projectColours))
   await keyW("ArrowDown")
   await keyW("Escape")

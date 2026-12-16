@@ -2,6 +2,7 @@
 // own remote development, on an ssh host: `zed ssh://[user@]host[:port]/abs/path`. Zed's CLI is run
 // directly with an argv (never a shell). It goes back once Zed has the paths, so a slow or failed start
 // comes back as an error the reviewer can act on.
+import { git } from "./vcs"
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -98,4 +99,20 @@ export async function projectFile(m: import("./machine").Machine, directory: str
   if (!inside(root, real)) throw new Error("This file points outside the open project.")
   if ((await m.stat(real)).kind !== "file" || /:\d+(?::\d+)?$/.test(real)) throw missing
   return real
+}
+
+/** Literal matches only. The picker gets locations, never the contents of matching lines. */
+export async function sourceLines(m: import("./machine").Machine, dir: string, query: string) {
+  if (query.length < 4 || query.length > 100 || /[\0\r\n]/.test(query)) return []
+  const globs = ["tsx", "jsx", "ts", "js", "vue", "svelte", "astro", "html", "erb", "html.erb", "php", "css", "scss"].map(ext => "*." + ext)
+  const out = await git(m, dir, ["grep", "-n", "-z", "-I", "-F", "--untracked", "--exclude-standard", "--no-textconv",
+    "-e", query, "--", ...globs, ":(exclude)**/node_modules/**", ":(exclude)**/dist/**", ":(exclude)**/.next/**"], 512 * 1024).catch(() => "")
+  const hits = []
+  for (const record of out.split("\n")) {
+    const [file, n] = record.split("\0", 2)
+    if (!file || !n || !/^[1-9]\d*$/.test(n)) continue
+    hits.push({ file, line: Number(n) })
+    if (hits.length >= 20) break
+  }
+  return hits
 }

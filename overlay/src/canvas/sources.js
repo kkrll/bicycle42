@@ -74,7 +74,7 @@ export const fileFromId = (id) => plain(id);
 export function parseAt(at) {
   const m = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(String(at || "").trim());
   if (!m) return null;
-  const file = plain(m[1].replace(/^webpack:\/\/[^/]*\/(?:\.\/)?/, "").replace(/^file:\/\/(?=\/)/, ""));
+  const file = /^https?:\/\//.test(m[1]) ? fileFromUrl(m[1]) : plain(m[1].replace(/^webpack:\/\/[^/]*\/(?:\.\/)?/, "").replace(/^file:\/\/(?=\/)/, ""));
   if (!file || file.length < 2) return null;
   /** @type {Source} */
   const out = { label: "", file };
@@ -263,9 +263,15 @@ export function sourcesOf(el, c) {
   /** @type {Source[]} */
   const out = [];
   if (!el || el.nodeType !== 1) return out;
+  // Vue Inspector and Astro dev builds can put the authored location directly on the node.
+  const marker = el.getAttribute("data-v-inspector") || el.getAttribute("data-astro-source-file");
+  if (marker) {
+    const at = parseAt(marker);
+    if (at) out.push({ ...at, label: c?.name || el.localName });
+  }
   if (c?.source) {
     const at = parseAt(c.source);
-    if (at) out.push({ ...at, label: cut(c.name || "Component") });
+    if (at && !out.some((s) => s.file === at.file && s.line === at.line)) out.push({ ...at, label: cut(c.name || "Component") });
   }
   let rules = [];
   try {

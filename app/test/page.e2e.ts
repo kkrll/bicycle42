@@ -622,6 +622,13 @@ async function main() {
     await mouse("mouseReleased", at.x, at.y)
     await sleep(200)
   }
+  page.send({ type: "pins", pins: [{ id: "options", n: 9, status: "done", note: "/variants" }] })
+  await barButton(2)
+  check("Keep on Original checks undo before opening a note", messages.some(m => m.type === "keep-original" && m.group === "hero-cta"))
+  page.send({ type: "original-result", group: "hero-cta", draft: true })
+  check("an unavailable undo falls back to a Keep draft", await until(() => js(`${shadow}.querySelector('textarea').value === 'variant 0 (current) of hero-cta'`)) === true)
+  await key("Escape", "Escape", 27)
+  page.send({ type: "pins", pins: review.pins() })
   await barButton(1)
   check("the switcher shows the next variant", (await visible()) === "START NOW" && /1 of 2 · bold/.test(String(await js(`${shadow}.querySelector('.vname').textContent`))), String(await visible()))
   await snap("overlay-variants")

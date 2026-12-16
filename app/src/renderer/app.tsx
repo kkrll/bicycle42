@@ -476,33 +476,35 @@ function TopBar(props: {
             takes the clicks, so review goes to preview). The first press downloads one. After
             the address, apart from Draw and the modes: they copy the page out, not mark it up.
             Only those switched on in Settings. */}
-        <Show when={state.capture?.on.length ? state.capture : undefined}>
-          {(capture) => (
-            <div class="captures">
-              <For each={CAPTURES.filter((c) => capture().on.includes(c.kind))}>
-                {(c) => (
-                  <button
-                    class="icon-btn capture-btn"
-                    data-action={`capture-${c.kind}`}
-                    aria-label={`Copy to ${c.name}`}
-                    aria-busy={capture().busy === c.kind}
-                    disabled={!state.page.url || !!state.page.error || !!capture().busy}
-                    onClick={() => act("capture", c.kind)}
-                    {...hinted(() => ({ text: `${c.name}: pick what to copy, then paste it in ${c.name}`, keys: [] }))}
-                  >
-                    <Icon name={capture().busy === c.kind ? "spinner" : c.kind} size={20} />
-                  </button>
-                )}
-              </For>
-            </div>
-          )}
-        </Show>
-        <Show when={zedButton()}>
-          <button class="icon-btn" data-action="zed" aria-label="Open in Zed" disabled={!state.site?.directory}
-            onClick={() => openSelectionInZed()}
-            {...hinted(() => ({ text: "Open in Zed", keys: [keys("mod", "shift", "O")] }))}>
-            <Icon name="zed" size={20} />
-          </button>
+        <Show when={state.capture?.on.length || zedButton()}>
+          <div class="captures">
+            <Show when={state.capture}>
+              {(capture) => (
+                <For each={CAPTURES.filter((c) => capture().on.includes(c.kind))}>
+                  {(c) => (
+                    <button
+                      class="icon-btn capture-btn"
+                      data-action={`capture-${c.kind}`}
+                      aria-label={`Copy to ${c.name}`}
+                      aria-busy={capture().busy === c.kind}
+                      disabled={!state.page.url || !!state.page.error || !!capture().busy}
+                      onClick={() => act("capture", c.kind)}
+                      {...hinted(() => ({ text: `${c.name}: pick what to copy, then paste it in ${c.name}`, keys: [] }))}
+                    >
+                      <Icon name={capture().busy === c.kind ? "spinner" : c.kind} size={20} />
+                    </button>
+                  )}
+                </For>
+              )}
+            </Show>
+            <Show when={zedButton()}>
+              <button class="icon-btn" data-action="zed" aria-label="Open in Zed" disabled={!state.site?.directory}
+                onClick={() => openSelectionInZed()}
+                {...hinted(() => ({ text: "Open in Zed", keys: [keys("mod", "shift", "O")] }))}>
+                <Icon name="zed" size={20} />
+              </button>
+            </Show>
+          </div>
         </Show>
         <div class="tools">
           {/* The pen alone, in a look of its own: pressed, it turns Annotate on too, and is not a

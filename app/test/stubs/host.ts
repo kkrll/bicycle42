@@ -49,6 +49,7 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
   const saveDialog: TestShell["saveDialog"] = { asked: [] }
   const core = createCore({
     openZed: opts.openZed,
+    confirmOriginal: async (group, n, files) => { dialogs.push({ group, n, files }); return true },
     dataDir,
     emit: (stream, value) => void sent.push([stream, value]),
     dialog: (box) => void dialogs.push(box),

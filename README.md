@@ -244,19 +244,23 @@ targets under 44 px, inputs that make iOS zoom) and the files the agent changed.
 ### Open in Zed
 
 In Settings, turn on **Zed button** beside Figma and Paper to add a top-bar shortcut.
-Use the arrow beside the project name to open the folder in Zed. The same arrow beside a
-changed file opens that file. For SSH projects, Zed runs locally and makes its own SSH
+The button opens the project when nothing is selected. The Zed icon beside a changed
+file opens that file. For SSH projects, Zed runs locally and makes its own SSH
 connection to the project's computer. Install the Zed CLI (`zed` or `zeditor` on Linux).
 
 In Edit, right-click an element on the page or in the tree and choose **Open in Zed**.
 The app tries the component first, then matching CSS rules from last to first. If none
-resolve, it opens project file search. The inspector arrow lets you choose a source directly.
+resolve, it opens project file search. The inspector’s Zed icon lets you choose a source directly.
 **Review → Open in Zed** (`mod+shift+O`) uses the same lookup or opens the project
 when there is no selection.
 
-Locations depend on the development server and framework. React and Vue may expose
-component paths. A linked stylesheet may only identify the file. Lines from a generated
-stylesheet can differ from the original. Only files inside the open project can be opened.
+Locations depend on the development server and framework. Edit reads React development
+source locations and creation stacks, Vue component and inspector paths, and Astro source
+attributes. A linked stylesheet may only identify the file. Build tools can shift line numbers.
+
+When class names are generated, try a visible label like `Add to cart` in the Zed picker.
+In Git projects, four or more characters also search for exact text in source files. Results
+include line numbers. Only files inside the open project can be opened.
 
 ### Group, insert and move in Edit
 
@@ -279,7 +283,10 @@ alongside the original. Use the arrows to try them on the page.
 - **☆** pins the option on screen for the next round. Pin options 2 and 4 and the button
   becomes **+3**. Click it to draft a request that keeps those two and replaces the other
   three. Add any direction before sending. Pins last while the group is mounted.
-- **Keep** still drafts a request to keep only the visible option, even with other options pinned.
+- **Keep** on the original checks whether the app can undo the matching variant note from
+  file history. Review the files and confirm to skip the agent. If the change cannot be
+  isolated, the usual editable `/keep` note opens instead.
+- **Keep** on any other option drafts a request to keep just that option, even with other options pinned.
 
 ## Keys
 

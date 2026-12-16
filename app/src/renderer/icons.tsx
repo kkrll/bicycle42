@@ -36,7 +36,7 @@ const PATHS = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   alert: "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
   folder: "M3 6h6l2 2.5h10V19H3z",
-  external: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
+
   jump: "M12 5v14M6 13l6 6 6-6",
   thought: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
   up: "M6 15l6-6 6 6",
@@ -63,7 +63,7 @@ const PATHS = {
   frame: "M3.5 3.5h3v3h-3zM15.5 3.5h3v3h-3zM3.5 15.5h3v3h-3zM6.5 5h9M5 6.5v9M17 6.5v4M6.5 17h2M14.5 13.5L11 17l3.5 3.5M17.5 13.5L21 17l-3.5 3.5",
   // Copy to Figma: its mark drawn as the app's icons are (two halves, a half, a dot, a drop). Copy
   // to Paper: its mark, filled (paint, below), two Ls locked together: its 39 square drawn at 15, as tall as Figma's mark, from 4.5.
-  zed: "M5 5h14L5 19h14M5 9V5m14 10v4M9 10h6m-6 4h6",
+  zed: "M8.4375 5.625C6.8842 5.625 5.625 6.8842 5.625 8.4375V70.3125H0V8.4375C0 3.7776 3.7776 0 8.4375 0H83.7925C87.551 0 89.4333 4.5442 86.7756 7.20186L40.3642 53.6133H53.4375V47.8125H59.0625V55.0195C59.0625 57.3495 57.1737 59.2383 54.8438 59.2383H34.7392L25.0712 68.9062H68.9062V33.75H74.5312V68.9062C74.5312 72.0128 72.0128 74.5312 68.9062 74.5312H19.4462L9.60248 84.375H81.5625C83.1158 84.375 84.375 83.1158 84.375 81.5625V19.6875H90V81.5625C90 86.2224 86.2224 90 81.5625 90H6.20749C2.44898 90 0.566723 85.4558 3.22438 82.7981L49.46 36.5625H36.5625V42.1875H30.9375V35.1562C30.9375 32.8263 32.8263 30.9375 35.1562 30.9375H55.085L64.9288 21.0938H21.0938V56.25H15.4688V21.0938C15.4688 17.9871 17.9871 15.4688 21.0938 15.4688H70.5538L80.3975 5.625H8.4375Z",
   figma: "M12 4.5H9.5a2.5 2.5 0 0 0 0 5H12zM12 4.5h2.5a2.5 2.5 0 0 1 0 5H12zM12 9.5H9.5a2.5 2.5 0 0 0 0 5H12zM17 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM12 14.5H9.5a2.5 2.5 0 1 0 2.5 2.5z",
   paper: "M6.81 4.5H19.5V13.73H13.73V6.81H6.81ZM4.5 6.81H6.81V13.73H13.73V19.5H4.5Z",
   // Motion mode, and a motion note: a ball, and the lines it leaves behind.
@@ -81,7 +81,7 @@ export type IconName = keyof typeof PATHS
 /** Icons drawn as a filled shape: stop's square with the stroke around it, Paper's mark as its own
  *  shape exactly (no stroke, which would round its corners and fatten it). */
 const paint = (name: IconName) =>
-  name === "paper" ? { fill: "currentColor", stroke: "none" } : { fill: name === "stop" ? "currentColor" : "none", stroke: "currentColor" }
+  name === "paper" || name === "zed" ? { fill: "currentColor", stroke: "none" } : { fill: name === "stop" ? "currentColor" : "none", stroke: "currentColor" }
 
 /** A spinner turns in eight steps, and the window turns it: one timer for all of them, each step
  *  worked out from the clock, so every spinner is in step with every other (a turn at work and a
@@ -139,7 +139,7 @@ export function Icon(props: { name: IconName; size?: 16 | 20 | 24; class?: strin
       classList={{ icon: true, spin: spinning() }}
       width={size()}
       height={size()}
-      viewBox="0 0 24 24"
+      viewBox={props.name === "zed" ? "-30 -30 150 150" : "0 0 24 24"}
       fill={paint(props.name).fill}
       stroke={paint(props.name).stroke}
       stroke-width={size() === 16 ? 2 : 1.75}
@@ -147,7 +147,7 @@ export function Icon(props: { name: IconName; size?: 16 | 20 | 24; class?: strin
       stroke-linejoin="round"
       aria-hidden="true"
     >
-      <path d={PATHS[props.name]} />
+      <path d={PATHS[props.name]} fill-rule={props.name === "zed" ? "evenodd" : undefined} />
     </svg>
   )
 }
@@ -160,7 +160,7 @@ export function iconElement(name: IconName, size: 16 | 20 | 24 = 16): SVGSVGElem
     class: "icon",
     width: String(size),
     height: String(size),
-    viewBox: "0 0 24 24",
+    viewBox: name === "zed" ? "-30 -30 150 150" : "0 0 24 24",
     ...paint(name),
     "stroke-width": size === 16 ? "2" : "1.75",
     "stroke-linecap": "round",
@@ -170,6 +170,7 @@ export function iconElement(name: IconName, size: 16 | 20 | 24 = 16): SVGSVGElem
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v)
   const path = document.createElementNS(ns, "path")
   path.setAttribute("d", PATHS[name])
+  if (name === "zed") path.setAttribute("fill-rule", "evenodd")
   svg.append(path)
   return svg
 }

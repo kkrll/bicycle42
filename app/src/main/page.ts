@@ -155,7 +155,7 @@ type Options = {
   log(level: "info" | "warn" | "error", msg: string, data?: unknown): void
 }
 
-const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "element-menu", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "hover", "take"])
+const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "element-menu", "keep-original", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "hover", "take"])
 /** Exported so tests can shorten them. Milliseconds. */
 export const pageTiming = {
   /** After a note finishes, give the dev server a moment to write and rebuild before reloading. */

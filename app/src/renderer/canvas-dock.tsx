@@ -383,7 +383,7 @@ export function CanvasDock() {
   function showPalette(field: HTMLInputElement) {
     closeList()
     field.focus({ preventScroll: true })
-    field.select()
+    field.setSelectionRange(0, field.value.length)
     const vars = new Map(palette().map((t) => [`var(${t.name})`, t.value]))
     openList(field, { kind: "value", prop: rowProp(field), s: 0, e: field.value.length }, [...vars.keys()], vars)
   }
@@ -423,7 +423,9 @@ export function CanvasDock() {
   function placeOf(f: HTMLInputElement | HTMLTextAreaElement, s: number): List["at"] {
     const box = rootEl.getBoundingClientRect()
     const fr = f.getBoundingClientRect()
-    let left = fr.left, top = fr.top, bottom = fr.bottom
+    const swatch = f.previousElementSibling
+    const anchor = swatch?.classList.contains("cd-palette") ? swatch.getBoundingClientRect() : fr
+    let left = anchor.left, top = fr.top, bottom = fr.bottom
     const at = isArea(f) ? caretRect(f, s) : null
     if (at) {
       left = at.left
@@ -439,6 +441,34 @@ export function CanvasDock() {
       max: Math.max(48, Math.min(LIST_ROWS * 22 + 8, up ? above : below)),
     }
   }
+  // Focusing a value can scroll the computed column after the click. Keep the
+  // list next to that row as the column scrolls or the inspector changes size.
+  const listField = createMemo(() => list()?.field)
+  createEffect(() => {
+    const field = listField()
+    if (!field || !rowProp(field)) return
+    const column = field.closest(".cd-comp")
+    if (!column) return
+    const reposition = () => {
+      const current = list()
+      if (current?.field !== field) return
+      const rect = field.getBoundingClientRect()
+      const bounds = column.getBoundingClientRect()
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return closeList()
+      const at = placeOf(field, current.s)
+      if (at.x !== current.at.x || at.y !== current.at.y || at.max !== current.at.max || at.up !== current.at.up)
+        setList({ ...current, at })
+    }
+    const observer = new ResizeObserver(reposition)
+    observer.observe(column)
+    observer.observe(rootEl)
+    column.addEventListener("scroll", reposition)
+    onCleanup(() => {
+      observer.disconnect()
+      column.removeEventListener("scroll", reposition)
+    })
+  })
+
   /** Where the letter at `offset` of a text box is, from the layer under it that mirrors its text. */
   function caretRect(area: HTMLTextAreaElement, offset: number): DOMRect | null {
     const layer = area.previousElementSibling
@@ -1153,7 +1183,7 @@ export function CanvasDock() {
         <button class="icon-btn small cd-zed" aria-label="Choose source in Zed" disabled={!state.site?.directory}
           title={`Open in Zed · Choose source (${keys("mod", "shift", "O")} opens the first source)`}
           onClick={() => openSelectionInZed(true)}>
-          <Icon name="external" />
+          <Icon name="zed" />
         </button>
         <button
           type="button"
@@ -1420,6 +1450,7 @@ export function CanvasDock() {
                         title="Choose a project colour"
                         aria-label={`Choose a project colour for ${row().prop}`}
                         style={{ "background-color": row().value }}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={(e) => showPalette(e.currentTarget.nextElementSibling as HTMLInputElement)}
                       />
                     </Show>
@@ -1580,7 +1611,12 @@ export function CanvasDock() {
             role="listbox"
             aria-label={l().kind === "name" ? "CSS properties" : `Values of ${l().prop}`}
             ref={listEl}
-            style={{ left: `${l().at.x}px`, [l().at.up ? "bottom" : "top"]: `${l().at.y}px`, "max-height": `${l().at.max}px` }}
+            style={{
+              left: `${l().at.x}px`,
+              top: l().at.up ? "auto" : `${l().at.y}px`,
+              bottom: l().at.up ? `${l().at.y}px` : "auto",
+              "max-height": `${l().at.max}px`,
+            }}
             onScroll={(e) => setSugTop(e.currentTarget.scrollTop)}
             onMouseDown={(e) => {
               e.preventDefault() // the field keeps the focus

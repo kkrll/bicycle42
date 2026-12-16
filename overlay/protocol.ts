@@ -293,6 +293,7 @@ export type PageMessage =
   | { type: "pins-placement"; unplaced: string[] }
   /** A pin was clicked. */
   | { type: "pin"; id: string }
+  | { type: "keep-original"; group: string }
   /** Reply to "edits", two frames after the page changed; id and show are echoed as received. */
   | { type: "edits-shown"; id: string; show: boolean }
   /** Reply to "frame", two frames after it was done: the window as it is then; id as received. */
@@ -314,6 +315,7 @@ export type PageMessage =
 
 /** host → page: window.__b42.receive(msg), the message or its JSON. */
 export type HostMessage =
+  | { type: "original-result"; group: string; draft: boolean }
   /** The reply to "ready". `draft` is what the overlay last sent as its draft. */
   | { type: "state"; enabled: boolean; draft?: unknown; pins?: Pin[]; templates?: Template[] }
   | { type: "enabled"; enabled: boolean }

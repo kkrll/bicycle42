@@ -91,7 +91,7 @@ export type CanvasView = {
   /** The selection: its id (the acts that edit it name it), what it is for the header (its
    *  component's name when the page says one, else `tag`; never its words), `tag` as the tree
    *  names it ("article.card.pro"), and whether this batch hides it. Null when nothing is selected. */
-  sel: { id: number; label: string; tag: string; hidden: boolean } | null
+  sel: { id: number; label: string; tag: string; hidden: boolean; words?: string } | null
   /** The stylesheet is shown (Global), not the selection's styles (Element): nothing is selected,
    *  or the reviewer chose Global. */
   global: boolean

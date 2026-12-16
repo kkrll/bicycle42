@@ -18,22 +18,22 @@ export function openSelectionInZed(choose = false) {
   const sel = view?.sel
   if (!sel) return act("openInZed")
   const sources = view.sources ?? []
+  const query = sel.words || (sel.label !== sel.tag ? sel.label : "")
   if (!choose && sources.length) {
     const id = sel.id
     const hints = sources.map(({ file, line, column }) => ({ file, line, column }))
     return void b42.invoke("openInZed", { sources: hints }).then((opened) => {
       if (!opened && (dockViews.canvas as CanvasView | undefined)?.sel?.id === id && !picker() && !document.querySelector("dialog[open]"))
-        setPicker({ sources: [], query: sel.label !== sel.tag ? sel.label : "" })
+        setPicker({ sources: [], query })
     }).catch((err) => setNotice(message(err)))
   }
-  // When the framework only exposes a component name, use it to start a file search.
-  setPicker({ sources, query: !sources.length && sel.label !== sel.tag ? sel.label : "" })
+  setPicker({ sources, query: sources.length ? "" : query })
 }
 
 export function ZedPicker() {
   const initial = picker()!
   const [query, setQuery] = createSignal(initial.query)
-  const [files, setFiles] = createSignal<string[]>([])
+  const [files, setFiles] = createSignal<Array<{ file: string; line?: number }>>([])
   const [error, setError] = createSignal("")
   const [at, setAt] = createSignal(0)
   const [busy, setBusy] = createSignal(false)
@@ -63,7 +63,8 @@ export function ZedPicker() {
   const rows = createMemo((): Source[] => {
     const q = query().trim().toLowerCase()
     const sources = initial.sources.filter((s) => !q || s.label.toLowerCase().includes(q) || s.file.toLowerCase().includes(q))
-    return [...sources, ...files().filter((file) => !sources.some((s) => s.file === file)).map((file) => ({ label: file.split("/").pop()!, file }))]
+    return [...sources, ...files().filter((hit) => !sources.some((s) => s.file === hit.file && s.line === hit.line))
+      .map((hit) => ({ label: hit.file.split("/").pop()!, ...hit }))]
   })
   async function open(row?: Source) {
     if (!row || busy()) return
@@ -91,7 +92,7 @@ export function ZedPicker() {
       }}>
       <div class="switcher-search">
         <Icon name="search" />
-        <input ref={input} autofocus spellcheck={false} aria-label="Search project files" placeholder="Open in Zed · Search project files…"
+        <input ref={input} autofocus spellcheck={false} aria-label="Search project files" placeholder="Open in Zed · Find a file or exact text…"
           value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
       </div>
       <Show when={error()}><p class="form-error">{error()}</p></Show>
@@ -99,14 +100,14 @@ export function ZedPicker() {
         <For each={rows()}>{(row, i) => (
           <li>
             <button class="row" classList={{ on: i() === at() }} disabled={busy()} onPointerMove={() => setAt(i())} onClick={() => open(row)}>
-              <Icon name="external" />
+              <Icon name="zed" />
               <span class="row-main">{row.label}</span>
               <bdi class="row-sub" title={row.file}>{row.file}{row.line ? `:${row.line}` : ""}</bdi>
             </button>
           </li>
         )}</For>
       </ul>
-      <Show when={!rows().length && !error()}><p class="quiet">No matching source. Search by file name.</p></Show>
+      <Show when={!rows().length && !error()}><p class="quiet">No matching source. Try a file name or at least four characters of exact text.</p></Show>
     </dialog>
   )
 }

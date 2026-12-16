@@ -118,7 +118,7 @@ export function RepoBar(props: { onOpen?: () => void }) {
                     aria-label={`Open ${f.file} in Zed`}
                     onClick={() => act("openInZed", { file: f.file, repo: true })}
                   >
-                    <Icon name="external" />
+                    <Icon name="zed" />
                   </button>
                   <Show
                     when={!f.uncounted}

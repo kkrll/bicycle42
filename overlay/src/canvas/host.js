@@ -168,7 +168,9 @@ export function hostView() {
   H.marks = C.marks;
   if (read || el !== H.selEl) {
     H.selEl = el;
-    H.sel = keep(H.sel, el ? { id: idOf(el), label: line(kindName(el)), tag: treeName(el), hidden: !!C.marks.get(el)?.includes("hid") } : null);
+    const words = el && !el.isContentEditable && !el.matches("input,textarea,select,script,style") &&
+      line(el.getAttribute("aria-label") || el.getAttribute("alt") || (!el.childElementCount ? el.textContent : ""))
+    H.sel = keep(H.sel, el ? { id: idOf(el), ...(words && words.length >= 4 && words.length <= 80 ? { words } : {}), label: line(kindName(el)), tag: treeName(el), hidden: !!C.marks.get(el)?.includes("hid") } : null);
   }
   const n = H.next;
   n.force = C.forced;

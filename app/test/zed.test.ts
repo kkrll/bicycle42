@@ -1,7 +1,8 @@
 // Opening a project in Zed (src/main/zed.ts): the argv, and hosts that must not reach it.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { checkZedHost, zedArgs, zedCandidates } from "../src/main/zed"
+import { execFileSync } from "node:child_process"
+import { sourceLines, checkZedHost, zedArgs, zedCandidates } from "../src/main/zed"
 
 test("a local folder, and a file in it at a line and column", () => {
   assert.deepEqual(zedArgs("/home/a/site"), ["/home/a/site"])
@@ -51,6 +52,10 @@ test("source hints can only open files within the project on its own machine", a
   await fs.writeFile(outside, "")
   const file = path.join(project, "card styles.css")
   await fs.writeFile(file, "")
+  execFileSync("git", ["init", "-q", project])
+  await fs.writeFile(path.join(project, "Offer.tsx"), '\n<button className={styles.cta}>Get started</button>')
+  assert.deepEqual(await sourceLines(m, project, "Get started"), [{ file: "Offer.tsx", line: 2 }])
+  assert.deepEqual(await sourceLines(m, project, "Get .*"), [])
   assert.equal(await projectFile(m, project, "card styles.css"), file)
   assert.equal(await projectFile(m, project, file), file)
   for (const bad of [outside, "../other.ts", ".", "missing", "https://example.org/other.ts", "bad\0path", "card styles.css:12"])

@@ -1,4 +1,4 @@
-import { S } from "./state.js";
+import { S, send } from "./state.js";
 import { icon, ICONS } from "./ui.js";
 import { rectOf } from "./page.js";
 import * as Notes from "./notes/api.js";
@@ -81,9 +81,28 @@ function chooseVariant(g, step) {
   active();
 }
 
-function keepVariant(g) {
+let restoring = null;
+
+export function originalResult(group, draft) {
+  const g = restoring;
+  if (!g || g.id !== group) return;
+  restoring = null;
+  if (draft && g.el.isConnected && V.choice[group] === "0" && !S.card && !Notes.hasDraft()) keepVariant(g, true);
+  active();
+}
+
+function keepVariant(g, fallback = false) {
   const o = g.options.find((x) => x.k === V.choice[g.id]);
-  if (!o || S.pending) return;
+  if (!o || S.pending || restoring) return;
+  if (!fallback && !g.states && o.k === "0" && /^[\w-]{1,100}$/.test(g.id) &&
+      S.pins.some((p) => p.status === "done" && /^\/variants\b/.test(p.note))) {
+    restoring = g;
+    // The host may have disconnected before answering.
+    setTimeout(() => { if (restoring === g) originalResult(g.id, false); }, 60000);
+    send({ type: "keep-original", group: g.id });
+    active();
+    return;
+  }
   S.sel = [g.el];
   S.area = null;
   S.strokes = [];
@@ -182,12 +201,15 @@ export function drawVariants(capturing) {
     const o = g.options[at];
     const r = rectOf(o && o.el.isConnected ? o.el : g.el);
     const pins = g.states ? [] : pinned(g);
-    const busy = S.pending || S.card || Notes.hasDraft();
+    const busy = S.pending || S.card || Notes.hasDraft() || !!restoring;
     const x = Math.round(Math.max(8, r.x));
     const y = Math.round(r.y - 34 < 8 ? r.y + r.h + 6 : r.y - 34);
-    const drawn = `${g.id}|${at}|${g.options.length}|${o?.label}|${x}|${y}|${window.innerWidth}|${pins.join(",")}|${busy}|${g.states}|${o?.k}`;
+    const drawn = `${g.id}|${at}|${g.options.length}|${o?.label}|${x}|${y}|${window.innerWidth}|${pins.join(",")}|${busy}|${g.states}|${o?.k}|${restoring?.id}`;
     if (bar._drawn === drawn) return;
     bar._drawn = drawn;
+    const keep = bar.querySelector(".vkeep");
+    keep.disabled = !!restoring;
+    keep.textContent = restoring?.id === g.id ? "Checking…" : g.states ? "Done" : "Keep";
     // /variants numbers the original zero. Match the numbers in Keep and the next-round note.
     const numbered = !g.states && g.options.every((option, i) => option.k === String(i));
     const position = numbered ? (at === 0 ? "Original" : `${at} of ${g.options.length - 1}`) : `${at + 1} of ${g.options.length}`;

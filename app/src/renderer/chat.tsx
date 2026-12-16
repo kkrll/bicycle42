@@ -114,7 +114,7 @@ export function Changes(props: { changes: FileChange[] }) {
                   aria-label={`Open ${change.file} in Zed`}
                   onClick={() => act("openInZed", { file: change.file })}
                 >
-                  <Icon name="external" />
+                  <Icon name="zed" />
                 </button>
               </span>
             </div>
