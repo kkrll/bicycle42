@@ -682,6 +682,11 @@ test("the agent's own loopback however it is written (IPv4-mapped IPv6) is that 
 test("Open in Zed resolves a file on the selected SSH computer and invokes the local launcher", async () => {
   const t = boot()
   try {
+    // The project is a folder inside a git repo (a monorepo's package), made so before it opens:
+    // changing the folder mid-test left the new folder's start in flight when the test ended,
+    // and the file never exited on GitHub's runner.
+    const top = path.dirname(t.repo)
+    execFileSync("git", ["init", "-q", top])
     await t.ready()
     const file = path.join(t.repo, "Offer.tsx")
     fs.writeFileSync(file, "export function Offer() {}")
@@ -693,13 +698,10 @@ test("Open in Zed resolves a file on the selected SSH computer and invokes the l
     assert.equal(t.opened.length, 2)
     assert.equal(await t.cmd("openInZed", { sources: [{ file: "missing" }, { file: "Offer.tsx", line: 8 }] }), true)
     assert.equal(t.opened.at(-1)?.[3], 8)
-    execFileSync("git", ["init", "-q", t.repo])
-    const sub = path.join(t.repo, "web")
-    fs.mkdirSync(sub)
-    fs.writeFileSync(path.join(sub, "Card.tsx"), "")
-    await t.cmd("setDirectory", sub)
-    await t.cmd("openInZed", { file: "web/Card.tsx", repo: true })
-    assert.equal(t.opened.at(-1)?.[2], fs.realpathSync(path.join(sub, "Card.tsx")))
+    // Paths from the repo's top are read from there, and must still land in the project.
+    await t.cmd("openInZed", { file: `${path.basename(t.repo)}/Offer.tsx`, repo: true })
+    assert.equal(t.opened.at(-1)?.[2], fs.realpathSync(file))
+    fs.writeFileSync(path.join(top, "Offer.tsx"), "")
     await assert.rejects(t.cmd("openInZed", { file: "Offer.tsx", repo: true }), /outside/)
   } finally {
     await t.close()
