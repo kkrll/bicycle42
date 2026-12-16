@@ -3,7 +3,7 @@ import { adopt, BOOST, line, restyled } from "../page.js";
 import { C, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { elOf, stableSel, STAMP, stampOf } from "./stamps.js";
 import { usable } from "./css.js";
-import { syncCopies } from "./copies.js";
+import { MEMBER, syncCopies } from "./copies.js";
 import { stageDups } from "./states.js";
 import { drawBar } from "./bar.js";
 import { kick } from "../render.js";
@@ -224,12 +224,23 @@ export function applyAll() {
     if (!C.hide.has(b.id))
       for (const op of b.B.ops)
         if (op.kind === "duplicate") {
-          const src = elOf(op.rs), node = C.copies.get(op.copy);
-          // (a wrap's copy of the element is the one thing in its div)
-          if (src && node && node.isConnected && !op.wrap) dups.push({ src, node, rs: op.copy });
-          else if (src && node && node.isConnected && node.firstElementChild) {
-            dups.push({ src, node: node.firstElementChild, rs: `${op.copy} > *` });
-            wrapped.add(src);
+          const node = C.copies.get(op.copy);
+          if (!node || !node.isConnected || op.insert) continue; // (an inserted div copies nothing)
+          if (op.wrap)
+            // (a wrap's div holds a copy of each of its elements, marked with its place in the group;
+            // one made before groups were is the one thing in its div)
+            (op.group || [op]).forEach((g, k) => {
+              const src = elOf(g.rs), marked = node.querySelector(`:scope > [${MEMBER}="${k}"]`);
+              const img = marked || (k === 0 && !node.querySelector(`:scope > [${MEMBER}]`) ? node.firstElementChild : null);
+              if (!src || !img) return;
+              dups.push({ src, node: img, rs: marked ? `${op.copy} > [${MEMBER}="${k}"]` : `${op.copy} > *` });
+              wrapped.add(src);
+            });
+          else {
+            const src = elOf(op.rs);
+            if (!src) continue;
+            dups.push({ src, node, rs: op.copy });
+            if (op.into) wrapped.add(src); // (moved: the copy in its new place stands in for it)
           }
         }
   dups.push(...stageDups()); // (the states stage's copies, the same way: states.js)
@@ -282,7 +293,12 @@ export function applyAll() {
       if (op.kind === "duplicate") {
         named.add(op.copy);
         note(op.copy, "ed");
-        if (op.wrap) rules.push(`${op.rs} { display: none !important; }`);
+        if (op.into) named.add(op.into.rs);
+        for (const g of op.group || []) named.add(g.rs);
+        // (what a wrap or a move stands in for is hidden; an inserted div, empty, still shows)
+        if (op.wrap) for (const g of op.group || [op]) rules.push(`${g.rs} { display: none !important; }`);
+        if (op.into) rules.push(`${op.rs} { display: none !important; }`);
+        if (op.insert) rules.push(`:where(${op.copy}:empty) { height: 48px; outline: 1px dashed rgba(127, 127, 127, 0.6); outline-offset: -1px; }`);
         if (!off) watchDom = true; // (the page may re-render it away: it is put back)
         continue;
       }

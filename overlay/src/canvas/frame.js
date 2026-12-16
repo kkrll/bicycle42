@@ -1,3 +1,4 @@
+import { clearStructure, range } from "./structure.js";
 import { S } from "../state.js";
 import { pick, pickDeep, q, rectOf, VP } from "../page.js";
 import { C } from "./state.js";
@@ -71,6 +72,7 @@ export function cvFrame(capturing) {
     if (C.edit) endEdit(false);
     const again = stampOf(C.selRs) ? elOf(C.selRs) : q(C.selRs);
     if (again) {
+      clearStructure();
       C.sel = again;
       reveal(again);
       syncFields();
@@ -103,6 +105,7 @@ export function cvFrame(capturing) {
   if (C.hover && C.hover.isConnected && C.hover !== C.sel && !d && !C.edit && !z) boxes.push([rectOf(C.hover), "hover"]);
   const seen = !!r && (r.w > 0 || r.h > 0);
   if (seen) boxes.push([r, "csel"]);
+  for (const el of range) if (el !== C.sel && el.isConnected) boxes.push([rectOf(el), "csel"]);
   if (seen && C.geo && !C.edit && !(live && d.mode === "move")) place(hitEl, r.x, r.y);
   else gone(hitEl);
 

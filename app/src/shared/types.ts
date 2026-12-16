@@ -853,6 +853,10 @@ export type Commands = {
   /** Every project that can be opened: the folders the agent in use knows (the open one first),
    *  then those of the other agents used before, as they were last seen. */
   allProjects(): ProjectInfo[]
+  /** Only the active project supplies the computer and folder to open. */
+  openInZed(target?: { file: string; line?: number; column?: number; repo?: boolean } | { sources: Array<{ file: string; line?: number; column?: number }> }): boolean
+  zedCli(): string | null
+  zedFiles(query: string): string[]
   /** Switches to another project: the repo in that folder. With `server`, with that saved agent:
    *  it is started first. Its site comes back as it was last
    *  open (page, notes, conversation); a project with no site yet opens with no page, at the
@@ -932,6 +936,7 @@ export type Shortcut =
   | "url-copied"
   | "stop"
   | "show-keys"
+  | "zed"
   | "board"
   | "board-fit"
   | "board-actual"

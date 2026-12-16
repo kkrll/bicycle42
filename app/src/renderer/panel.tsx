@@ -832,6 +832,15 @@ function Place(props: { openSettings: () => void }) {
           </button>
         )}
       </Show>
+      <button
+        class="icon-btn small place-zed"
+        title="Open project in Zed"
+        aria-label="Open project in Zed"
+        disabled={!state.site?.directory}
+        onClick={() => act("openInZed")}
+      >
+        <Icon name="external" />
+      </button>
       <button class="icon-btn small place-settings" data-action="settings" data-status={status()} aria-label="Settings" title="Settings" onClick={props.openSettings}>
         <Icon name="gear" />
       </button>

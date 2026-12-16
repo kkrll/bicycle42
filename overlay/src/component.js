@@ -3,6 +3,8 @@
 // when it runs among the page's scripts. It is built twice: into the overlay, for a host that
 // runs the overlay there (the harness), and alone as the lookup script (lookup.js, which imports it),
 // which a host that gives the overlay its own world adds to the page's. Nothing but `el` in it.
+/** @typedef {{ framework: string; name: string; stack: string[]; source?: string }} Found */
+/** @returns {Found | null} */
 export function componentOf(el) {
   const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
   if (key) {
@@ -21,7 +23,9 @@ export function componentOf(el) {
     }
     if (stack.length) {
       const c = { framework: "react", name: stack[0], stack };
-      if (source) c.source = `${source.fileName}:${source.lineNumber}`;
+      // "src/Hero.tsx:42:7": the file, the line, and the column when React kept one (the
+      // inspector's "open in the editor" reads it, and so does the agent).
+      if (source) c.source = `${source.fileName}:${source.lineNumber}${Number.isFinite(source.columnNumber) ? `:${source.columnNumber}` : ""}`;
       return c;
     }
   }

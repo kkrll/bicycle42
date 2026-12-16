@@ -36,6 +36,7 @@ const PATHS = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   alert: "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
   folder: "M3 6h6l2 2.5h10V19H3z",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
   jump: "M12 5v14M6 13l6 6 6-6",
   thought: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
   up: "M6 15l6-6 6 6",
@@ -62,6 +63,7 @@ const PATHS = {
   frame: "M3.5 3.5h3v3h-3zM15.5 3.5h3v3h-3zM3.5 15.5h3v3h-3zM6.5 5h9M5 6.5v9M17 6.5v4M6.5 17h2M14.5 13.5L11 17l3.5 3.5M17.5 13.5L21 17l-3.5 3.5",
   // Copy to Figma: its mark drawn as the app's icons are (two halves, a half, a dot, a drop). Copy
   // to Paper: its mark, filled (paint, below), two Ls locked together: its 39 square drawn at 15, as tall as Figma's mark, from 4.5.
+  zed: "M5 5h14L5 19h14M5 9V5m14 10v4M9 10h6m-6 4h6",
   figma: "M12 4.5H9.5a2.5 2.5 0 0 0 0 5H12zM12 4.5h2.5a2.5 2.5 0 0 1 0 5H12zM12 9.5H9.5a2.5 2.5 0 0 0 0 5H12zM17 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM12 14.5H9.5a2.5 2.5 0 1 0 2.5 2.5z",
   paper: "M6.81 4.5H19.5V13.73H13.73V6.81H6.81ZM4.5 6.81H6.81V13.73H13.73V19.5H4.5Z",
   // Motion mode, and a motion note: a ball, and the lines it leaves behind.

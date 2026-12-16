@@ -48,7 +48,8 @@ import {
   withVars,
 } from "../../../overlay/src/canvas/suggest-model.js"
 import { Icon, Kbd } from "./icons"
-import { NOTE_OPTIONAL, composerUp, dockAct, dockViews, keys, mac, nextNoteNumber, offerPending, recall, remember, state } from "./store"
+import { NOTE_OPTIONAL, composerUp, dockAct, dockViews, keys, mac, nextNoteNumber, offerPending, recall, remember, setNotice, state } from "./store"
+import { openSelectionInZed } from "./zed"
 import "./canvas-dock.css"
 
 /** A tree row's height, px. The overlay is told how many rows show; it sends those and a screenful around. */
@@ -143,6 +144,7 @@ export function CanvasDock() {
   // through selectors: a new one is the row left and the row come to worked out again, not every
   // row drawn (the pointer crossing the page says a new one many times a second).
   const isSel = createSelector(() => sel()?.id ?? 0)
+  const selected = (id: number) => isSel(id) || !!view()?.range?.includes(id)
   const isHov = createSelector(() => view()?.hover ?? 0)
   const global = () => view()?.global ?? true
 
@@ -376,6 +378,16 @@ export function CanvasDock() {
     return out
   }
 
+  const palette = createMemo(() => (view()?.tokens ?? []).filter((t) => isColour(t.value)))
+
+  function showPalette(field: HTMLInputElement) {
+    closeList()
+    field.focus({ preventScroll: true })
+    field.select()
+    const vars = new Map(palette().map((t) => [`var(${t.name})`, t.value]))
+    openList(field, { kind: "value", prop: rowProp(field), s: 0, e: field.value.length }, [...vars.keys()], vars)
+  }
+
   /** Open the list for what is at the caret, or change it; close it when there is nothing to offer. */
   function showList(f: HTMLInputElement | HTMLTextAreaElement, asked: boolean) {
     const ctx = contextOf(f)
@@ -390,6 +402,10 @@ export function CanvasDock() {
     }
     const items = matches(all, ctx.word!) as string[]
     if (!items.length || (!asked && items.length === 1 && items[0] === ctx.word)) return closeList()
+    openList(f, ctx, items, vars)
+  }
+
+  function openList(f: HTMLInputElement | HTMLTextAreaElement, ctx: Ctx, items: string[], vars: Map<string, string>) {
     const was = list()
     if (was && was.field !== f) closeList()
     batch(() => {
@@ -990,9 +1006,11 @@ export function CanvasDock() {
   let menuEl: HTMLDivElement | undefined
   function openRowMenu(e: MouseEvent, row: { id: number; hid?: true; copy?: true }) {
     e.preventDefault()
-    if (row.id !== sel()?.id) send({ type: "select", id: row.id })
+    // Opening a context menu must never commit a pending move.
+    if (view()?.moving) return send({ type: "escape" })
+    if (!selected(row.id)) send({ type: "select", id: row.id })
     const box = rootEl!.getBoundingClientRect()
-    const W = 200, H = 116
+    const W = 200, H = 218
     setRowMenu({
       x: Math.max(4, Math.min(e.clientX - box.left, box.width - W - 4)),
       y: Math.max(4, Math.min(e.clientY - box.top, box.height - H - 4)),
@@ -1002,6 +1020,23 @@ export function CanvasDock() {
     })
     queueMicrotask(() => menuEl?.querySelector("button")?.focus())
   }
+  // A range keeps its anchor until the command is chosen. Wait for the clicked
+  // row's own source hints before opening it, even when it isn't the anchor.
+  const [zedRow, setZedRow] = createSignal<number>()
+  createEffect(() => {
+    const id = zedRow()
+    if (id === undefined) return
+    if (sel()?.id === id) {
+      setZedRow(undefined)
+      openSelectionInZed()
+      return
+    }
+    const timer = setTimeout(() => {
+      setZedRow(undefined)
+      setNotice("Couldn’t select that element. Select it again to open its source.")
+    }, 3000)
+    onCleanup(() => clearTimeout(timer))
+  })
   function menuDo(act: CanvasAct) {
     setRowMenu(null)
     send(act)
@@ -1113,8 +1148,13 @@ export function CanvasDock() {
       <header class="cd-head">
         <span class="cd-title">Inspector</span>
         <span class="cd-path" title={sel() ? `${sel()!.label}${sel()!.tag !== sel()!.label ? ` · ${sel()!.tag}` : ""}` : ""}>
-          {sel() ? `${sel()!.label}${sel()!.hidden ? " · hidden" : ""}` : "Nothing selected"}
+          {view()?.moving ? "Choose a destination · Esc cancels" : view()?.range?.length ? `${view()!.range!.length} selected · ${keys("mod", "G")} to group` : sel() ? `${sel()!.label}${sel()!.hidden ? " · hidden" : ""}` : "Nothing selected"}
         </span>
+        <button class="icon-btn small cd-zed" aria-label="Choose source in Zed" disabled={!state.site?.directory}
+          title={`Open in Zed · Choose source (${keys("mod", "shift", "O")} opens the first source)`}
+          onClick={() => openSelectionInZed(true)}>
+          <Icon name="external" />
+        </button>
         <button
           type="button"
           class="btn cd-states"
@@ -1208,6 +1248,7 @@ export function CanvasDock() {
           ref={treeEl}
           tabindex="0"
           role="tree"
+          aria-multiselectable="true"
           aria-label="Page elements"
           onScroll={onTreeScroll}
           onMouseLeave={() => hoverRow(0)}
@@ -1220,9 +1261,9 @@ export function CanvasDock() {
                   <div
                     class="cd-trow"
                     role="treeitem"
-                    aria-selected={isSel(row.id)}
+                    aria-selected={selected(row.id)}
                     aria-expanded={row.kids === "none" ? undefined : row.kids === "open"}
-                    classList={{ on: isSel(row.id), hov: isHov(row.id), ed: !!row.ed, hid: !!row.hid }}
+                    classList={{ on: selected(row.id), hov: isHov(row.id), ed: !!row.ed, hid: !!row.hid }}
                     style={{ "padding-left": `min(${4 + row.depth * 12}px, 45%)` }}
                     title={`${row.tag}${row.idName}${row.cls}`}
                     onMouseMove={() => hoverRow(row.id)}
@@ -1235,7 +1276,7 @@ export function CanvasDock() {
                       if (dragged) return void (dragged = false)
                       if ((e.target as Element).closest(".cd-teye")) send({ type: "show", id: row.id })
                       else if ((e.target as Element).closest(".cd-tw")) send({ type: "open", id: row.id })
-                      else if (row.id !== sel()?.id) send({ type: "select", id: row.id })
+                      else send({ type: "select", id: row.id, extend: e.shiftKey })
                     }}
                     onDblClick={(e) => !(e.target as Element).closest(".cd-tw") && send({ type: "open", id: row.id })}
                   >
@@ -1262,11 +1303,26 @@ export function CanvasDock() {
         <Show when={rowMenu()}>
           {(m) => (
             <div class="cd-menu" role="menu" aria-label="Element" ref={menuEl} style={{ left: `${m().x}px`, top: `${m().y}px` }}>
+              <button type="button" role="menuitem" onClick={() => {
+                const id = m().id
+                setRowMenu(null)
+                treeEl?.focus()
+                if (sel()?.id !== id) send({ type: "select", id })
+                setZedRow(id)
+              }}>
+                Open in Zed <span class="cd-mk">{keys("mod", "shift", "O")}</span>
+              </button>
               <button type="button" role="menuitem" onClick={() => menuDo({ type: "duplicate" })}>
                 Duplicate <span class="cd-mk">{keys("mod", "D")}</span>
               </button>
               <button type="button" role="menuitem" onClick={() => menuDo({ type: "wrap" })}>
-                Wrap in a div <span class="cd-mk">{keys("mod", "G")}</span>
+                {view()?.range?.length ? "Group in a div" : "Wrap in a div"} <span class="cd-mk">{keys("mod", "G")}</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "insert-div" })}>
+                Insert div inside
+              </button>
+              <button type="button" role="menuitem" onClick={() => menuDo({ type: "move-into" })}>
+                Move into…
               </button>
               <button type="button" role="menuitem" onClick={() => menuDo({ type: "states" })}>
                 {view()?.states ? "Back to the page" : "States"} <span class="cd-mk">S</span>
@@ -1356,6 +1412,17 @@ export function CanvasDock() {
                     >
                       {row().prop}
                     </button>
+                    <Show when={(row().prop === "color" || row().prop === "background-color") && palette().length}>
+                      <button
+                        type="button"
+                        class="cd-palette"
+                        tabindex="-1"
+                        title="Choose a project colour"
+                        aria-label={`Choose a project colour for ${row().prop}`}
+                        style={{ "background-color": row().value }}
+                        onClick={(e) => showPalette(e.currentTarget.nextElementSibling as HTMLInputElement)}
+                      />
+                    </Show>
                     <input
                       class="cd-cval"
                       classList={{ bad: bad[row().prop] !== undefined }}

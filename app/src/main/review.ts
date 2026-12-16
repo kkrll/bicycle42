@@ -17,7 +17,7 @@
 // conversation" the lane points somewhere else, and that conversation's events are not about
 // the notes sent before. `lane` only says how the note is shown.
 import { cssWords, editWords, motionLines } from "../../../overlay/prompt.js"
-import type { Box, Edit, Motion, PageNote, Pin } from "../../../overlay/protocol"
+import type { Box, Edit, Layout, Motion, PageNote, Pin } from "../../../overlay/protocol"
 import type { InboxStatus, NoteRow, NoteStatus } from "../shared/types"
 
 /** Bump when the saved shape changes; store.ts moves files of any other version aside. */
@@ -166,6 +166,8 @@ const typedCss = (x: unknown, max: number): string | undefined =>
  *  rule is worse than none. */
 export const pageCss = (raw: unknown): string | undefined => typedCss(raw, MAX_NOTE_CSS)
 const LAYOUTS: readonly NonNullable<Edit["parent"]>["layout"][] = ["flex-row", "flex-column", "grid", "block"]
+/** How many elements a wrap may take in: as many as the layer lets a range hold. */
+const MAX_GROUP = 40
 const CSS_PROP = /^[a-z][a-z-]{0,39}$/
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/
 /** A one-line string of at most `max` characters, or undefined. */
@@ -177,6 +179,43 @@ function named(x: unknown): { selector: string; label: string } | undefined {
   if (!isObj(x)) return
   const selector = line(x.selector, MAX_NAME)
   return selector ? { selector, label: line(x.label, MAX_NAME) ?? "" } : undefined
+}
+
+/** `{ selector, label, layout }` of the container an element is moved into. */
+function priorKind(x: unknown): Edit["priorKind"] {
+  return x === "move" || x === "insert" || x === "wrap" || x === "copy" ? x : undefined
+}
+
+function container(x: unknown): NonNullable<Edit["into"]> | undefined {
+  const side = named(x)
+  if (!side || !isObj(x)) return
+  const layout = LAYOUTS.includes(x.layout as Layout) ? (x.layout as Layout) : "block"
+  const into: NonNullable<Edit["into"]> = { ...side, layout }
+  if (index(x.createdBy)) into.createdBy = x.createdBy
+  else if (priorKind(x.priorKind)) {
+    into.priorKind = priorKind(x.priorKind)
+    into.priorLabel = line(x.priorLabel, MAX_NAME) ?? ""
+  }
+  if (x.nested === true && (into.createdBy !== undefined || into.priorKind)) into.nested = true
+  return into
+}
+
+/** The elements a wrap wraps: their metas, the edit's own first (the layer's own order, kept),
+ *  each element once, 40 at most. */
+function groupOf(raw: unknown, own: Edit): NonNullable<Edit["group"]> {
+  const out: NonNullable<Edit["group"]> = [
+    { selector: own.selector, tag: own.tag, label: own.label, ...(own.component ? { component: own.component } : {}), ...(own.repeated ? { repeated: own.repeated } : {}) },
+  ]
+  for (const g of Array.isArray(raw) ? raw : []) {
+    if (out.length >= MAX_GROUP) break
+    if (!isObj(g)) continue
+    const selector = line(g.selector, MAX_NAME)
+    if (!selector || out.some((x) => x.selector === selector)) continue
+    const component = line(g.component, 100)
+    const repeated = index(g.repeated) && g.repeated > 1 ? g.repeated : undefined
+    out.push({ selector, tag: line(g.tag, 40) ?? "", label: line(g.label, MAX_NAME) ?? "", ...(component ? { component } : {}), ...(repeated ? { repeated } : {}) })
+  }
+  return out
 }
 
 /** One edit, checked field by field. Undefined when it is not one the prompt can describe. */
@@ -200,9 +239,26 @@ function edit(raw: unknown): Edit | undefined {
   if (index(raw.repeated) && raw.repeated > 1) out.repeated = raw.repeated
   if (index(raw.copyOf)) out.copyOf = raw.copyOf // (checked against the note's edits in pageEdits)
   else if (typeof raw.inCopy === "string") out.inCopy = line(raw.inCopy, MAX_NAME) ?? ""
-  if (raw.wrap === true && (kind === "duplicate" || out.copyOf !== undefined || out.inCopy !== undefined)) {
-    out.wrap = true
-    if (raw.wrapper === true && kind !== "duplicate") out.wrapper = true
+  if (out.inCopy !== undefined && priorKind(raw.priorKind)) out.priorKind = priorKind(raw.priorKind)
+  if (raw.wrap === true && (kind === "duplicate" || out.copyOf !== undefined || out.inCopy !== undefined)) out.wrap = true
+  // (the div or node a structural edit made, itself, and not something in it)
+  if (raw.wrapper === true && kind !== "duplicate" && (out.copyOf !== undefined || out.inCopy !== undefined)) out.wrapper = true
+  // A structural duplicate is one of four: a copy (nothing more said), a wrap of one element or
+  // of a group of them, an element moved into a container, or a new, empty div in one.
+  if (kind === "duplicate") {
+    if (raw.insert === true) {
+      out.insert = true
+      delete out.wrap
+    } else if (raw.into !== undefined) {
+      // (no copy and no wrap: a move, said as one, so the agent moves the element, not a copy)
+      const into = container(raw.into)
+      if (!into) return
+      out.into = into
+      delete out.wrap
+    } else if (out.wrap && Array.isArray(raw.group)) {
+      const group = groupOf(raw.group, out)
+      if (group.length > 1) out.group = group
+    }
   }
   if (kind === "style") {
     const css = typedCss(raw.css, MAX_EDIT_CSS)
@@ -266,6 +322,11 @@ export function pageEdits(raw: unknown): Edit[] {
   })
   // "In the copy made by edit N": N must be a duplicate edit that is still there.
   edits.forEach((e, i) => {
+    if (e.into?.createdBy !== undefined) {
+      const by = at.get(e.into.createdBy)
+      if (by === undefined || by >= i || edits[by]?.kind !== "duplicate") delete e.into.createdBy
+      else e.into.createdBy = by
+    }
     if (e.copyOf === undefined) return
     const j = at.get(e.copyOf)
     if (j === undefined || j === i || edits[j]?.kind !== "duplicate") {

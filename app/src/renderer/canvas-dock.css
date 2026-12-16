@@ -301,6 +301,8 @@
 /* A row's menu: inside the inspector (the page's view would cover it elsewhere). */
 .cd-menu {
   position: absolute;
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
   z-index: 4;
   display: grid;
   width: 200px;
@@ -725,6 +727,19 @@
 
 .cd-sg.on .cd-sgv {
   color: inherit;
+}
+
+.cd-palette {
+  flex: 0 0 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--muted);
+  cursor: pointer;
+}
+
+.cd-palette:hover {
+  outline: 1px solid var(--foreground);
+  outline-offset: 1px;
 }
 
 .cd-swatch {

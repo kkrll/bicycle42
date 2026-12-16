@@ -241,6 +241,46 @@ them, with the mode's panel on its right: Edit's inspector, Motion's animations,
 and Annotate what the page is at this phone's size (what sticks out past the screen, tap
 targets under 44 px, inputs that make iOS zoom) and the files the agent changed.
 
+### Open in Zed
+
+In Settings, turn on **Zed button** beside Figma and Paper to add a top-bar shortcut.
+Use the arrow beside the project name to open the folder in Zed. The same arrow beside a
+changed file opens that file. For SSH projects, Zed runs locally and makes its own SSH
+connection to the project's computer. Install the Zed CLI (`zed` or `zeditor` on Linux).
+
+In Edit, right-click an element on the page or in the tree and choose **Open in Zed**.
+The app tries the component first, then matching CSS rules from last to first. If none
+resolve, it opens project file search. The inspector arrow lets you choose a source directly.
+**Review → Open in Zed** (`mod+shift+O`) uses the same lookup or opens the project
+when there is no selection.
+
+Locations depend on the development server and framework. React and Vue may expose
+component paths. A linked stylesheet may only identify the file. Lines from a generated
+stylesheet can differ from the original. Only files inside the open project can be opened.
+
+### Group, insert and move in Edit
+
+- Select an element, then Shift-click another sibling on the page or in the tree. Press
+  `mod+G` to group the whole range in one div. The inspector selects the new div for styling.
+- Right-click a tree row and choose **Insert div inside** to append an empty div. The dashed
+  48 px placeholder helps you select it and stays out of the code sent to the agent.
+- Right-click a tree row and choose **Move into…**, then click the destination on the page
+  or in the tree. The element goes last inside that container. Esc cancels the move.
+
+These edits preview on the page, support undo and redo, and go to the agent with your CSS.
+Delete on the new div or moved element removes that preview and restores the original.
+
+### Another round of variants
+
+Select an element in Annotate and type `/variants` in its note. The agent adds five options
+alongside the original. Use the arrows to try them on the page.
+
+- **+5** drafts a request to replace all five options and keep the original.
+- **☆** pins the option on screen for the next round. Pin options 2 and 4 and the button
+  becomes **+3**. Click it to draft a request that keeps those two and replaces the other
+  three. Add any direction before sending. Pins last while the group is mounted.
+- **Keep** still drafts a request to keep only the visible option, even with other options pinned.
+
 ## Keys
 
 `mod` is `⌘` on macOS and `Ctrl` elsewhere. `?` (outside a text field), or **Help ▸ Keyboard
@@ -288,12 +328,14 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | `mod`+click | Select what is under the pointer whatever is in the way: the selection's own handles and bands, or the page keeping the pointer off it (an icon in a button, a disabled control). Again at the same place: the one behind it (what a link stretched over its card covers). With `mod` held, the hover shows which |
 | double-click text | Edit it in place. With elements inside (`Read the <a>docs</a> first`, an image, a line break), the words around them: what is inside stays, and each run of words is its own edit |
 | `Delete` | Hide the selection (a copy made in this batch is taken out, with the copies made of it) |
+| `mod+G` | Wrap the selected element or Shift-clicked range of siblings in a new div and select the div. Press `Delete` on the new div to unwrap it |
 | `mod+D` | Duplicate the selection: a copy right after it (without its ids), selected, to edit like any element. The note asks the agent for the copy, and edits made in it say so |
 | `S` | Open the **States** playground. Choose hover, focus, active, disabled or checked when available. Use **Content** to compare text variations alongside the original. Style edits apply across the matrix. Switch the backdrop, arrange states in rows or columns, and zoom or fit. Scroll to pan when zoomed in. Hover that comes from a parent (`.card:hover .btn`) and states the page's script sets (`aria-expanded`, `data-state`) are not shown. `S` again or `Esc` puts the page back |
 | `↑` / `↓` in a computed value | Step the number at the caret by 1, as in DevTools (`shift`: 10, `alt`: 0.1, `mod`: 100); on a keyword (`center`), the property's keyword before / after it. `Tab` / `shift+Tab` go from one computed value to the next |
 | double-click a number or keyword in the style boxes, then `↑` `↓` | The same in Element styles and Global, for what is selected (it stays selected, so the next press goes on). With a caret alone the arrows move it from line to line, as in any text box |
 | drag a computed value's name | Change its number, 1 a pixel (`shift`: 10, `alt`: 0.1); `Esc` puts it back. A click copies the line into Element styles |
 | typing CSS in the inspector | A list of property names, then of the property's values and the page's own CSS variables (design tokens) the property takes, as `var(--name)` with their value (`ctrl+Space` opens it too; `--` or `var(` lists only the variables) |
+| click the swatch beside `color` or `background-color` | Browse the page’s colour variables when available. Preview with the arrow keys, apply with Enter or cancel with Esc |
 | a computed value equal to a page variable | Its name shows after the value (`padding 16px --space-4`; a length only under a name of its kind); a click writes the value as `var(--space-4)` |
 | double-click a `var(--space-4)` in the style boxes, then `↑` `↓` | The next step of that token's scale (`--space-1`, `--space-2`, … by size), live; it stops at either end. The note then names the token: `gap: 16px → 24px (var(--space-6))`, and the agent is told to use it |
 | `↑` `↓` in that list, then `Enter`, `Tab` or a click | Show each value on the page / take it; `Esc` closes the list and puts back what was typed |
@@ -334,7 +376,7 @@ In the chat box, `/` lists commands: the app's own (`/compact`, `/new` or `/clea
 
 - A Developer ID signature and notarisation, Intel Mac builds, and Linux and Windows packages.
 - Tabs and device widths.
-- Edit mode: adding new elements (other than a copy) and editing HTML, moving one into another container.
+- Edit mode still lacks arbitrary HTML editing and insertion of elements other than divs and copies.
 
 The full list is in [app/README.md](app/README.md).
 

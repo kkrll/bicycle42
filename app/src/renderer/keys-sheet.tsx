@@ -29,6 +29,7 @@ function groups(): { name: string; rows: Row[] }[] {
       name: "Window",
       rows: [
         { keys: or(keys("mod", "J"), keys("mod", "\\")), what: "Show or hide the notes and the conversation" },
+        { keys: or(keys("mod", "shift", "O")), what: "Open the selection’s source or project in Zed" },
         { keys: or(keys("mod", "L")), what: "The address" },
         { keys: or(keys("mod", "K")), what: "The message box" },
         { keys: or(keys("mod", "N")), what: "A new conversation" },

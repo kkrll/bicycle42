@@ -20,6 +20,7 @@ export type KeyPress =
 type Key = { code: string; key?: string; mod?: true; shift?: true }
 
 export const KEYS = {
+  zed: { code: "KeyO", key: "o", mod: true, shift: true },
   /** The board, open or closed (and closed from a live frame of it). */
   board: { code: "KeyB", key: "b", mod: true, shift: true },
   /** The board's canvas: everything in sight. */

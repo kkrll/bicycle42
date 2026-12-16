@@ -7,6 +7,7 @@ import { modelLabel, providerName, tagLine } from "../shared/models"
 import { harnessNow, kindOfAgent } from "./agents"
 import { CopyButton } from "./copy"
 import { AgentMark, Icon } from "./icons"
+import { toggleZedButton, zedButton } from "./zed"
 import { soundOn, toggleSound } from "./sound"
 import { act, host, message, b42, setNotice, state } from "./store"
 import "./connect.css"
@@ -715,6 +716,7 @@ export const CAPTURES: Array<{ kind: CaptureKind; name: string }> = [
 /** What used to sit in the top bar and is set once: reloading after a note, the sounds, and
  *  which design tools' buttons the bar shows. */
 function Preferences() {
+  const [cli] = createResource(() => b42.invoke("zedCli").catch(() => null))
   return (
     <div class="dialog-prefs">
       <div class="dialog-pref">
@@ -752,6 +754,12 @@ function Preferences() {
           </For>
         )}
       </Show>
+      <div class="dialog-pref">
+        <Toggle on={zedButton()} label="Zed button" title="Show Open in Zed in the top bar" onClick={toggleZedButton} />
+        <span class="dialog-sub" title={cli() ?? undefined}>
+          Opens the selected source or project in Zed. {cli.loading ? "Checking for Zed…" : cli() ? "Zed CLI found." : "Install the Zed CLI on this computer."}
+        </span>
+      </div>
     </div>
   )
 }

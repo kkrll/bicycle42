@@ -13,7 +13,7 @@
 // offers load / capture / send. `Page` is what the controller has of it: what a page under review
 // does, with no word of Electron in it. What is made of Electron (the view) is on `PageView`,
 // which the shell that makes the page keeps; every script run in the page is in this file.
-import { app, nativeTheme, WebContentsView, type BrowserWindow, type DownloadItem, type IpcMainEvent, type NativeImage, type Session, type WebContents } from "electron"
+import { app, Menu, nativeTheme, WebContentsView, type BrowserWindow, type DownloadItem, type IpcMainEvent, type NativeImage, type Session, type WebContents } from "electron"
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -139,7 +139,7 @@ type Options = {
   onMessage(msg: PageMessage): void
   /** state() changed. */
   onChange(): void
-  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zoom-in" | "zoom-out" | "zoom-reset" | "board" | "new-conversation" | "conversations"): void
+  onShortcut(key: "focus-url" | "toggle-panel" | "focus-chat" | "toggle-review" | "copy-url" | "zed" | "zoom-in" | "zoom-out" | "zoom-reset" | "board" | "new-conversation" | "conversations"): void
   /** What a download the page starts becomes: held in a file of its own in `folder` (one of
    *  the app's, not where the reviewer keeps files; see holdDownloadsIn) and said to `ask`;
    *  `gone` once one that was asked about and not answered ended by itself (it failed, or the
@@ -155,7 +155,7 @@ type Options = {
   log(level: "info" | "warn" | "error", msg: string, data?: unknown): void
 }
 
-const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "hover", "take"])
+const PAGE_EVENTS = new Set(["ready", "toggle", "mode", "element-menu", "draft", "note", "pins-placement", "pin", "edits-shown", "frame-shown", "panel", "states", "hover", "take"])
 /** Exported so tests can shorten them. Milliseconds. */
 export const pageTiming = {
   /** After a note finishes, give the dev server a moment to write and rebuild before reloading. */
@@ -702,6 +702,16 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
         return
       }
     }
+    if ((msg as PageMessage).type === "element-menu") {
+      const frame = event.senderFrame
+      Menu.buildFromTemplate([{
+        label: "Open in Zed",
+        click: () => {
+          if (!gone() && wc === w && wc.mainFrame === frame) opts.onShortcut("zed")
+        },
+      }]).popup({ window })
+      return
+    }
     // Edit's states stage: the page's own business, the app is not told (force-states.ts).
     if ((msg as PageMessage).type === "states") {
       const on = (msg as { on?: unknown }).on === true
@@ -1108,6 +1118,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     const is = (letter: string) => key === letter || input.code === `Key${letter.toUpperCase()}`
     if (input.shift) {
       if (is("c")) opts.onShortcut("copy-url")
+      else if (isKey("zed", input, process.platform === "darwin")) opts.onShortcut("zed")
       else if (isKey("board", input, process.platform === "darwin")) opts.onShortcut("board")
       else if (isKey("conversations", input, process.platform === "darwin")) opts.onShortcut("conversations")
       else return

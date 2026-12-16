@@ -94,6 +94,8 @@ function pathsOf(B) {
     add(op);
     add(op.parent);
     add(op.before);
+    add(op.into);
+    for (const g of op.group || []) add(g);
   }
   return out;
 }

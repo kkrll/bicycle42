@@ -116,7 +116,21 @@ export type CanvasView = {
   states: boolean
   /** The selection's hover is the one held (H, or the act "hold-hover"). */
   held: boolean
+  /** Where the selection is written, for an editor to open (Zed, and whatever else the host
+   *  knows how to open a file in): its component's own file first, when the page's framework
+   *  says one, then the page's CSS rules that match it, last matching rule first, as many as fit.
+   *  `file` is a path under the project ("src/Hero.tsx", from a dev server's URL) or an absolute
+   *  one (what a bundler wrote on its <style>); `label` is the component's name or the rule's
+   *  selector. Hints, read off the page without fetching anything: a line can be a few off, a
+   *  stylesheet the page has no file for is not in the list, and the list is empty on a page
+   *  that says nothing about itself. */
+  sources?: Source[]
+  range?: number[]
+  moving?: boolean
 }
+
+/** One place the selection is written: a file, and where in it when that is known. */
+export type Source = { label: string; file: string; line?: number; column?: number }
 
 export type CanvasBatch = {
   /** Unsent edits in this batch (the Global stylesheet with rules counts as one): "No edits",
@@ -153,7 +167,8 @@ export type CanvasAct =
   /** A row's children shown or not; without `open`, the other way. */
   | { type: "open"; id: number; open?: boolean }
   /** `show`: and scrolled into view on the page (a row of the edits list). */
-  | { type: "select"; id: number; show?: boolean }
+  | { type: "select"; id: number; show?: boolean; extend?: boolean }
+  | { type: "move-into" | "insert-div" }
   /** The pointer on a row (0: off the rows): its element is outlined on the page. */
   | { type: "hover"; id: number }
   /** An arrow on the tree: up and down the rows, right opens or goes in, left closes or goes out. */

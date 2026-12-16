@@ -1152,6 +1152,9 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         { directory: "/srv/www/a-rather-long-organisation-name/internal-tools/design-review-playground", server: "srv_3", on: "Codex", kind: "codex" as const },
       ]
     },
+    openInZed() { return true },
+    zedCli() { return null },
+    zedFiles() { return [] },
     openProject(directory) {
       state.site = { origin: "", directory }
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }

@@ -2,7 +2,7 @@
 // Electron one: a folder, a record of what went to the window, and a page that is
 // no browser, just a URL, a record of what the controller sent to the overlay, and a way for the
 // test to speak as the overlay.
-import { createCore, type Core } from "../../src/main/core"
+import { createCore, type Core, type Host } from "../../src/main/core"
 import type { Frame } from "../../src/main/images"
 import type { Page, PageMessage, PageState } from "../../src/main/page"
 import type { Transport } from "../../src/main/acp"
@@ -41,13 +41,14 @@ export type TestShell = {
 
 /** Starts a controller on `dataDir` the way the shell does: the page made, laid out where it was
  *  last and hidden, loaded at the address it was last at, then `start`. */
-export function testShell(dataDir: string, opts: { docks?: Pane[]; agent?: (command: string[]) => Transport; capture?: boolean; board?: boolean } = {}): TestShell {
+export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; docks?: Pane[]; agent?: (command: string[]) => Transport; capture?: boolean; board?: boolean } = {}): TestShell {
   const boards: TestShell["boards"] = []
   const captures: TestShell["captures"] = []
   const sent: TestShell["sent"] = []
   const dialogs: unknown[] = []
   const saveDialog: TestShell["saveDialog"] = { asked: [] }
   const core = createCore({
+    openZed: opts.openZed,
     dataDir,
     emit: (stream, value) => void sent.push([stream, value]),
     dialog: (box) => void dialogs.push(box),

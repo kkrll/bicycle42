@@ -11,6 +11,7 @@ import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal
 import { PHONES, phoneOf, type CaptureKind, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
 import { isKey } from "../shared/keys"
 import { sizeOf } from "../shared/wire"
+import { zedButton, openSelectionInZed, choosingSource, ZedPicker } from "./zed"
 import { DockRegion, PhoneAside, dockShown } from "./dock"
 import { DsSpace } from "./ds-space"
 import { Board } from "./board"
@@ -496,6 +497,13 @@ function TopBar(props: {
             </div>
           )}
         </Show>
+        <Show when={zedButton()}>
+          <button class="icon-btn" data-action="zed" aria-label="Open in Zed" disabled={!state.site?.directory}
+            onClick={() => openSelectionInZed()}
+            {...hinted(() => ({ text: "Open in Zed", keys: [keys("mod", "shift", "O")] }))}>
+            <Icon name="zed" size={20} />
+          </button>
+        </Show>
         <div class="tools">
           {/* The pen alone, in a look of its own: pressed, it turns Annotate on too, and is not a
               fourth mode beside it. Its name and key are in its hint. */}
@@ -801,9 +809,9 @@ export function App() {
   // A page that failed to load is replaced by a card saying so, in the same place.
   /** Not the page but its design system, where the page was (ds-space.tsx). */
   const ds = () => state.page.device === "ds" && state.page.url !== "" && !loadFailed()
-  const pageHidden = () => !!state.board || ds() || setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || state.page.url === "" || loadFailed() || pageCovered()
+  const pageHidden = () => !!state.board || ds() || setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || state.page.url === "" || loadFailed() || pageCovered()
   /** The page is away for a moment: a dialog over the window, or an edge being dragged. */
-  const veiled = () => settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing()
+  const veiled = () => settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing()
 
   // ── the page's still: while it is away for a moment, a picture of it as it was holds its
   // place, so the window does not blank, a dialog's backdrop fades over the page, and a dragged
@@ -1156,6 +1164,7 @@ export function App() {
     // (From the app's menu: Stop as the message box's button has it, and the sheet of keys.)
     if (s === "stop") return act("stop")
     if (s === "show-keys") return void setKeysOpen(true)
+    if (s === "zed") return openSelectionInZed()
     if (s === "board") return toggleBoard()
     if (s === "new-conversation") return newConversation()
     if (s === "conversations") return toggleConversations()
@@ -1178,7 +1187,7 @@ export function App() {
    *  view, which come after this one and stand aside when it has taken the key). */
   const escOwners: Array<[owns: (e: KeyboardEvent) => boolean, run?: () => void]> = [
     [(e) => typing(e.target)],
-    [() => setup() || settings() || keysOpen() || !!switcherOpen()],
+    [() => setup() || settings() || keysOpen() || choosingSource() || !!switcherOpen()],
     [() => !!state.board, () => act("closeBoard")],
     [() => !!takeBeingRead()],
     [(e) => !!state.takes?.shown && !e.metaKey && !e.ctrlKey && !e.altKey, () => act("showTake", 0)],
@@ -1223,6 +1232,7 @@ export function App() {
     if (e.shiftKey) {
       if (e.code === "KeyP") act("toggleBrush")
       else if (e.code === "KeyC") void copyUrl()
+      else if (isKey("zed", e, mac())) openSelectionInZed()
       else if (isKey("board", e, mac())) toggleBoard()
       else if (isKey("conversations", e, mac())) toggleConversations()
       else return
@@ -1345,7 +1355,7 @@ export function App() {
         </Show>
         {/* Keyed on the board's id: one opened over another is a new canvas (its camera, its pictures). */}
         <Show when={state.board?.id} keyed>
-          {(id) => <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} hidden={setup() || settings() || settingsLeaving() || keysOpen() || !!switcherOpen() || resizing() || pageCovered()} />}
+          {(id) => <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} hidden={setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || pageCovered()} />}
         </Show>
         {/* A phone's page has a column of its own: in the middle of it, with air around, and
             which phone it is above it. (A desktop's page is the stage's own child: the wrapper
@@ -1535,6 +1545,7 @@ export function App() {
       <Show when={settings() || settingsLeaving()}>
         <SettingsDialog onClose={closeSettings} />
       </Show>
+      <Show when={choosingSource()}><ZedPicker /></Show>
       <Show when={switcherOpen() && !setup()}>
         <Switcher projectsOnly={switcherOpen() === "projects"} onClose={() => setSwitcherOpen(false)} />
       </Show>

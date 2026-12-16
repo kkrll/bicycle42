@@ -89,6 +89,8 @@ import { checkHost, connectSsh, ownerOf, type RemoteMachine } from "./ssh"
 import { opsOf } from "./ops"
 import { createSnapshots, EMPTY_TREE, Refused, type Restore, type Reversal, type Snapshots, type Turn } from "./snapshots"
 import { createStore, type Project, type SavedServer, type Settings } from "./store"
+import { git as repoGit } from "./vcs"
+import { findZed, projectFile, type openZed } from "./zed"
 import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
 
 type Level = "info" | "warn" | "error"
@@ -98,6 +100,7 @@ export type Emitted = { state: AppState; chat: ChatEvent; note: NoteFocus; panel
 
 /** What the controller needs of the shell it runs in. */
 export type Host = {
+  openZed?: typeof openZed
   /** The folder settings, notes, and what unfinished notes send are kept in. */
   dataDir: string
   /** To the window. With no window to tell, nothing happens. */
@@ -3455,6 +3458,35 @@ export function createCore(host: Host): Core {
       if (theirs && theirs !== at) switchSite(theirs)
       push()
       await openSite()
+    },
+    zedCli: () => findZed() ?? null,
+    async zedFiles(query) {
+      const directory = site && siteSettings(site.origin)?.directory
+      if (!directory || typeof query !== "string") return []
+      const files = await need().findFiles(directory, query.slice(0, 256))
+      return files.filter((f) => f.kind === "file").map((f) => f.id)
+    },
+    async openInZed(target) {
+      const directory = site && siteSettings(site.origin)?.directory
+      if (!directory) throw new Error("Open a project first.")
+      if (!host.openZed) throw new Error("Zed is unavailable in this window.")
+      const m = machine
+      let file: string | undefined
+      let position = target && !("sources" in target) ? target : undefined
+      if (target && "sources" in target) {
+        // Only try alternatives for unresolvable hints. Launch the editor at most once.
+        for (const hint of target.sources.slice(0, 12)) {
+          file = await projectFile(m, directory, hint.file).catch(() => undefined)
+          if (file) { position = hint; break }
+        }
+      } else if (target) {
+        const base = target.repo ? (await repoGit(m, directory, ["rev-parse", "--show-toplevel"])).trimEnd() : directory
+        file = await projectFile(m, directory, m.path.resolve(base, target.file))
+      }
+      if (m !== machine || !site || siteSettings(site.origin)?.directory !== directory) throw new Error("The project changed. Choose the file again.")
+      if (target && !file) return false
+      await host.openZed(directory, m.local ? undefined : (m as RemoteMachine).host, file, position?.line, position?.column)
+      return true
     },
     async openProject(directory, server) {
       if (typeof directory !== "string" || !directory.startsWith("/")) throw new Error("Choose a folder.")

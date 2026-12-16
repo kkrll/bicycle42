@@ -20,6 +20,9 @@ const tidy = (e, selector = e.selector) => {
   return out;
 };
 export const value = (s) => line(s).slice(0, 400);
+/** How an element lays its children out, as a move's note says of the parent it moved into. */
+const layoutOf = (cs) =>
+  cs.display.includes("flex") ? (cs.flexDirection.startsWith("column") ? "flex-column" : "flex-row") : cs.display.includes("grid") ? "grid" : "block";
 
 export function submitCanvas(background) {
   if (C.typeTimer) commit();
@@ -33,7 +36,7 @@ export function submitCanvas(background) {
   // (The host takes no longer text: sent as it is, the edit would be dropped there without a word.)
   if (B.ops.some((o) => o.kind === "text" && line(o.to).length > MAX_TEXT))
     return flash(`Too long to send: a text edit holds ${MAX_TEXT} characters at most. Double-click the text to shorten it`);
-  const rss = [...new Set([...entries.map((e) => e.rs), ...B.ops.map((o) => o.rs)])];
+  const rss = [...new Set([...entries.map((e) => e.rs), ...B.ops.flatMap((o) => o.group ? o.group.map((g) => g.rs) : [o.rs])])];
   const els = rss.map(elOf).filter(Boolean);
   // The copies are the page's own only while the batch is on: outlined and in the crop, not targets.
   const copies = B.ops.filter((o) => o.kind === "duplicate").map((o) => C.copies.get(o.copy)).filter(Boolean);
@@ -81,6 +84,16 @@ export function submitCanvas(background) {
     locate(op);
     locate(op.parent);
     locate(op.before);
+    locate(op.into);
+    if (Array.isArray(op.group)) for (const g of op.group) locate(g);
+  }
+  // …and how the container an element is moved into lays out its children, as the page has it
+  // here (not as the batch's clone in it shows it), as a move's note says of its parent.
+  const intoLayout = new Map();
+  for (const op of B.ops) {
+    const el = op.into && elOf(op.into.rs);
+    const cs = el && getComputedStyle(el);
+    if (cs) intoLayout.set(op, layoutOf(cs));
   }
   // …and its name here, as the code has it: not as this batch reworded it.
   for (const x of beside.values()) x[1] = line(plainLabel(x[1]));
@@ -106,7 +119,17 @@ export function submitCanvas(background) {
     who.push({ rs: op.rs, op });
     /** @type {any} */
     const out = { kind: op.kind, ...tidy(op, sel(op)) };
-    if (op.kind === "duplicate" && op.wrap) out.wrap = true;
+    if (op.kind === "duplicate") {
+      // The four forms of a structural edit, all "duplicate": a copy (nothing more said), a wrap
+      // of one element or of a group of them, an element moved into a container, a new empty div.
+      if (op.wrap) {
+        out.wrap = true;
+        // (their metas, the edit's own first: the prompt names the group once, not the first twice)
+        if (Array.isArray(op.group) && op.group.length > 1) out.group = op.group.map((g) => tidy(g, sel(g)));
+      }
+      if (op.into) out.into = { selector: sel(op.into), label: op.into.label || "", layout: intoLayout.get(op) || "block" };
+      if (op.insert) out.insert = true;
+    }
     if (op.kind === "text") {
       Object.assign(out, { from: line(op.from), to: line(op.to) });
       if (beside.has(op)) out[beside.get(op)[0]] = beside.get(op)[1];
@@ -123,18 +146,39 @@ export function submitCanvas(background) {
   // come. A copy an earlier note asked for is named by what it copies.
   const dupAt = new Map(who.flatMap((w, i) => (w.op && w.op.kind === "duplicate" ? [[w.op.copy, i]] : [])));
   const earlier = new Map(C.sent.flatMap((b) => b.B.ops.filter((o) => o.kind === "duplicate").map((o) => [o.copy, o])));
+  const priorKind = (op) => op.insert ? "insert" : op.into ? "move" : op.wrap ? "wrap" : "copy";
   edits.forEach((x, i) => {
+    // A newly inserted destination has no selector in the original code.
+    if (x.into) {
+      const dest = elOf(who[i].op.into.rs);
+      const stamp = dest ? copyAround(dest) : who[i].op.into.rs;
+      const by = dupAt.get(stamp);
+      if (by !== undefined && by < i) x.into.createdBy = by;
+      else if (earlier.has(stamp)) {
+        const previous = earlier.get(stamp);
+        x.into.priorKind = priorKind(previous);
+        x.into.priorLabel = previous.label || "";
+      }
+      if (stamp && dest && dest !== C.copies.get(stamp)) x.into.nested = true;
+    }
     const el = elOf(who[i].rs);
     const c = el ? copyAround(el) : "";
     const at = dupAt.get(c);
     if (at !== undefined && at !== i) x.copyOf = at;
-    else if (earlier.has(c)) x.inCopy = earlier.get(c).label || "";
-    else return;
-    // (In a wrap's div, or that div itself: there the element is the page's own, in a new place.)
-    if ((at !== undefined ? who[at].op : earlier.get(c)).wrap) {
-      x.wrap = true;
-      if (el === C.copies.get(c)) x.wrapper = true;
+    else if (earlier.has(c)) {
+      x.inCopy = earlier.get(c).label || "";
+      x.priorKind = priorKind(earlier.get(c));
     }
+    else return;
+    // (That edit's copy of the page's own element, in a new place: in a wrap's div, in the div a
+    // note added, or moved into another container. The edit that made it says which.)
+    const made = at !== undefined ? who[at].op : earlier.get(c);
+    const root = el === C.copies.get(c); // (the div, or the node the edit moved, itself)
+    if (x.kind === "duplicate") return; // the new operation has its own structural kind
+    if (made.wrap) {
+      x.wrap = true;
+      if (root) x.wrapper = true;
+    } else if (root && (made.into || made.insert)) x.wrapper = true; // (no copy: the node itself)
   });
   const seen = [...before.rects, ...after.rects].filter((r) => r.w > 0 && r.h > 0);
   const bounds = union(seen);

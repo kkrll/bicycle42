@@ -98,6 +98,35 @@ function keepVariant(g) {
   Notes.openCard();
 }
 
+// Shortlist only within this wrapper. A new group with the same name starts fresh.
+const favourites = new WeakMap();
+function pinned(g) {
+  return g.options.filter((o) => o.k !== "0" && favourites.get(g.el)?.has(o.k)).map((o) => o.k);
+}
+
+function togglePin(g) {
+  const key = V.choice[g.id];
+  if (key === "0") return;
+  const keys = new Set(pinned(g));
+  if (keys.has(key)) keys.delete(key);
+  else keys.add(key);
+  favourites.set(g.el, keys);
+  active();
+}
+
+function moreVariants(g) {
+  if (S.pending || S.card || Notes.hasDraft()) return;
+  const pins = pinned(g);
+  const count = 5 - pins.length;
+  if (count < 1) return;
+  S.sel = [g.el];
+  Notes.setTemplate(null);
+  Notes.textarea.value = `For ${g.id}, keep the original (0)${pins.length ? " and " + (pins.length === 1 ? "variant " : "variants ") + pins.join(", ") : ""} unchanged. ` +
+    `Replace the other options with ${count} new ${count === 1 ? "variant" : "variants"}, from subtle to bold. ` +
+    "Keep the same data-b42-variants wrapper and numbers 0–5. Update data-b42-label for each new option.";
+  Notes.openCard();
+}
+
 function makeVariantBar() {
   const bar = /** @type {any} */ (document.createElement("div")); // (it carries its group, as _group)
   bar.className = "vbar";
@@ -118,6 +147,8 @@ function makeVariantBar() {
   keep.className = "vkeep";
   // Both arrows lead, so they stay put while the label's width changes from variant to variant.
   bar.append(button("chevron-left", "Previous variant", (g) => chooseVariant(g, -1)), button("chevron-right", "Next variant", (g) => chooseVariant(g, 1)), name, keep);
+  bar._pin = button("☆", "Pin this variant for the next round", togglePin);
+  bar._more = button("+5", "Create five more variants", moreVariants);
   return bar;
 }
 
@@ -125,6 +156,10 @@ function makeVariantBar() {
 function nameBar(bar, states) {
   if (bar._states === states) return;
   bar._states = states;
+  if (states) {
+    bar._pin.remove();
+    bar._more.remove();
+  } else bar.append(bar._pin, bar._more);
   const [prev, next, , keep] = bar.children;
   const thing = states ? "state" : "variant";
   for (const [b, title] of [[prev, `Previous ${thing}`], [next, `Next ${thing}`]]) {
@@ -146,13 +181,30 @@ export function drawVariants(capturing) {
     const at = g.options.findIndex((o) => o.k === V.choice[g.id]);
     const o = g.options[at];
     const r = rectOf(o && o.el.isConnected ? o.el : g.el);
-    const x = Math.round(Math.min(Math.max(8, r.x), window.innerWidth - 220));
+    const pins = g.states ? [] : pinned(g);
+    const busy = S.pending || S.card || Notes.hasDraft();
+    const x = Math.round(Math.max(8, r.x));
     const y = Math.round(r.y - 34 < 8 ? r.y + r.h + 6 : r.y - 34);
-    const drawn = `${g.id}|${at}|${g.options.length}|${o?.label}|${x}|${y}`;
+    const drawn = `${g.id}|${at}|${g.options.length}|${o?.label}|${x}|${y}|${window.innerWidth}|${pins.join(",")}|${busy}|${g.states}|${o?.k}`;
     if (bar._drawn === drawn) return;
     bar._drawn = drawn;
-    bar.querySelector(".vname").textContent = `${at + 1} of ${g.options.length}${o?.label ? ` · ${o.label}` : ""}`;
-    bar.style.transform = `translate(${x}px, ${y}px)`;
+    // /variants numbers the original zero. Match the numbers in Keep and the next-round note.
+    const numbered = !g.states && g.options.every((option, i) => option.k === String(i));
+    const position = numbered ? (at === 0 ? "Original" : `${at} of ${g.options.length - 1}`) : `${at + 1} of ${g.options.length}`;
+    bar.querySelector(".vname").textContent = position + (o?.label && !(numbered && at === 0) ? ` · ${o.label}` : "");
+    if (!g.states) {
+      const pin = pins.includes(o?.k);
+      bar._pin.textContent = pin ? "★" : "☆";
+      bar._pin.setAttribute("aria-pressed", String(pin));
+      bar._pin.disabled = o?.k === "0" || (!pin && pins.length >= 5);
+      bar._pin.title = o?.k === "0" ? "The original is always kept" : `${pin ? "Unpin" : "Pin"} variant ${o?.k} for the next round`;
+      const n = Math.max(0, 5 - pins.length);
+      bar._more.textContent = `+${n}`;
+      bar._more.disabled = !!busy || !n;
+      bar._more.title = busy ? "Finish the open note first" : !n ? "Unpin a variant to make room" :
+        `Keep the original${pins.length ? " and " + pins.join(", ") : ""} and request ${n} new options`;
+    }
+    bar.style.transform = `translate(min(${x}px, calc(100vw - 100% - 8px)), ${y}px)`;
   });
 }
 

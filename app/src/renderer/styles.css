@@ -2064,6 +2064,15 @@ details[open] > summary > .caret {
   opacity: 1;
 }
 
+.place-zed {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.place-zed + .place-settings {
+  margin-left: 0;
+}
+
 .place-settings {
   margin-left: auto;
   color: var(--muted);
@@ -3271,6 +3280,13 @@ details[open] > summary > .caret {
   height: 28px;
   padding: 0 8px;
   background: var(--surface);
+}
+
+.change-acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .path {

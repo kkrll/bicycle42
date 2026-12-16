@@ -1,5 +1,5 @@
 import { S, send, VERSION } from "./state.js";
-import { vp } from "./page.js";
+import { pick, vp } from "./page.js";
 import { restoreDraft } from "./draft.js";
 import * as Notes from "./notes/api.js";
 import { finishCapture, refuseCapture } from "./sent.js";
@@ -8,8 +8,8 @@ import * as Canvas from "./canvas/api.js";
 import { forced as statesForced } from "./canvas/states.js";
 import * as Motion from "./motion/api.js";
 import { hostMode, retellMode } from "./mode.js";
-import { hostAct, setHosted } from "./panel.js";
-import { blockIfActive, endPeek, hostPeek, isOurs, keptFromPage, LEFT_FOR_US, leftForUs, onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, OURS_ONLY, oursOnly, setEnabled, setPins, TYPED_IN_OURS, typedInOurs } from "./input.js";
+import { hostAct, hosted, setHosted } from "./panel.js";
+import { block, blockIfActive, endPeek, hostPeek, isOurs, keptFromPage, LEFT_FOR_US, leftForUs, onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, OURS_ONLY, oursOnly, setEnabled, setPins, TYPED_IN_OURS, typedInOurs } from "./input.js";
 import { active, kick, moved } from "./render.js";
 import { setDevice } from "./device.js";
 import * as Hover from "./hover.js";
@@ -133,6 +133,18 @@ function mount() {
   (document.head || document.documentElement).appendChild(cursorStyle);
 
   const opts = { capture: true, passive: false };
+  window.addEventListener("contextmenu", (e) => {
+    if (!e.isTrusted || !S.enabled || S.peek || S.pending || !Canvas.on() || !hosted("canvas") || Canvas.inEdit(e)) return;
+    if (isOurs(e) && !Canvas.zoneOf(e)) return;
+    const el = pick(e.clientX, e.clientY);
+    if (!el) return;
+    block(e);
+    Canvas.closePop();
+    Canvas.select(el);
+    // Publish the right-clicked selection before its menu can invoke the shortcut.
+    Canvas.hostView();
+    send({ type: "element-menu" });
+  }, opts);
   window.addEventListener("pointerdown", onPointerDown, opts);
   window.addEventListener("pointermove", onPointerMove, opts);
   window.addEventListener("pointerup", onPointerUp, opts);

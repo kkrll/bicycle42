@@ -77,6 +77,9 @@ export type Target = {
   attrs?: Record<string, string>
 }
 
+/** How a container lays out its children: what a move says of the parent it moves into. */
+export type Layout = "flex-row" | "flex-column" | "grid" | "block"
+
 /** One canvas-mode edit: something the reviewer did to a real element of the page by dragging,
  *  typing or deleting, or by writing CSS for it in the inspector. Absolute (a target value, not a
  *  delta). The agent makes it real in code. A note carries at most 40.
@@ -84,7 +87,10 @@ export type Target = {
  *  The inspector reports everything set on one element as a single "style" edit (`css` and
  *  `changes`), sizes and spacing set by dragging included; "resize", "gap", "padding" and "margin"
  *  are the older, one-property form of the same and are still read. The overlay sends "style",
- *  "class", "move", "text" and "hide". */
+ *  "class", "move", "text", "hide" and "duplicate": the last one is every edit that changes the
+ *  page's structure, a copy of an element (nothing more said), a wrap of one element or of a group
+ *  of them (`wrap`, `group`), an element moved into another container (`into`), or a new empty div
+ *  in one (`insert`). */
 export type Edit = {
   kind: "move" | "resize" | "gap" | "padding" | "margin" | "text" | "hide" | "style" | "class" | "duplicate"
   /** The edited element (for gap: the parent whose gap changed). */
@@ -104,8 +110,8 @@ export type Edit = {
   /** style only: each property set, with its computed value before and after, and the page's
    *  variables (design tokens) its value was set with: `["--space-4"]` for `gap: var(--space-4)`. */
   changes?: Array<{ prop: string; from: string; to: string; tokens?: string[] }>
-  /** move only. */
-  parent?: { selector: string; label: string; layout: "flex-row" | "flex-column" | "grid" | "block" }
+  /** move only: where it went, and how that parent lays out its children. */
+  parent?: { selector: string; label: string; layout: Layout }
   /** 0-based among element siblings. */
   fromIndex?: number
   toIndex?: number
@@ -118,11 +124,25 @@ export type Edit = {
   copyOf?: number
   /** The element is in a copy that an earlier note asked for: the label of what it copies. */
   inCopy?: string
+  /** Which structural edit produced the preview in an earlier note. */
+  priorKind?: "insert" | "move" | "wrap" | "copy"
   /** On a "duplicate" edit: it is a wrap (the element in a new div, where it is; no second one).
    *  On another edit with `copyOf` or `inCopy`: that copy is a wrap's div. */
   wrap?: true
-  /** With `wrap`, on an edit that is not the wrap: the element is the new div itself. */
+  /** With `wrap`, on an edit that is not the wrap: the element is the new div itself (or, with
+   *  `into` or `insert`, the element moved, or the div added). */
   wrapper?: true
+  /** duplicate only: the wrap is of several elements, not one: their metas, the edit's own first
+   *  (so the whole group is named once). One new div goes around all of them, where they are. */
+  group?: Array<{ selector: string; tag: string; label: string; component?: string; repeated?: number }>
+  /** duplicate only: no copy is made; the element goes into this container, as its last child.
+   *  `createdBy`: the container is the div the "duplicate" edit at this index (0-based, in the
+   *  same note: an `insert`, or a wrap) made, so it is in no code yet and its selector names
+   *  nothing there. */
+  into?: { selector: string; label: string; layout: Layout; createdBy?: number; nested?: true; priorKind?: Edit["priorKind"]; priorLabel?: string }
+  /** duplicate only: no copy is made; a new, empty <div> goes into this element (its meta is the
+   *  container's, not what is copied), as its last child. */
+  insert?: true
   /** text only, on an element with elements inside (`Read the <a>docs</a> first`): `from` and `to`
    *  are one run of its own words, the one right after the child with this label… */
   textAfter?: string
@@ -264,6 +284,7 @@ export type PageMessage =
   /** The mode or the brush changed (also sent after every "state"). The host has the switch for
    *  both; the layer has none. */
   | { type: "mode"; mode: Mode; brush: boolean; /** Edit's unsent edits, in whatever mode. */ edits?: number }
+  | { type: "element-menu" }
   /** The current unsent work, debounced; null when there is none. */
   | { type: "draft"; draft: Draft | null }
   /** Submitted. The card is hidden; outlines and strokes stay drawn until "captured". */

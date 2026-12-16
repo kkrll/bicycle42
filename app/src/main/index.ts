@@ -11,6 +11,7 @@ import { accelerator } from "../shared/keys"
 import type { Shortcut } from "../shared/types"
 import { timing as acpTiming, type Transport } from "./acp"
 import { createBoard, type BoardKey } from "./board"
+import { openZed } from "./zed"
 import { createCore } from "./core"
 import { createExtensions } from "./extensions"
 import { createPage, holdDownloadsIn, type PageView, zoomKeyOf } from "./page"
@@ -67,6 +68,7 @@ let updater: Updater | undefined
 const RELEASES = "https://github.com/kkrll/bicycle42/releases"
 
 const core = createCore({
+  openZed,
   dataDir: app.getPath("userData"),
   capture: (kind) => extensions.press(kind),
   uncapture: (kind) => extensions.unload(kind),
@@ -170,6 +172,7 @@ function menu() {
           { type: "separator" },
           item("Reload the Page", "CmdOrCtrl+R", run("reload")),
           item("Copy the Page's Address", "CmdOrCtrl+Shift+C", copyPageUrl),
+          item("Open in Zed", accelerator("zed"), toWindow("zed")),
           item("Board: Phone and Desktop, Light and Dark", accelerator("board"), toWindow("board")),
           item("Go to the Address", "CmdOrCtrl+L", toWindow("focus-url")),
           { type: "separator" },

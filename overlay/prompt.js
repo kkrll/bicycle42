@@ -204,6 +204,34 @@ const LAYOUT = { "flex-row": "flex row", "flex-column": "flex column", grid: "gr
 /** A selector or component name goes in bare, as in the Elements list, but never over a line break. */
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").slice(0, 300);
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** `"a", "b" and "c"`. */
+const andList = (xs) => (xs.length > 2 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs.join(" and "));
+/** The elements a wrap wraps: its group's metas, the edit's own first, each named once. */
+function wrapGroup(e) {
+  const out = [{ selector: e.selector, tag: e.tag, label: e.label }];
+  for (const g of Array.isArray(e.group) ? e.group : []) {
+    if (!g || typeof g.selector !== "string" || out.some((x) => x.selector === g.selector)) continue;
+    out.push(g);
+  }
+  return out;
+}
+/** Where an edit made in what a structural edit made of the page is: its copy, a wrap's div, the
+ *  div it added, or the element it moved. `wrapper`: the element is that div or node itself. */
+function priorWords(kind, label) {
+  const name = label ? quote(label) : "an element";
+  if (kind === "insert") return `the div an earlier note added to ${name}`;
+  if (kind === "move") return `${name} moved by an earlier note`;
+  if (kind === "wrap") return `the div an earlier note wrapped ${name} in`;
+  return `the copy of ${name} an earlier note asked for`;
+}
+
+function madeWords(e, made, at) {
+  const how = e.wrapper ? "the" : "in the";
+  if (made.insert) return `${how} div added by edit ${at}`;
+  if (made.into) return `${how} element moved by edit ${at}`;
+  if (made.wrap) return `${how} new div of edit ${at}`;
+  return `in the copy made by edit ${at}`;
+}
 
 /** One canvas edit as a sentence: `Moved "Card · Pricing" to before "Card · Features" in "Section · Plans" (flex row).` */
 export function editWords(e) {
@@ -229,9 +257,27 @@ export function editWords(e) {
         e.textAfter ? ` (its words after ${quote(e.textAfter)}; what is inside it stays)` : e.textBefore ? ` (its words before ${quote(e.textBefore)}; what is inside it stays)` : ""}.`;
     case "hide":
       return `Removed ${el}.`;
-    case "duplicate":
-      if (e.wrap) return `Wrapped ${el} in a new div: put a <div> around it, where it is.`;
+    case "duplicate": {
+      if (e.insert) return `Added an empty div to ${el}, as its last child: put a new <div> at the end of it.`;
+      if (e.into) {
+        // (a div the note itself added: it has no name in the code to give, only the edit that made it)
+        const parent = Number.isInteger(e.into.createdBy) ? `the element created by edit ${e.into.createdBy + 1}`
+          : e.into.priorKind ? priorWords(e.into.priorKind, e.into.priorLabel) : "";
+        if (parent) {
+          const destination = e.into.nested ? `${quote(e.into.label || e.into.selector)} inside ${parent}` : parent;
+          return `Moved ${el} into ${destination}, as its last child.`;
+        }
+        const layout = LAYOUT[e.into.layout];
+        return `Moved ${el} into ${quote(e.into.label || e.into.selector)}${layout ? ` (${layout})` : ""}, as its last child.`;
+      }
+      if (e.wrap) {
+        const group = wrapGroup(e);
+        if (group.length > 1)
+          return `Wrapped ${andList(group.map((g) => quote(g.label || g.tag || g.selector)))} in a new div: put a <div> around them, where they are.`;
+        return `Wrapped ${el} in a new div: put a <div> around it, where it is.`;
+      }
       return `Duplicated ${el}: add a copy of it right after it.`;
+    }
     case "style": {
       const changes = changesOf(e);
       if (!changes.length) return `Styled ${el}.`;
@@ -258,8 +304,18 @@ function editShort(e) {
       return `reworded ${el}`;
     case "hide":
       return `removed ${el}`;
-    case "duplicate":
-      return e.wrap ? `wrapped ${el}` : `duplicated ${el}`;
+    case "duplicate": {
+      if (e.insert) return `added a div to ${el}`;
+      if (e.into)
+        return Number.isInteger(e.into.createdBy)
+          ? `moved ${el} into the div of edit ${e.into.createdBy + 1}`
+          : `moved ${el} into ${quote(e.into.label || e.into.selector, 32)}`;
+      if (e.wrap) {
+        const n = wrapGroup(e).length;
+        return n > 1 ? `wrapped ${n} in a div` : `wrapped ${el}`;
+      }
+      return `duplicated ${el}`;
+    }
     case "style":
       return `styled ${el}`;
     case "class":
@@ -474,7 +530,14 @@ export function notePrompt(note, n, opts = {}) {
       const where = [oneLine(e.selector)];
       if (e.component) where.push(`<${oneLine(e.component)}>`);
       if (e.repeated > 1) where.push(`one of ${e.repeated} alike`);
-      if (Number.isInteger(e.copyOf) && e.copyOf !== i && note.edits[e.copyOf]?.kind === "duplicate") where.push(e.wrapper ? `the new div of edit ${e.copyOf + 1}` : note.edits[e.copyOf].wrap ? `in the new div of edit ${e.copyOf + 1}` : `in the copy made by edit ${e.copyOf + 1}`);
+      // A structural edit is about more than its own element: a group's others, the container an
+      // element goes into. (Its own element is named once: the group's first is the edit's own.
+      // A container the note itself added has no selector in the code: the sentence names it.)
+      if (e.wrap) for (const g of wrapGroup(e).slice(1)) where.push(oneLine(g.selector));
+      else if (e.into && !Number.isInteger(e.into.createdBy) && !e.into.priorKind) where.push(`into ${oneLine(e.into.selector)}`);
+      const made = Number.isInteger(e.copyOf) && e.copyOf !== i ? note.edits[e.copyOf] : undefined;
+      if (made?.kind === "duplicate") where.push(madeWords(e, made, e.copyOf + 1));
+      else if (typeof e.inCopy === "string" && e.priorKind) where.push((e.wrapper ? "" : "in ") + priorWords(e.priorKind, e.inCopy));
       else if (typeof e.inCopy === "string" && e.wrap) where.push(`${e.wrapper ? "the new div" : "in the new div"} an earlier note wrapped ${e.inCopy ? quote(e.inCopy) : "an element"} in`);
       else if (typeof e.inCopy === "string") where.push(e.inCopy ? `in the copy of ${quote(e.inCopy)} an earlier note asked for` : "in a copy an earlier note asked for");
       const at = `[${where.join(", ")}]`;

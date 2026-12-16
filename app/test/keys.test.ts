@@ -73,3 +73,11 @@ test("the takes' number keys: 0..count, no ⌘, Ctrl or alt, and Space is not 0"
   // A layout whose digits are shifted (AZERTY): shift+& is "1".
   for (const e of both("1", "Digit1", { shift: true })) assert.equal(takeNumber(e, 3), 1)
 })
+
+test("the Zed shortcut is distinct from Edit in the page and the window", () => {
+  for (const mac of [true, false]) {
+    const mod = mac ? "meta" : "control"
+    for (const e of both("O", "KeyO", { mod, shift: true })) assert.equal(keyOf(e, mac), "zed")
+    for (const e of both("o", "KeyO", { mod })) assert.equal(isKey("zed", e, mac), false)
+  }
+})

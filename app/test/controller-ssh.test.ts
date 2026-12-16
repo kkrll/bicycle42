@@ -49,9 +49,10 @@ function boot(opts: { bind?: { there: string; here: string } } = {}) {
   const command = `"${process.execPath}" "${path.join(__dirname, "acp-agent.cjs")}" "${state}"`
   const quiet = { log: console.log, warn: console.warn, error: console.error }
   if (!process.env.V) console.log = console.warn = console.error = () => {}
+  const opened: unknown[][] = []
   const shells: TestShell[] = []
   const shell = () => {
-    const s = testShell(h.data)
+    const s = testShell(h.data, { openZed: async (...args) => void opened.push(args) })
     shells.push(s)
     return s
   }
@@ -67,6 +68,7 @@ function boot(opts: { bind?: { there: string; here: string } } = {}) {
   }
   return {
     h,
+    opened,
     repo,
     cmd,
     snap,
@@ -673,6 +675,33 @@ test("the agent's own loopback however it is written (IPv4-mapped IPv6) is that 
   } finally {
     delete process.env.B42_FAKE_SITE
     site.close()
+    await t.close()
+  }
+})
+
+test("Open in Zed resolves a file on the selected SSH computer and invokes the local launcher", async () => {
+  const t = boot()
+  try {
+    await t.ready()
+    const file = path.join(t.repo, "Offer.tsx")
+    fs.writeFileSync(file, "export function Offer() {}")
+    await t.cmd("openInZed")
+    await t.cmd("openInZed", { file: "Offer.tsx", line: 1, column: 8 })
+    assert.deepEqual(t.opened, [[t.repo, "dev-box", undefined, undefined, undefined], [t.repo, "dev-box", fs.realpathSync(file), 1, 8]])
+    await assert.rejects(t.cmd("openInZed", { file: "../elsewhere" }), /outside/)
+    assert.equal(await t.cmd("openInZed", { sources: [{ file: "generated.css" }] }), false)
+    assert.equal(t.opened.length, 2)
+    assert.equal(await t.cmd("openInZed", { sources: [{ file: "missing" }, { file: "Offer.tsx", line: 8 }] }), true)
+    assert.equal(t.opened.at(-1)?.[3], 8)
+    execFileSync("git", ["init", "-q", t.repo])
+    const sub = path.join(t.repo, "web")
+    fs.mkdirSync(sub)
+    fs.writeFileSync(path.join(sub, "Card.tsx"), "")
+    await t.cmd("setDirectory", sub)
+    await t.cmd("openInZed", { file: "web/Card.tsx", repo: true })
+    assert.equal(t.opened.at(-1)?.[2], fs.realpathSync(path.join(sub, "Card.tsx")))
+    await assert.rejects(t.cmd("openInZed", { file: "Offer.tsx", repo: true }), /outside/)
+  } finally {
     await t.close()
   }
 })

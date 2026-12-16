@@ -1,5 +1,5 @@
 import { C } from "./state.js";
-import { elOf, freshStamp, meta, STAMP, stampSel } from "./stamps.js";
+import { elOf, freshStamp, meta, STAMP, stampOf, stampSel } from "./stamps.js";
 import { commit } from "./batch.js";
 import { flash } from "./bar.js";
 import { select } from "./select.js";
@@ -38,37 +38,58 @@ export function syncCopies() {
   for (const [rs, op] of want) {
     let node = C.copies.get(rs);
     const src = elOf(op.rs);
-    if (node && node.isConnected && (!src || node.parentElement === src.parentElement)) continue;
-    if (!src || !src.parentElement || src === hostEl) continue;
+    // (where the copy goes: in the destination for a move or an insert, else beside its source)
+    const home = op.into ? elOf(op.into.rs) : op.insert ? src : src && src.parentElement;
+    if (node && node.isConnected && (!home || node.parentElement === home)) continue;
+    if (!src || !home || src === hostEl || home === hostEl || !src.parentElement) continue;
+    const members = op.wrap ? (op.group || [op]).map((g) => elOf(g.rs)) : [];
+    if (members.some((m) => !m)) continue; // (a group comes back whole, or not yet)
     if (!node) {
-      node = src.cloneNode(true);
-      const id = /^\[data-b42e="([a-z0-9]+)"\]$/.exec(rs)[1];
-      for (const x of node.querySelectorAll(`[${STAMP}]`)) x.removeAttribute(STAMP);
-      // (Ids are the source's: two of one would make #id name both, and its edits land on the
-      // copy too. Radios keep a group of their own, or a checked one unchecks the source's.)
-      for (const x of [node, ...node.querySelectorAll("[id]")]) x.removeAttribute("id");
-      for (const x of node.querySelectorAll("input[type=radio][name]")) x.setAttribute("name", `${x.getAttribute("name")}~${id}`);
-      node.removeAttribute("contenteditable");
-      if (op.wrap) {
-        // A wrap: the copy is a new div with the element's copy in it (the element itself is
-        // hidden by its batch's rule while the wrap is on: apply.js). The page's own node is not
-        // moved: a framework that renders the page would lose it, or put it back.
-        node.removeAttribute(STAMP);
-        const box = document.createElement("div");
-        box.append(node);
-        node = box;
-      }
+      const id = stampOf(rs);
+      if (op.insert) node = document.createElement("div");
+      else if (op.wrap) {
+        // A wrap: the copy is a new div with copies of the elements in it (they are hidden by
+        // their batch's rule while the wrap is on: apply.js). The page's own nodes are not
+        // moved: a framework that renders the page would lose them, or put them back.
+        node = document.createElement("div");
+        members.forEach((m, k) => {
+          const c = cleanClone(m, id);
+          c.setAttribute(MEMBER, String(k));
+          node.append(c);
+        });
+      } else node = cleanClone(src, id);
       node.setAttribute(STAMP, id);
       C.copies.set(rs, node);
       mine.add(node);
     }
-    let at = src;
-    while (at.nextElementSibling && mine.has(at.nextElementSibling)) at = at.nextElementSibling;
-    at.after(node);
+    if (op.into || op.insert) home.append(node);
+    else {
+      let at = members.length ? members[members.length - 1] : src;
+      while (at.nextElementSibling && mine.has(at.nextElementSibling)) at = at.nextElementSibling;
+      at.after(node);
+    }
     C.found.set(rs, node);
     changed = true;
   }
   return changed;
+}
+
+/** On a wrap's copy of one of its elements: which of them (`[data-b42w="k"]`). */
+export const MEMBER = "data-b42w";
+
+/** An element as the page shows it now, to put in as a copy: no stamps, no ids, its radios in a
+ *  group of their own. (Ids are the source's: two of one would make #id name both, and its edits
+ *  land on the copy too. A checked radio would uncheck the source's.) */
+function cleanClone(src, id) {
+  const node = /** @type {Element} */ (src.cloneNode(true));
+  for (const x of [node, ...node.querySelectorAll(`[${STAMP}], [${MEMBER}]`)]) {
+    x.removeAttribute(STAMP);
+    x.removeAttribute(MEMBER);
+  }
+  for (const x of [node, ...node.querySelectorAll("[id]")]) x.removeAttribute("id");
+  for (const x of node.querySelectorAll("input[type=radio][name]")) x.setAttribute("name", `${x.getAttribute("name")}~${id}`);
+  node.removeAttribute("contenteditable");
+  return node;
 }
 
 /** The copy an element is, or is inside: its stamp, or "". */
@@ -113,6 +134,71 @@ export function wrapSel() {
   }
 }
 
+// ── structure: a group in a new div, a move into another element, an empty div put in ──────
+// Each is a "duplicate" edit too, so undo, the batch's list, Delete on what it made, a hidden
+// batch and a restored draft treat it as they treat a copy. The page's own nodes stay where they
+// are: what shows is a copy (and the originals hidden by the batch's rule, apply.js).
+//  - group: `wrap` with `group`, every element's meta in page order (the first is the edit's own);
+//  - move:  `into`, the meta of the element the copy is put last in; the element is hidden;
+//  - insert: `insert`; the edit's meta is of the element the new, empty div is put last in.
+
+const NO_DIV = /^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/;
+const NO_KIDS = /^(IMG|INPUT|TEXTAREA|SELECT|BR|HR|AREA|BASE|COL|EMBED|IFRAME|LINK|META|PARAM|SOURCE|TRACK|WBR|VIDEO|AUDIO|CANVAS|SVG|PICTURE|OBJECT|SCRIPT|STYLE|TEMPLATE|OPTION)$/i;
+const fixed = (el) => !el || el === document.body || el === hostEl || !el.parentElement || el.parentElement === document.documentElement;
+const inSvg = (el) => !!el && el.namespaceURI !== "http://www.w3.org/1999/xhtml";
+
+/** Push one structural edit, apply it, select what it made. */
+function add(op, msg) {
+  C.draft.B.ops.push(op);
+  commit(); // (applyAll makes the node)
+  const node = C.copies.get(op.copy);
+  if (!node || !node.isConnected) return null;
+  select(node);
+  if (msg) flash(msg);
+  return node;
+}
+
+/** The elements in a new div, where they are, and the div selected. They must be siblings next
+ *  to one another (in any order: they are put in page order). The div made, or null. */
+export function groupSelection(elements) {
+  const els = [...new Set(elements || [])].filter(Boolean);
+  if (!els.length) return null;
+  const parent = els[0].parentElement;
+  if (els.some((el) => fixed(el) || inSvg(el))) return flash("This element can't be wrapped"), null;
+  if (els.some((el) => el.parentElement !== parent)) return flash("Only elements side by side in one parent can be grouped"), null;
+  const bad = els.find((el) => NO_DIV.test(el.tagName));
+  if (bad) return flash(`A <${bad.localName}> can't sit in a div`), null;
+  const previews = new Set(C.copies.values());
+  if (els.some((el) => previews.has(el))) return flash("Group original elements before duplicating or moving them"), null;
+  const kids = [...parent.children].filter((c) => !C.wrapped.has(c) && !previews.has(c) && !C.stage.has(c));
+  const at = els.map((el) => kids.indexOf(el)).sort((a, b) => a - b);
+  if (at[0] < 0 || at[at.length - 1] - at[0] !== at.length - 1) return flash("Only elements side by side can be grouped"), null;
+  const group = at.map((i) => meta(kids[i]));
+  /** @type {any} */
+  const op = { kind: "duplicate", wrap: true, ...group[0], copy: stampSel(freshStamp()) };
+  if (group.length > 1) op.group = group;
+  return add(op, `${group.length > 1 ? `${group.length} elements` : "Wrapped"} in a div · Delete on the div unwraps`);
+}
+
+/** The element put last in another one: its copy there, it hidden where it was. The copy, or null. */
+export function moveInto(src, dest) {
+  if (!src || !dest) return null;
+  if (fixed(src) || inSvg(src) || inSvg(dest) || dest === hostEl) return flash("This element can't be moved"), null;
+  if (src === dest || src.contains(dest)) return flash("An element can't go inside itself"), null;
+  if (NO_KIDS.test(dest.tagName)) return flash(`A <${dest.localName}> can't hold other elements`), null;
+  if (src.parentElement === dest && dest.lastElementChild === src) return flash("It is the last one in there already"), null;
+  const op = { kind: "duplicate", ...meta(src), into: meta(dest), copy: stampSel(freshStamp()) };
+  return add(op, "Moved · Delete on it puts it back");
+}
+
+/** A new, empty div put last in an element, and selected. The div, or null. */
+export function insertDiv(parent) {
+  if (!parent || parent === hostEl || parent === document.documentElement || inSvg(parent)) return flash("A div can't go in here"), null;
+  if (NO_KIDS.test(parent.tagName) || /^(TABLE|TBODY|THEAD|TFOOT|TR|UL|OL|SELECT|DL)$/.test(parent.tagName)) return flash(`A <${parent.localName}> can't hold a div`), null;
+  const op = { kind: "duplicate", insert: true, ...meta(parent), copy: stampSel(freshStamp()) };
+  return add(op, "New div · Delete on it takes it out");
+}
+
 /** Take out of the unsent batch what is in the given copies: the edits made in them, and the
  *  copies made of them or of something in them (and so on). For a copy deleted, and for one that
  *  goes with its note: left in, such an edit would be found again by a place that is no more.
@@ -129,7 +215,7 @@ export function dropInside(rss) {
   for (let more = true; more; ) {
     more = false;
     for (const o of B.ops)
-      if (o.kind === "duplicate" && !gone.has(o.copy) && inside(o.rs)) {
+      if (o.kind === "duplicate" && !gone.has(o.copy) && (inside(o.rs) || (o.into && inside(o.into.rs)) || (o.group || []).some((g) => inside(g.rs)))) {
         gone.add(o.copy);
         more = true;
       }

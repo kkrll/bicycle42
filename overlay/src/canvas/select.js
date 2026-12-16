@@ -1,3 +1,4 @@
+import { clearStructure } from "./structure.js";
 import { pick, rectOf } from "../page.js";
 import { C, num } from "./state.js";
 import { meta, stableSel } from "./stamps.js";
@@ -13,6 +14,7 @@ import { hostEl } from "../mount.js";
 
 // ── selection and its geometry ──────────────────────────────────────────────────────────────
 export function select(el) {
+  clearStructure();
   el = sourceOf(el); // (a node of a states copy is the element's own)
   if (C.typeTimer) commit();
   hush();

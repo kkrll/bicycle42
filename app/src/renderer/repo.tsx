@@ -111,6 +111,15 @@ export function RepoBar(props: { onOpen?: () => void }) {
                     {f.status === "added" ? "A" : f.status === "deleted" ? "D" : "M"}
                   </span>
                   <bdi class="repo-file">{f.file}</bdi>
+                  <button
+                    class="icon-btn small repo-open"
+                    disabled={f.status === "deleted"}
+                    title="Open in Zed"
+                    aria-label={`Open ${f.file} in Zed`}
+                    onClick={() => act("openInZed", { file: f.file, repo: true })}
+                  >
+                    <Icon name="external" />
+                  </button>
                   <Show
                     when={!f.uncounted}
                     fallback={<span class="counts repo-uncounted">{f.uncounted}</span>}

@@ -1,4 +1,4 @@
-import { kindName, line, treeName } from "../page.js";
+import { component, kindName, line, treeName } from "../page.js";
 import { C, clean, COMPUTED, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { entry } from "./stamps.js";
 import { problems, setDecl, supports, topProps } from "./css.js";
@@ -8,13 +8,15 @@ import { submitCanvas } from "./send.js";
 import { cvWalk, hideSel, select } from "./select.js";
 import { staging, toggleStates } from "./states.js";
 import * as Hover from "../hover.js";
-import { draftCopy, dropCopy, duplicateSel, wrapSel } from "./copies.js";
+import { draftCopy, dropCopy, duplicateSel, insertDiv } from "./copies.js";
+import { cancelStructure, chooseElement, moving, range, startMove, wrapSelection } from "./structure.js";
 import { editRows, removeEdit } from "./edits.js";
 import { elOf, STAMP, stampSel } from "./stamps.js";
 import { drawBar, flash, hush, sentStatus } from "./bar.js";
 import { draftChanged } from "../draft.js";
 import { buildRows, dropRows, rowParts, T, toggleRow, treeKey } from "./tree.js";
 import { sizeOf, tokenMatch, tokensOf } from "./tokens.js";
+import { sourcesOf } from "./sources.js";
 import { moveTo } from "./drag.js";
 import { setMode } from "../mode.js";
 import { hosted, onAct, putView } from "../panel.js";
@@ -67,6 +69,7 @@ const H = {
   marks: null, // the batch's marks the tree and the header were read with
   batch: null, // the footer
   listKey: "", list: [], // the list of the unsent edits, and the batch it was made for
+  srcs: [], srcEl: null, srcDom: -1, srcAt: 0, // where the selection is written, and what it was read for
 };
 
 /** Plain data that says the same (what a view is made of: arrays, objects, strings, numbers). */
@@ -140,14 +143,15 @@ const pretty = (v) =>
 
 const FULL = "This element's styles are full: shorten them first";
 
-const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch", "states", "held"];
+const FIELDS = ["force", "sel", "global", "classes", "css", "sheet", "computed", "tokens", "tree", "hover", "batch", "states", "held", "sources", "range", "moving"];
 
 /** The mode is left: the elements kept here to tell what changed are let go, with the tree's
  *  rows (as those, they would keep what the page throws away afterwards). The view that went
  *  stays: it is words and numbers, and what the host has until the mode is back. */
 export function hostOff() {
   dropRows();
-  H.selFor = H.selEl = H.rowEl = H.rows = H.sel = null;
+  H.selFor = H.selEl = H.rowEl = H.rows = H.sel = H.srcEl = null;
+  H.srcs = []; // (with the element let go, "the same element" no longer says the list still holds)
   H.row = -1;
 }
 
@@ -180,6 +184,9 @@ export function hostView() {
   n.batch = batchView();
   n.states = staging();
   n.held = !!el && Hover.held() === el;
+  n.sources = sources(el);
+  n.range = keep(n.range, range.map(idOf));
+  n.moving = moving;
   let v = H.view;
   for (let i = 0; v && i < FIELDS.length; i++) if (n[FIELDS[i]] !== v[FIELDS[i]]) v = null;
   if (!v) H.view = { ...n };
@@ -188,6 +195,21 @@ export function hostView() {
   // every frame, changed or not: putView is the one that knows what the host has, and a host that
   // has just taken the pane gets the whole view from it though nothing here changed.)
   putView("canvas", H.view);
+}
+
+/** Where the selection is written: its component's file, and the files of the page's CSS rules
+ *  that match it (sources.js). Every stylesheet of the page is read for it, so it is worked out
+ *  when the selection changes, and after that only when the DOM changed (a stylesheet swapped, a
+ *  class set) and not oftener than twice a second, or once in two seconds whatever happened: a
+ *  file a moment old is the same file. An empty list, never nothing: a field that went and comes
+ *  back missing would leave the host showing the one before it. */
+function sources(el) {
+  const now = performance.now();
+  if (el === H.srcEl && (domVersion === H.srcDom ? now - H.srcAt < 2000 : now - H.srcAt < 500)) return H.srcs;
+  H.srcEl = el;
+  H.srcDom = domVersion;
+  H.srcAt = now;
+  return (H.srcs = keep(H.srcs, el ? sourcesOf(el, component(el)) : []));
 }
 
 /** The class line. (The attribute as it is now; typing too long to apply never reaches the
@@ -420,7 +442,7 @@ function act(a) {
     }
     case "select": {
       const el = elOfId(a.id);
-      if (el && el !== C.sel) select(el);
+      if (el && (el !== C.sel || range.length || moving)) chooseElement(el, !!a.extend);
       if (el && a.show) el.scrollIntoView({ block: "center", inline: "nearest" });
       break;
     }
@@ -481,8 +503,10 @@ function act(a) {
       break;
     case "escape":
       if (C.list) C.list = false;
-      else if (C.sel) select(null);
-      else setMode("notes");
+      else if (!cancelStructure()) {
+        if (C.sel) select(null);
+        else setMode("notes");
+      }
       break;
     case "hold-hover":
       if (C.sel) Hover.toggleFor(C.sel);
@@ -502,7 +526,13 @@ function act(a) {
       break;
     }
     case "wrap":
-      if (C.sel) wrapSel();
+      if (C.sel) wrapSelection();
+      break;
+    case "insert-div":
+      if (C.sel) insertDiv(C.sel);
+      break;
+    case "move-into":
+      startMove();
       break;
     case "states":
       // (the key S's: the selection alone with its states, or the page back)

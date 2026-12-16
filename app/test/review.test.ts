@@ -4,7 +4,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createReview, pageCss, pageEdits, pageMotion, pageNote, REVIEW_VERSION, type Edit, type PageNote, type Review } from "../src/main/review"
-import { motionLines, noteWords } from "../../overlay/prompt.js"
+import { editWords, motionLines, notePrompt, noteWords } from "../../overlay/prompt.js"
 import type { InboxStatus, NoteStatus } from "../src/shared/types"
 
 let seq = 0
@@ -906,6 +906,88 @@ test("pageEdits: a change keeps the page's variables it was set with, names only
   assert.deepEqual(change(undefined), [{ prop: "gap", from: "16px", to: "24px" }])
 })
 
+test("pageEdits: a structural duplicate is a wrap of a group, a move into a container, or a new div", () => {
+  // A group wrap: the metas of what goes in the one new div, the edit's own first.
+  const A1 = { selector: "main > article:nth-of-type(1)", tag: "article", label: "Card · Free" }
+  const A2 = { selector: "main > article:nth-of-type(2)", tag: "article", label: "Card · Pro", component: "PricingCard" }
+  const A3 = { selector: "main > article:nth-of-type(3)", tag: "article", label: "Card · Scale", repeated: 3 }
+  const GROUP: Edit = { kind: "duplicate", selector: A1.selector, tag: "article", label: A1.label, wrap: true, group: [A1, A2, A3] }
+  assert.deepEqual(pageEdits(JSON.parse(JSON.stringify([GROUP]))), [GROUP])
+  // Its own meta first whatever the page sent, each element once, junk entries dropped.
+  assert.deepEqual(pageEdits([{ ...GROUP, group: [A2, A1, A2, null, { selector: "x\ny" }, { selector: 3 }, A3] }])[0]?.group, [A1, A2, A3])
+  assert.deepEqual(pageEdits([{ ...GROUP, group: [A2] }])[0]?.group, [A1, A2])
+  // A wrap of one element says so the way it always did: no group at all.
+  assert.deepEqual(pageEdits([{ ...GROUP, group: [A1] }]), [{ kind: "duplicate", selector: A1.selector, tag: "article", label: A1.label, wrap: true }])
+  assert.deepEqual(pageEdits([{ ...GROUP, group: "a, b" }])[0]?.group, undefined)
+  assert.deepEqual(pageEdits([{ ...GROUP, wrap: undefined }])[0]?.group, undefined)
+  // As many as a range of the page may hold, its own first.
+  const many = pageEdits([{ ...GROUP, group: Array.from({ length: 60 }, (_, i) => ({ selector: `#g${i}`, tag: "div", label: `Box ${i}` })) }])[0]!.group!
+  assert.equal(many.length, 40)
+  assert.deepEqual(many[0], A1)
+
+  // Moved into another container, as its last child: no copy, and the container's layout.
+  const INTO: Edit = { kind: "duplicate", selector: "#aside > article", tag: "article", label: "Card · Pro", into: { selector: "#grid", label: "Section · Plans", layout: "grid" } }
+  assert.deepEqual(pageEdits(JSON.parse(JSON.stringify([INTO]))), [INTO])
+  assert.equal(pageEdits([{ ...INTO, into: { selector: "#grid", label: "Section · Plans", layout: "diagonal" } }])[0]?.into?.layout, "block")
+  assert.deepEqual(pageEdits([{ ...INTO, into: { label: "Section · Plans" } }]), [])
+  assert.deepEqual(pageEdits([{ ...INTO, into: "the grid" }]), [])
+  // (a move, not a copy: a wrap said too is not one)
+  assert.equal(pageEdits([{ ...INTO, wrap: true }])[0]?.wrap, undefined)
+
+  // A new, empty div in the element itself: its meta is the container's.
+  const INSERT: Edit = { kind: "duplicate", selector: "#plans", tag: "div", label: "Section · Plans", insert: true }
+  assert.deepEqual(pageEdits(JSON.parse(JSON.stringify([INSERT]))), [INSERT])
+  assert.deepEqual(pageEdits([{ ...INSERT, insert: "yes" }]), [{ kind: "duplicate", selector: "#plans", tag: "div", label: "Section · Plans" }])
+  assert.deepEqual(pageEdits([{ ...INSERT, wrap: true }]), [INSERT])
+
+  // An edit made in one of those: the div itself (`wrapper`), or in it.
+  const T = { kind: "text", selector: "#plans > span", tag: "span", label: "Text · Nothing yet", from: "a", to: "b" }
+  assert.deepEqual(pageEdits([INSERT, { ...T, copyOf: 0, wrapper: true }]).map((e) => [e.copyOf, e.wrapper]), [[undefined, undefined], [0, true]])
+  assert.deepEqual(pageEdits([INSERT, { ...T, copyOf: 0 }]).map((e) => [e.copyOf, e.wrapper]), [[undefined, undefined], [0, undefined]])
+  assert.deepEqual(pageEdits([{ ...T, copyOf: 0, wrapper: true }]).map((e) => [e.copyOf, e.wrapper]), [[undefined, undefined]])
+  assert.deepEqual(pageEdits([INSERT, { ...STYLE, copyOf: 0, wrapper: true }]).map((e) => [e.copyOf, e.wrapper]), [[undefined, undefined], [0, true]])
+})
+
+test("a structural duplicate in the prompt: the group named once, the move and the new div said as what they are", () => {
+  const A1 = { selector: "#a", tag: "article", label: "Card · Free" }
+  const A2 = { selector: "#b", tag: "article", label: "Card · Pro" }
+  const A3 = { selector: "#c", tag: "article", label: "Card · Scale" }
+  const GROUP: Edit = { kind: "duplicate", selector: "#a", tag: "article", label: "Card · Free", wrap: true, group: [A1, A2, A3] }
+  const INTO: Edit = { kind: "duplicate", selector: "#b", tag: "article", label: "Card · Pro", into: { selector: "#plans", label: "Section · Plans", layout: "grid" } }
+  const INSERT: Edit = { kind: "duplicate", selector: "#plans", tag: "div", label: "Section · Plans", insert: true }
+  const MOVED: Edit = { kind: "style", selector: "#b", tag: "article", label: "Card · Pro", css: "gap: 8px;", changes: [], copyOf: 1, wrapper: true }
+  const IN_MOVED: Edit = { kind: "style", selector: "#b > h3", tag: "h3", label: "Heading · Pro", css: "color: red;", changes: [], copyOf: 1 }
+  const WRAP_OF_ONE: Edit = { kind: "duplicate", selector: "#a", tag: "article", label: "Card · Free", wrap: true }
+  const COPY: Edit = { kind: "duplicate", selector: "#a", tag: "article", label: "Card · Free" }
+
+  assert.equal(editWords(GROUP), 'Wrapped "Card · Free", "Card · Pro" and "Card · Scale" in a new div: put a <div> around them, where they are.')
+  assert.equal(editWords(WRAP_OF_ONE), 'Wrapped "Card · Free" in a new div: put a <div> around it, where it is.')
+  assert.equal(editWords(COPY), 'Duplicated "Card · Free": add a copy of it right after it.')
+  assert.equal(editWords(INTO), 'Moved "Card · Pro" into "Section · Plans" (grid), as its last child.')
+  assert.equal(editWords(INSERT), 'Added an empty div to "Section · Plans", as its last child: put a new <div> at the end of it.')
+
+  const note = pn({ text: "", edits: [GROUP, INTO, INSERT, MOVED, IN_MOVED] })
+  const prompt = notePrompt(note, 3, {})
+  assert.match(prompt, /^1\. Wrapped "Card · Free", "Card · Pro" and "Card · Scale" in a new div: put a <div> around them, where they are\. \[#a, #b, #c\]$/m)
+  assert.match(prompt, /^2\. Moved "Card · Pro" into "Section · Plans" \(grid\), as its last child\. \[#b, into #plans\]$/m)
+  assert.match(prompt, /^3\. Added an empty div to "Section \u00b7 Plans", as its last child: put a new <div> at the end of it\. \[#plans\]$/m)
+  // CSS on what an edit made: the moved element itself, not a copy of it, and not twice.
+  assert.match(prompt, /^4\. Styled "Card \u00b7 Pro" with this CSS, for that element only: \[#b, the element moved by edit 2\]$/m)
+  assert.match(prompt, /^5\. Styled "Heading \u00b7 Pro" with this CSS, for that element only: \[#b > h3, in the element moved by edit 2\]$/m)
+  assert.doesNotMatch(prompt, /Duplicated "Card · Free"/) // (the group is one edit, not three)
+  // Its one-line name says the same, in as few words.
+  assert.match(noteWords(note), /^5 canvas edits: wrapped 3 in a div, moved "Card · Pro" into "Section · Pla.*/)
+
+  // A container the note's own insert made: named by the edit that made it, and said once.
+  const MADE: Edit[] = [
+    { kind: "duplicate", selector: "#plans", tag: "section", label: "Section · Plans", insert: true },
+    { kind: "duplicate", selector: "#offer", tag: "article", label: "Card · Offer", into: { selector: "#plans > div", label: "Block", layout: "block", createdBy: 0 } },
+  ]
+  const made = pn({ text: "", edits: MADE })
+  assert.match(notePrompt(made, 4, {}), /^2\. Moved "Card · Offer" into the element created by edit 1, as its last child\. \[#offer\]$/m)
+  assert.match(noteWords(made), /moved "Card · Offer" into the div of edit 1/)
+})
+
 test("pageEdits: malformed style and class edits are dropped, bad changes are dropped from good ones", () => {
   for (const bad of [
     { ...STYLE, css: "", changes: [] },
@@ -1088,4 +1170,27 @@ test("a note held in the app: it waits with no conversation, goes when its lane 
   assert.equal(r.retry(b)?.status, "sending")
   r.hold(b)
   assert.equal(r.next("main")?.id, b)
+})
+
+test("a move into a newly inserted div still points to its edit after validation", () => {
+  const insert = { kind: "duplicate", selector: "#plans", tag: "section", label: "Plans", insert: true }
+  const move = { kind: "duplicate", selector: "#offer", tag: "article", label: "Offer",
+    into: { selector: "#plans > div", label: "Block", layout: "block", createdBy: 1 } }
+  const edits = pageEdits([null, insert, move])
+  assert.equal(edits[1]?.into?.createdBy, 0)
+  assert.match(notePrompt(pn({ edits }), 1, {}), /into the element created by edit 1/)
+  assert.equal(pageEdits([move])[0]?.into?.createdBy, undefined)
+})
+
+test("later notes distinguish inserted and moved nodes and nested destinations", () => {
+  const edits = pageEdits([
+    { ...STYLE, inCopy: "Plans", priorKind: "insert", wrapper: true },
+    { ...STYLE, inCopy: "Offer", priorKind: "move", wrapper: true },
+    { kind: "duplicate", selector: "#title", tag: "h1", label: "Title",
+      into: { selector: "#card", label: "Card", priorKind: "insert", priorLabel: "Plans", nested: true } },
+  ])
+  const prompt = notePrompt(pn({ edits }), 1, {})
+  assert.match(prompt, /the div an earlier note added to "Plans"/)
+  assert.match(prompt, /"Offer" moved by an earlier note/)
+  assert.match(prompt, /into "Card" inside the div an earlier note added to "Plans"/)
 })

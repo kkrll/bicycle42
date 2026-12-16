@@ -11,6 +11,7 @@ import { endEdit, inEdit as inEditedText } from "./text.js";
 import { syncUi } from "./cursor.js";
 import { closePop, drawBar, hush, setPop } from "./bar.js";
 import { cvKey } from "./keys.js";
+export { hostView } from "./host.js";
 import { hostOff, syncFields } from "./host.js";
 import { cvFrame } from "./frame.js";
 import { bar, HTML, mountCanvas } from "./mount.js";

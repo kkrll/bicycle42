@@ -73,7 +73,7 @@
   --ring: #171717; --rw: 1px; box-shadow: inset 0 0 0 var(--rw) var(--ring), 0 0 0 1px #fff, 0 1px 3px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
 .pins.live .pin { pointer-events: auto; cursor: pointer; }
 .pins.live .pin:hover { box-shadow: 0 0 0 2px var(--pa); }
-.vbar { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px; box-sizing: border-box;
+.vbar { max-width: calc(100vw - 16px); position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px; box-sizing: border-box;
   pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 8px; white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
 .vbar button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
@@ -81,7 +81,10 @@
 .vbar button .ic { display: block; flex: none; }
 .vbar button:hover { background: rgba(255, 255, 255, 0.1); }
 .vbar button:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
-.vname { padding: 0 6px; font-variant-numeric: tabular-nums; }
+.vbar button:disabled { opacity: .45; cursor: default; }
+.vbar button[aria-pressed] { font-size: 16px; }
+.vbar button[aria-pressed="true"] { color: #fffaa0; }
+.vname { overflow: hidden; text-overflow: ellipsis; padding: 0 6px; font-variant-numeric: tabular-nums; }
 /* .vbar .vkeep, not .vkeep: `.vbar button` unsets every property and outranks a bare class, so the
    ink stayed the bar's light one on the light fill. */
 .vbar .vkeep { margin-left: 4px; padding: 0 10px; background: #fffaa0; color: #171717; font-weight: 600; }

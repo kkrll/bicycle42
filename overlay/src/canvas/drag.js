@@ -1,3 +1,4 @@
+import { chooseElement, moving, range } from "./structure.js";
 import { DRAG_PX, isMac, mod } from "../state.js";
 import { BOOST, editSel, line, pick, pickDeep, plainLabel, readView, rectOf, VP } from "../page.js";
 import * as Notes from "../notes/api.js";
@@ -81,6 +82,10 @@ export function cvUp(e) {
   if (d.deep) return deepClick(d.x0, d.y0);
   if (d.zone && d.zone.t !== "body") return; // a click on a handle or a gap changes nothing
   const el = pick(d.x0, d.y0);
+  if (moving || e.shiftKey || range.length) {
+    C.last = null;
+    return chooseElement(el, e.shiftKey);
+  }
   const now = performance.now();
   const twice = C.last && el && el === C.sel && now - C.last.t < 400 && Math.hypot(d.x0 - C.last.x, d.y0 - C.last.y) < 5;
   C.last = twice ? null : { t: now, x: d.x0, y: d.y0 };

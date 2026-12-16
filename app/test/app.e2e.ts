@@ -729,6 +729,11 @@ async function main() {
     check("…Settings grows a little into place where it stands, as it fades in", entrance === "pop-in from 0.98 in 0.2s", entrance)
     const curves = (await ui(`(() => { const t = document.querySelector('dialog.dialog .toggle-track'); return [getComputedStyle(t).transitionTimingFunction, getComputedStyle(t, "::after").transitionTimingFunction, getComputedStyle(t).transitionDuration, getComputedStyle(t, "::after").transitionDuration] })()`)) as string[]
     check("…its switches' colour and knob move on one curve, in one time", curves[0] === curves[1] && curves[2] === curves[3], JSON.stringify(curves))
+    const zedSwitch = `[...document.querySelectorAll('dialog.dialog .toggle')].find(b => b.textContent === 'Zed button')`
+    await ui(`${zedSwitch}?.click()`)
+    check("Settings can show Open in Zed in the top bar", await ui(`!!document.querySelector('[data-action="zed"]')`) === true)
+    await ui(`${zedSwitch}?.click()`)
+    check("Settings can hide the Zed button", await ui(`!document.querySelector('[data-action="zed"]')`) === true)
     // (Pressed and read in one go: the dialog is there for 150 ms only, and a second call can be later than that.)
     const leaving = await ui(`(() => { document.querySelector('dialog.dialog [aria-label="Close"]').click(); const d = document.querySelector('dialog.dialog'); return d ? (d.open ? "open" : "closed") + " " + getComputedStyle(d).transitionDuration : "gone" })()`)
     const awayWhileLeaving = !page.view.getVisible()
@@ -803,7 +808,7 @@ async function main() {
     const listed = items("Review").map((i) => `${i.label}${i.accelerator ? `=${i.accelerator}` : ""}`).join(", ")
     check(
       "the Review menu lists the modes, Draw, the page, the panel, the conversations and Stop, with their keys",
-      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Board: Phone and Desktop, Light and Dark=CmdOrCtrl+Shift+B, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation=CmdOrCtrl+N, Conversations=CmdOrCtrl+Shift+K, Stop the Agent",
+      listed === "Preview=CmdOrCtrl+U, Annotate=CmdOrCtrl+P, Edit=CmdOrCtrl+O, Motion=CmdOrCtrl+I, Draw=CmdOrCtrl+Shift+P, Reload the Page=CmdOrCtrl+R, Copy the Page's Address=CmdOrCtrl+Shift+C, Open in Zed=CmdOrCtrl+Shift+O, Board: Phone and Desktop, Light and Dark=CmdOrCtrl+Shift+B, Go to the Address=CmdOrCtrl+L, Show or Hide Notes and Conversation=CmdOrCtrl+J, Go to the Message Box=CmdOrCtrl+K, New Conversation=CmdOrCtrl+N, Conversations=CmdOrCtrl+Shift+K, Stop the Agent",
       listed,
     )
     check("…shown, not bound to the keys", items("Review").every((i) => !i.accelerator || i.registerAccelerator === false))
@@ -1014,6 +1019,94 @@ async function main() {
   const selRow = () => ui(`(() => { const r = document.querySelector('.cd-trow.on'); return r ? [...r.parentElement.children].indexOf(r) : -1 })()`) as Promise<number>
   await clickAt(`document.querySelector(${JSON.stringify(CARD)})`)
   check("a card clicked on the page is the inspector's selection, its row in the tree", (await until(async () => (await header()) === "article.card")) === true && (await until(() => ui(`document.querySelector('.cd-trow.on .cd-tt')?.textContent === "article"`))) === true, await header())
+  // Exercise the real IPC and local CLI without launching anyone's editor.
+  if (process.platform !== "win32") {
+    const bin = fs.mkdtempSync(path.join(profile, "zed-"))
+    const oldPath = process.env.PATH
+    fs.writeFileSync(path.join(bin, "zed"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$0-args"\n', { mode: 0o755 })
+    const args = () => fs.existsSync(path.join(bin, "zed-args")) ? fs.readFileSync(path.join(bin, "zed-args"), "utf8").trim() : ""
+    process.env.PATH = bin + path.delimiter + oldPath
+    const css = path.join(siteDir, "my styles.css")
+    const component = path.join(siteDir, "Offer.tsx")
+    fs.writeFileSync(component, "\n\nexport function Offer() {}")
+    fs.writeFileSync(css, "\n.card { --test-source: 1 }")
+    try {
+      await ui(`document.querySelector('.place-zed').click()`)
+      check("the Zed button opens this project", (await until(() => args() === siteDir)) === true, args())
+      await ui(`document.querySelector('.cd-zed').click()`)
+      const picker = 'dialog[aria-label="Open in Zed"]'
+      const search = await until(() => ui(`!!document.querySelector('${picker} input')`))
+      if (search) {
+        await ui(`(() => { const el = document.querySelector('${picker} input'); el.value = 'my styles'; el.dispatchEvent(new Event('input',{bubbles:true})) })()`)
+        await until(() => ui(`document.querySelector('${picker} .row-main')?.textContent === 'my styles.css'`))
+        await ui(`document.querySelector('${picker} .row')?.click()`)
+      }
+      check("Edit can find and open the actual file when source metadata is missing", !!search && (await until(() => args() === siteDir + "\n" + css)) === true, args())
+      await ui(`document.querySelector('${picker}')?.close()`)
+      await until(() => page.view.getVisible())
+      const first = "#plans article:first-of-type"
+      await js(`(() => {
+        const card = document.querySelector('${first}')
+        card.__reactFiber$test = { type: 'article', _debugSource: { fileName: 'Offer.tsx', lineNumber: 3 }, return: { type: function Offer() {} } }
+        const style = document.createElement('style')
+        style.id = 'zed-css'
+        style.setAttribute('data-vite-dev-id', ${JSON.stringify(css)})
+        style.textContent = '\\n.card { --test-source: 1 }'
+        document.head.append(style)
+      })()`)
+      // Feed a real secondary click to the page. Headless Electron cannot drive the OS menu.
+      const popup = Menu.prototype.popup
+      let menu: Menu | undefined
+      try {
+        Menu.prototype.popup = function () { menu = this }
+        const { x, y } = await js(`(() => { const r = document.querySelector('${first}').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2} })()`) as {x:number; y:number}
+        await mouse("mousePressed", x, y, { button: "right" })
+        await mouse("mouseReleased", x, y, { button: "right" })
+        await until(() => !!menu)
+      } finally {
+        Menu.prototype.popup = popup
+      }
+      const openItem = (menu as Menu | undefined)?.items.find(item => item.label === "Open in Zed")
+      openItem?.click(openItem, win, {} as Electron.KeyboardEvent)
+      check("the page context menu opens the right-clicked card instead of the previous selection", !!openItem && (await until(() => args() === siteDir + "\n" + component + ":3")) === true, args())
+      fs.rmSync(path.join(bin, "zed-args"), { force: true })
+      await until(async () => (await header()) === "Offer")
+      await ui(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', code: 'KeyO', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, shiftKey: true }))`)
+      check("the Zed shortcut opens the selected component at its source line", (await until(() => args() === siteDir + "\n" + component + ":3")) === true, args())
+      await ui(`document.querySelector('.cd-zed').click()`)
+      const rule = await until(() => ui(`[...document.querySelectorAll('${picker} .row')].some(b => b.textContent.includes('my styles.css:2'))`))
+      if (rule) await ui(`[...document.querySelectorAll('${picker} .row')].find(b => b.textContent.includes('my styles.css:2')).click()`)
+      check("a matched rule opens its stylesheet at the rule", !!rule && (await until(() => args().startsWith(siteDir + "\n" + css + ":2"))) === true, args())
+      await ui(`document.querySelector('${picker}')?.close()`)
+      await until(() => page.view.getVisible())
+      await ui(`document.querySelector('.cd-trow.on').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true}))`)
+      await ui(`[...document.querySelectorAll('.cd-menu button')].find(b => b.textContent.includes('Open in Zed'))?.click()`)
+      check("the tree context menu opens the component in Zed", (await until(() => args() === siteDir + "\n" + component + ":3")) === true, args())
+      const shortcut = () => ui(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', code: 'KeyO', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, shiftKey: true }))`)
+      fs.renameSync(component, component + ".bak")
+      try {
+        await shortcut()
+        check("a missing component falls through to a real CSS rule", (await until(() => args().startsWith(siteDir + "\n" + css + ":2"))) === true, args())
+        fs.renameSync(css, css + ".bak")
+        try {
+          await shortcut()
+          check("unavailable source hints open project search", (await until(() => ui(`!!document.querySelector('${picker}[open]')`))) === true)
+          await ui(`document.querySelector('${picker}')?.close()`)
+          await until(() => page.view.getVisible())
+        } finally {
+          fs.renameSync(css + ".bak", css)
+        }
+      } finally {
+        fs.renameSync(component + ".bak", component)
+      }
+      await js(`document.querySelector('#zed-css').remove(); delete document.querySelector('${first}').__reactFiber$test`)
+      await clickAt(`document.querySelector(${JSON.stringify(CARD)})`)
+    } finally {
+      fs.unlinkSync(component)
+      process.env.PATH = oldPath
+      fs.unlinkSync(css)
+    }
+  }
   // The footer's count starts its words on the header's line, and the header's and the footer's
   // icons sit on whole pixels (their bars' rules take no room from them).
   const cdLines = (await ui(`(() => {
@@ -1555,6 +1648,19 @@ async function main() {
   await paste("#cd-free", "")
   await ui(`document.querySelectorAll('.cd-tab')[0].click()`)
   await until(async () => (await tabs()).on === "Element")
+
+  // The swatch opens only project colours, replacing the whole computed value.
+  await paste("#cd-css", "")
+  const openColours = () => ui(`document.querySelector('.cd-palette[aria-label$="for color"]').click()`)
+  await openColours()
+  const projectColours = await sugW()
+  check("the colour swatch offers project colours only", !!projectColours?.items.includes("var(--brand)") && projectColours.items.every((v, i) => v.startsWith("var(") && !!projectColours.swatches[i]), JSON.stringify(projectColours))
+  await keyW("ArrowDown")
+  await keyW("Escape")
+  check("Escape cancels the colour preview", (await until(async () => (await valueOf("#cd-css")) === "")) === true)
+  await openColours()
+  await ui(`[...document.querySelectorAll('.cd-sg')].find(x => x.querySelector('.cd-sgn').textContent === 'var(--brand)').dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`)
+  check("a colour is applied by variable name", (await until(async () => (await valueOf("#cd-css")) === "color: var(--brand);" && (await pageStyle("#plans", "color")) === "rgb(42, 109, 244)")) === true, await valueOf("#cd-css"))
 
   // The page's variables: where the property takes them, with their values; ↑ ↓ walk a selected one's scale.
   await paste("#cd-css", "")

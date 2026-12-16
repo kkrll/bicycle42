@@ -106,7 +106,17 @@ export function Changes(props: { changes: FileChange[] }) {
           <div class="change">
             <div class="change-head">
               <Path path={change.file} />
-              <Counts additions={change.additions} deletions={change.deletions} />
+              <span class="change-acts">
+                <Counts additions={change.additions} deletions={change.deletions} />
+                <button
+                  class="icon-btn small"
+                  title="Open in Zed"
+                  aria-label={`Open ${change.file} in Zed`}
+                  onClick={() => act("openInZed", { file: change.file })}
+                >
+                  <Icon name="external" />
+                </button>
+              </span>
             </div>
             <Show when={lines().length}>
               <pre class="diff">

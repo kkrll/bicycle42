@@ -1216,8 +1216,7 @@ the window with a take shown closes the board only; the take stays shown.
   open at the same width; a note finished while the reviewer is elsewhere has none.
 - Choosing the message to fork from (a fork copies the whole conversation).
   A canvas note does carry before and after pictures of the reviewer's own edits.
-- Canvas mode: moving an element into another container, adding new elements other than a copy
-  of one, and editing HTML. A reorder in block flow is previewed by shifting the boxes
+- Canvas mode still lacks arbitrary HTML editing and insertion of elements other than divs and copies. A reorder in block flow is previewed by shifting the boxes
   (`translate`), so it is exact for a plain stack of blocks; one among text or side-by-side boxes
   is refused.
 - Canvas mode: the edited area's crop is cut where the elements are after the edits and before
