@@ -148,6 +148,9 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
           record("session/new")(params)
           const s: Session = { id: `s${++n}`, cwd: params.cwd, history: [], model: fake.models[0]?.value ?? "fake/alpha", effort: "default", mode: "build" }
           fake.sessions.set(s.id, s)
+          // A conversation the app was given is one a new process has: the app may connect again
+          // before the first message reaches this one (it calls a note working once it is sent).
+          keepNow?.()
           setTimeout(() => void client.notify("session/update", { sessionId: s.id, update: { sessionUpdate: "available_commands_update", availableCommands: fake.commands } }))
           return { sessionId: s.id, configOptions: OPTIONS(s, fake.defaultModel, fake.models) as never }
         })
@@ -262,8 +265,10 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
         const file = opts.file
         // Whole or not at all: a process ended while it writes leaves the file before.
         const keep = () => {
-          fs.writeFileSync(`${file}.tmp`, JSON.stringify({ n, sessions: [...fake.sessions.values()].map(({ cancel: _, ...s }) => s) }))
-          fs.renameSync(`${file}.tmp`, file)
+          // Its own spare file: the process being replaced may still be writing for a moment.
+          const tmp = `${file}.${process.pid}.tmp`
+          fs.writeFileSync(tmp, JSON.stringify({ n, sessions: [...fake.sessions.values()].map(({ cancel: _, ...s }) => s) }))
+          fs.renameSync(tmp, file)
         }
         keepNow = keep
         // Often enough for a test: what a turn said is on disk before the process can be ended.
