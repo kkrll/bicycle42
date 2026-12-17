@@ -1,5 +1,5 @@
 import { dropRows } from "./tree.js";
-import { adopt, BOOST, line, restyled } from "../page.js";
+import { adopt, BOOST, FRAME, line, q, restyled } from "../page.js";
 import { C, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { elOf, stableSel, STAMP, stampOf } from "./stamps.js";
 import { usable } from "./css.js";
@@ -242,7 +242,7 @@ export function applyAll() {
     if (el) {
       marks.set(el, marks.has(el) && marks.get(el) !== m ? "ed hid" : m);
       docs.add(el.ownerDocument);
-    }
+    } else savedDoc(rs, docs);
     return el;
   };
   let dirty = syncCopies(), watchClass = false, watchDom = false;
@@ -362,7 +362,10 @@ export function applyAll() {
   const stacked = [];
   for (const [prs, ops] of groups) {
     const P = elOf(prs);
-    if (!P) continue;
+    if (!P) {
+      savedDoc(prs, docs);
+      continue;
+    }
     docs.add(P.ownerDocument);
     const all = P.children;
     // In block flow the rules are offsets, so where the children are is part of what they say.
@@ -501,6 +504,19 @@ function watchSizes(els) {
   fresh = true; // (an observer says each size once when it starts: that is no change)
   sizes = sizes || new ResizeObserver(() => (fresh ? (fresh = false) : applyAll()));
   for (const x of els) sizes.observe(x);
+}
+
+/** An edited element not there now (a framework that empties its root and fills it again later,
+ *  a frame's new document that fills itself after its load): the document of the frame its saved
+ *  place names goes in `docs`, so that document is still watched and the edit is put back when
+ *  the element comes. */
+function savedDoc(rs, docs) {
+  const path = C.paths.get(rs)?.path;
+  const k = path ? path.lastIndexOf(FRAME) : -1;
+  if (k < 0) return;
+  const frame = q(path.slice(0, k));
+  const doc = frame?.localName === "iframe" ? /** @type {HTMLIFrameElement} */ (frame).contentDocument : null;
+  if (doc) docs.add(doc);
 }
 
 /** Re-apply after the page changes under us. Only observed while a batch needs it: class and

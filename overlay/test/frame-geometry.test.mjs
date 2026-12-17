@@ -146,3 +146,40 @@ test("a nested frame scroll, resize and move realign a pin immediately", async (
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("a scroll of the top document leaves a pin in a fixed frame where it is, and moves one in a frame that scrolls with the page", async () => {
+  const { page, f, errors } = await open();
+  await nested(f);
+  const result = await f.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "3000px";
+    document.body.append(spacer);
+    const outer = document.getElementById("story");
+    window.__b42.receive({ type: "pins", pins: [{ id: "p0", n: 1, status: "done", selector: "#story >>> #email >>> #t0" }] });
+    const at = () => {
+      const el = document.querySelector("b42-review").shadowRoot.querySelector(".pin");
+      const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(el?.style.transform || "");
+      return m ? [Number(m[1]), Number(m[2])] : null;
+    };
+    window.scrollTo(0, 0);
+    window.__geom.render();
+    const fixedBase = at();
+    window.scrollTo(0, 200);
+    window.__geom.render();
+    const fixedScrolled = at();
+    window.scrollTo(0, 0);
+    outer.style.position = "absolute";
+    window.__geom.render();
+    const absBase = at();
+    window.scrollTo(0, 150);
+    window.__geom.render();
+    const absScrolled = at();
+    return { fixedBase, fixedScrolled, absBase, absScrolled };
+  });
+  const near = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a} vs ${b}`);
+  assert.ok(result.fixedBase && result.fixedScrolled && result.absBase && result.absScrolled, JSON.stringify(result));
+  near(result.fixedScrolled[1], result.fixedBase[1], "a fixed frame's pin stays");
+  near(result.absScrolled[1], result.absBase[1] - 150, "a scrolling frame's pin moves up with the page");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

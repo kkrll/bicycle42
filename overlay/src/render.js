@@ -106,12 +106,15 @@ function pinAt(p, now) {
     const at = pinPoint(p.el);
     // Whether it is fixed is looked at again after a change to the page, or once a second (a
     // class that makes a box sticky is not a DOM change); not with every measure.
-    const check = changed || !m.at || now - m.ft >= FIXED_CHECK_MS;
-    const fixed = !!at && (check ? !frames && inFixed(p.el) : m.fixed);
-    m = p.measured = { el: p.el, at: at && !fixed ? [at[0] + VP.sx, at[1] + VP.sy] : at, fixed, ft: check ? now : m.ft,
+    // A pin in a frame is kept where it is in the window: the frames' version changes whenever a
+    // frame around it moves (a scroll of the top document moves one that scrolls with the page,
+    // and leaves a fixed one where it is), so it is measured again then.
+    const check = !frames && (changed || !m.at || now - m.ft >= FIXED_CHECK_MS);
+    const fixed = !!at && !frames && (check ? inFixed(p.el) : m.fixed);
+    m = p.measured = { el: p.el, at: at && !fixed && !frames ? [at[0] + VP.sx, at[1] + VP.sy] : at, fixed, ft: check ? now : m?.ft ?? now,
       dom: domVersion, scrolls: innerScrolls, frames, w: VP.w, h: VP.h, t: now };
   }
-  return m.at && (m.fixed ? m.at : [m.at[0] - VP.sx, m.at[1] - VP.sy]);
+  return m.at && (m.fixed || m.frames ? m.at : [m.at[0] - VP.sx, m.at[1] - VP.sy]);
 }
 
 /** The layer that scrolls with the document: put in it the first time it has outlines to show

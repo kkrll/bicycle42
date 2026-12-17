@@ -2388,6 +2388,34 @@ test("frame: class, text and style edits in a same-origin frame come back after 
   await page.close();
 });
 
+test("frame: an edit comes back when the frame's page empties and fills again later, and when a new document fills itself after it loaded", async () => {
+  const { page, f, errors } = await open();
+  const fl = await appFrame(f);
+  const b = await fl.locator("#lead").boundingBox();
+  await page.mouse.click(b.x + 20, b.y + 12);
+  await field(f, "cls").fill("lead big");
+  await settle(f);
+  const cls = () => fl.locator("#lead").evaluate((el) => el.getAttribute("class"));
+  assert.equal(await cls(), "lead big");
+  // a framework that renders in two steps: nothing there for a while, then the page again
+  await fl.locator("#root").evaluate((r) => (r.innerHTML = ""));
+  await settle(f);
+  await fl.locator("#root").evaluate((r, html) => (r.outerHTML = html), APP);
+  await settle(f);
+  assert.equal(await cls(), "lead big", "the frame is still watched while the element is away");
+  // a new document whose page is put in after its load
+  await f.locator("#app").evaluate((fr) => new Promise((done) => {
+    fr.addEventListener("load", () => done(), { once: true });
+    fr.srcdoc = '<div id="root"></div>';
+  }));
+  await settle(f);
+  await fl.locator("#root").evaluate((r, html) => (r.outerHTML = html), APP);
+  await settle(f);
+  assert.equal(await cls(), "lead big", "the new document is watched though the element was not in it at its load");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("frame: duplicate, hide and wrap in a same-origin frame are made in its document, stay through its re-renders and a new document, and its body can't be wrapped", async () => {
   const { page, f, errors } = await open();
   const fl = await appFrame(f);
