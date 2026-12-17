@@ -1,3 +1,4 @@
+import { attached, bounds } from "./frames.js";
 // ── for the host: a picture of the page alone, and a pin brought into view ───────────────────
 // The host asks by message and never writes into the page itself: what the layer is made of
 // (its element, how a pin finds its place) is known here only.
@@ -48,8 +49,8 @@ export function hostFrame(msg) {
 export function showPin(id) {
   const p = S.pins.find((x) => x.id === id);
   if (!p) return;
-  if ((p.selector || p.text) && !(p.el && p.el.isConnected)) p.el = findPin(p);
-  const r = p.el && p.el.isConnected ? p.el.getBoundingClientRect() : null;
+  if ((p.selector || p.text) && !(p.el && attached(p.el))) p.el = findPin(p);
+  const r = p.el && attached(p.el) ? bounds(p.el) : null;
   const y = r && (r.width || r.height) ? r.top + window.scrollY : p.at ? p.at[1] : null;
   if (typeof y !== "number" || !Number.isFinite(y)) return;
   window.scrollTo({ top: Math.max(0, y - window.innerHeight / 3), behavior: "smooth" });

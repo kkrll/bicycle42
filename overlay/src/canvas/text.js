@@ -1,3 +1,4 @@
+import { toPage } from "../frames.js";
 import { line } from "../page.js";
 import { C } from "./state.js";
 import { meta } from "./stamps.js";
@@ -61,7 +62,7 @@ export function startEdit(el, at) {
   el.focus({ preventScroll: true });
   // All of it is selected, to type over. With elements inside, one run of words: the one that was
   // double-clicked, else the first (typing over all of it would take the elements with it).
-  const range = document.createRange();
+  const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);
   if (ed.els.length) {
     const span = (r) => {
@@ -70,10 +71,10 @@ export function startEdit(el, at) {
       return range;
     };
     const full = runs.filter(words);
-    const hit = at && full.find((r) => [...span(r).getClientRects()].some((q) => at.x >= q.left && at.x <= q.right && at.y >= q.top && at.y <= q.bottom));
+    const hit = at && full.find((r) => [...span(r).getClientRects()].map((q) => toPage(el.ownerDocument, q)).some((q) => at.x >= q.left && at.x <= q.right && at.y >= q.top && at.y <= q.bottom));
     span(hit || full[0]);
   }
-  const s = getSelection();
+  const s = ed.el.ownerDocument.getSelection();
   s.removeAllRanges();
   s.addRange(range);
   el.addEventListener("blur", ed.onBlur);
@@ -92,7 +93,7 @@ export function guardEdit(e) {
   const ed = C.edit;
   if (!ed) return;
   ed.step = null;
-  const r = document.createRange();
+  const r = ed.el.ownerDocument.createRange();
   for (const t of e.cancelable && ed.kids.length ? e.getTargetRanges() : []) {
     r.setStart(t.startContainer, t.startOffset);
     r.setEnd(t.endContainer, t.endOffset);
@@ -102,7 +103,7 @@ export function guardEdit(e) {
   }
   // As it is before this step (between here and the "input" only the browser is at it): what
   // the step may not take, and what it made and threw away is read against this.
-  const s = getSelection();
+  const s = ed.el.ownerDocument.getSelection();
   ed.step = { ...snap(ed.el), kids: ed.kids.filter((c) => c.parentNode === ed.el), node: s.focusNode, at: s.focusOffset };
 }
 export function checkEdit() {
@@ -113,7 +114,7 @@ export function checkEdit() {
   // (Only an element this step took: one the page itself removed meanwhile is none of ours.)
   if (step.kids.some((c) => c.parentNode !== el)) {
     putBack(el, step);
-    if (step.node && step.node.isConnected) getSelection().collapse(step.node, step.at);
+    if (step.node && step.node.isConnected) el.ownerDocument.getSelection().collapse(step.node, step.at);
     return void flash(STAYS);
   }
   const before = new Set(step.nodes);
@@ -150,8 +151,8 @@ export function endEdit(keep) {
     // Back to exactly what it was; if the edit is kept, applyAll writes the new words (and
     // remembers the old ones) like any other edit.
     putBack(el, ed.was, ed);
-    if (document.activeElement === el) el.blur();
-    getSelection()?.removeAllRanges();
+    if (el.ownerDocument.activeElement === el) el.blur();
+    el.ownerDocument.getSelection()?.removeAllRanges();
   }
   const ops = C.draft.B.ops;
   (typed || []).forEach((raw, i) => {

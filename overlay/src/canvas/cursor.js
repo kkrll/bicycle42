@@ -1,5 +1,5 @@
 import { S } from "../state.js";
-import { adopt, BOOST } from "../page.js";
+import { adopt, BOOST, FRAME } from "../page.js";
 import { C } from "./state.js";
 import { shieldEl } from "./mount.js";
 
@@ -45,13 +45,16 @@ export function shield(cursor) {
 // is put back as it was.
 const VAR = "--b42-live-";
 export function liveSet(el, sel, prop, val) {
-  if (!C.live) {
-    C.live = new CSSStyleSheet();
+  if (C.liveDoc !== el.ownerDocument) {
+    liveEnd();
+    C.liveDoc = el.ownerDocument;
+    C.live = new C.liveDoc.defaultView.CSSStyleSheet();
     C.live.replaceSync("b42-none {}");
   }
+  if (el.ownerDocument !== document) sel = sel.split(FRAME).at(-1);
   const rule = C.live.cssRules[0];
   if (rule.selectorText !== sel) rule.selectorText = sel;
-  adopt(C.live, true);
+  adopt(C.live, true, C.liveDoc);
   if (!rule.style.getPropertyValue(prop)) rule.style.setProperty(prop, `var(${VAR}${prop})`, "important");
   if (C.liveEl && C.liveEl.el !== el) liveDrop();
   if (!C.liveEl) C.liveEl = { el, was: el.getAttribute("style"), ours: null };
@@ -60,7 +63,7 @@ export function liveSet(el, sel, prop, val) {
 }
 export function liveEnd() {
   if (!C.live) return;
-  adopt(C.live, false);
+  adopt(C.live, false, C.liveDoc);
   C.live.cssRules[0].style.cssText = "";
   liveDrop();
 }

@@ -1,3 +1,4 @@
+import { parentOf } from "../frames.js";
 import { clearStructure } from "./structure.js";
 import { pick, rectOf } from "../page.js";
 import { C, num } from "./state.js";
@@ -221,7 +222,7 @@ export function hideSel() {
  *  is to see (a line break is none). False when there is no further that way. */
 export function cvWalk(up) {
   const from = C.sel, trail = C.trail;
-  let next = from.parentElement;
+  let next = parentOf(from);
   if (!up) {
     const inside = treeKids(from).filter((k) => !/^W?BR$/.test(k.tagName) && k.getClientRects().length);
     next = (trail && inside.find((k) => k.contains(trail))) || inside[0] || null;

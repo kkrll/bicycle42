@@ -1,10 +1,10 @@
 import { S, send } from "../state.js";
-import { adopt, describe, editSel, line, plainLabel, rectOf, round, union, vp } from "../page.js";
+import { describe, editSel, line, plainLabel, rectOf, round, union, vp } from "../page.js";
 import { dispatch } from "../sent.js";
 import { C, EMPTY, MAX_CLASS, MAX_CSS, MAX_SHEET, MAX_TEXT, newBatch } from "./state.js";
 import { elOf, stableSel } from "./stamps.js";
 import { topProps, varsIn } from "./css.js";
-import { applyAll, runAt } from "./apply.js";
+import { applyAll, dropSheets, runAt } from "./apply.js";
 import { commit, countEdits } from "./batch.js";
 import { select } from "./select.js";
 import { copyAround, dropInside } from "./copies.js";
@@ -233,7 +233,7 @@ export function unsendCanvas(id, say) {
   const b = C.sent.splice(i, 1)[0];
   const later = C.draft;
   C.hide.delete(id);
-  for (const k of ["gen", "free"]) if (later[k]) adopt(later[k], false);
+  dropSheets(later);
   b.id = "draft";
   b.seen = b.n = undefined;
   for (const rs in later.B.els) {
@@ -278,7 +278,7 @@ export function dropFinished() {
     const dropped = dups.length ? dropInside(dups) : 0;
     lost += dropped;
     C.hide.delete(b.id);
-    for (const k of ["gen", "free"]) if (b[k]) adopt(b[k], false);
+    dropSheets(b);
     // Done: the agent's own change is (or is about to be) in the page, so the class and text we
     // wrote are left for it to replace. Failed or stopped: they are put back (by applyAll).
     if (p && p.status === "done") {

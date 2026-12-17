@@ -46,15 +46,19 @@ export function mountCanvas() {
   bar.querySelector(".count").addEventListener("click", () => setMode("canvas"));
   corner.querySelector(".help").addEventListener("click", () => setPop("help"));
 
+  listenForTyping(window);
+  drawBar();
+}
+
+export function listenForTyping(target) {
   // While text is edited in place, or the pointer works the canvas, the page's own handlers
   // must not see the typing. (keydown has its own path: keys.js.)
   for (const t of ["keyup", "keypress", "beforeinput", "input", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"])
-    window.addEventListener(t, (e) => {
+    target.addEventListener(t, (e) => {
       if (!S.enabled || !C.on || isOurs(e)) return;
       // (text edited in place keeps the elements inside it: text.js)
       if (t === "beforeinput") guardEdit(e);
       else if (t === "input") checkEdit();
       e.stopImmediatePropagation();
     }, true);
-  drawBar();
 }

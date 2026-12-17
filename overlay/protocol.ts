@@ -379,6 +379,9 @@ export type PhoneEdge = {
 
 /** What the overlay puts on the page's window (in its own script world, when the host gives it one). */
 export type OverlayApi = {
+  framePrefix(frame: HTMLIFrameElement): string
+  onPagePress?: () => void
+  liftNote(frame: HTMLIFrameElement, note: PageNote): void
   version: string
   /** True while the reviewer is mid-note (card open, selection, drag, capture): a host that
    *  reloads the page waits for false. */

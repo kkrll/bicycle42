@@ -1,3 +1,4 @@
+import { frameBody, parentOf } from "../frames.js";
 import { line, SKIP } from "../page.js";
 import { C } from "./state.js";
 import { ordered } from "./apply.js";
@@ -12,8 +13,9 @@ export const T = { open: new WeakSet(), rows: [], ver: -1, at: 0 };
 /** (An element a wrap stands in for is not shown: its copy in the wrap's div is. Nor are the
  *  states stage's copies.) */
 const skip = (c) => SKIP.test(c.tagName) || C.wrapped.has(c) || C.stage.has(c);
-export const treeKids = (el) => [...el.children].filter((c) => !skip(c));
+export const treeKids = (el) => frameBody(el) ? [frameBody(el)] : [...el.children].filter((c) => !skip(c));
 const hasKids = (el) => {
+  if (frameBody(el)) return true;
   for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!skip(c)) return true;
   return false;
 };
@@ -26,7 +28,8 @@ export function buildRows() {
     if (!T.open.has(el)) return;
     // (children a batch reordered: in the order the page shows them)
     const ops = C.movedKids.get(el);
-    if (ops) for (const c of ordered(treeKids(el), ops)) walk(c, depth + 1);
+    if (frameBody(el)) walk(frameBody(el), depth + 1);
+    else if (ops) for (const c of ordered(treeKids(el), ops)) walk(c, depth + 1);
     else for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (!skip(c)) walk(c, depth + 1);
   };
   if (document.body) {
@@ -48,7 +51,7 @@ export function dropRows() {
 
 /** Open the way down to an element. (The host brings its row into view: host.js.) */
 export function reveal(el) {
-  for (let a = el.parentElement; a; a = a.parentElement) T.open.add(a);
+  for (let a = parentOf(el); a; a = parentOf(a)) T.open.add(a);
   buildRows();
 }
 
@@ -87,6 +90,6 @@ export function treeKey(key) {
     else if (T.open.has(el) && T.rows[i + 1] && T.rows[i + 1].depth > T.rows[i].depth) select(T.rows[i + 1].el);
   } else if (key === "ArrowLeft") {
     if (T.open.has(el) && hasKids(el)) toggleRow(el, false);
-    else if (el !== document.body && el.parentElement) select(el.parentElement);
+    else if (parentOf(el)) select(parentOf(el));
   }
 }

@@ -1,3 +1,4 @@
+import { frameBody, parentOf } from "../frames.js";
 // Notes mode, input: the page's pointer (hover, click, shift+click, an area, a drawing) and the
 // keys of the note card. (The draft, the card and the rest of notes mode are beside it in notes/.)
 
@@ -124,10 +125,10 @@ function walk(dir) {
   if (!el) return;
   let next = null;
   if (dir === "up") {
-    next = el.parentElement;
+    next = parentOf(el);
     if (next === document.body || next === document.documentElement) next = null;
   } else {
-    const kids = [...el.children];
+    const kids = frameBody(el) ? [frameBody(el)] : [...el.children];
     next = kids.find((k) => {
       const r = k.getBoundingClientRect();
       return r.width > 0 && r.height > 0;

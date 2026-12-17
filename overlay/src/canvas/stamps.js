@@ -1,4 +1,5 @@
-import { component, editSel, line, plainLabel, q, unique } from "../page.js";
+import { attached } from "../frames.js";
+import { inFrame, component, editSel, line, plainLabel, q, unique } from "../page.js";
 import { draftChanged } from "../draft.js";
 import { C, EMPTY, kids } from "./state.js";
 import { hostEl } from "../mount.js";
@@ -11,11 +12,11 @@ function pathSel(el) {
   const parts = [];
   const ours = copyNodes(); // (the copies are not counted: a path says where in the page's own tree)
   for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-    if (cur === document.body || cur === document.documentElement) {
+    if (cur === el.ownerDocument.body || cur === el.ownerDocument.documentElement) {
       parts.unshift(cur.localName);
       break;
     }
-    if (cur.id && unique(`#${CSS.escape(cur.id)}`)) {
+    if (cur.id && unique(`#${CSS.escape(cur.id)}`, el.ownerDocument)) {
       parts.unshift(`#${CSS.escape(cur.id)}`);
       break;
     }
@@ -24,7 +25,7 @@ function pathSel(el) {
     if (same.length > 1) seg += `:nth-of-type(${same.indexOf(cur) + 1})`;
     parts.unshift(seg);
   }
-  return parts.join(" > ");
+  return inFrame(el, parts.join(" > "));
 }
 
 const copyNodes = () => new Set([...C.copies.values(), ...C.stage]);
@@ -84,7 +85,7 @@ export const stableSel = (el) => (el.hasAttribute(STAMP) ? stampSel(el.getAttrib
 /** The same for an element that is being edited: it gets its stamp now. */
 export function stamp(el) {
   if (!el.hasAttribute(STAMP)) {
-    if (el === document.body || el === document.documentElement || (el.id && unique(`#${CSS.escape(el.id)}`))) return pathSel(el);
+    if (el.ownerDocument === document && (el === document.body || el === document.documentElement || (el.id && unique(`#${CSS.escape(el.id)}`)))) return pathSel(el);
     el.setAttribute(STAMP, freshStamp());
   }
   const rs = stampSel(el.getAttribute(STAMP));
@@ -98,7 +99,7 @@ export function stamp(el) {
 export function elOf(rs) {
   let el = C.found.get(rs);
   const id = stampOf(rs);
-  if (el && el.isConnected) {
+  if (el && attached(el)) {
     // (Taken off when nothing named it any more; an undo, or a refused note, names it again.
     // The selection's key goes with it, or Element styles reads the path's empty entry.)
     if (id && el.getAttribute(STAMP) !== id) {
@@ -133,13 +134,13 @@ function readPaths() {
   C.pathsAt = performance.now();
   let changed = false;
   for (const [rs, el] of C.found) {
-    if (!stampOf(rs) || !el.isConnected) continue;
+    if (!stampOf(rs) || !attached(el)) continue;
     const path = placeOf(el), p = C.paths.get(rs);
     if (!path || (p && p.path === path)) continue;
     C.paths.set(rs, { path, tag: el.localName });
     changed = true;
   }
-  if (C.sel && C.sel.isConnected) C.selRs = stableSel(C.sel);
+  if (C.sel && attached(C.sel)) C.selRs = stableSel(C.sel);
   if (changed && C.snap !== EMPTY) draftChanged(); // the draft carries the paths (see draft)
 }
 

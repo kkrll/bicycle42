@@ -1,3 +1,4 @@
+import { attached, bounds, toPage } from "./frames.js";
 // ── render ──────────────────────────────────────────────────────────────────────────────────
 
 import { S, send } from "./state.js";
@@ -54,14 +55,14 @@ function placeBox(div, r, cls, dpr, end = null) {
  *  (a full-width heading would otherwise put the pin at the page edge, far from the words). */
 let pinRange = null;
 function pinPoint(el) {
-  const r = el.getBoundingClientRect();
+  const r = bounds(el);
   if (r.width === 0 && r.height === 0) return null;
   if (el.childElementCount === 0 && el.textContent.trim()) {
     // One Range for all pins and frames: every live Range has to be kept up to date by the
     // browser on each DOM change, so a new one per pin per frame makes the page's own writes slow.
     const range = pinRange || (pinRange = document.createRange());
     range.selectNodeContents(el);
-    const t = range.getBoundingClientRect();
+    const t = toPage(el.ownerDocument, range.getBoundingClientRect());
     range.setStart(document, 0);
     range.collapse(true);
     if (t.width > 0) return [t.left - 12, t.top - 6];
@@ -105,7 +106,7 @@ function pinAt(p, now) {
     // Whether it is fixed is looked at again after a change to the page, or once a second (a
     // class that makes a box sticky is not a DOM change); not with every measure.
     const check = changed || !m.at || now - m.ft >= FIXED_CHECK_MS;
-    const fixed = !!at && (check ? inFixed(p.el) : m.fixed);
+    const fixed = !!at && (check ? p.el.ownerDocument !== document || inFixed(p.el) : m.fixed);
     m = p.measured = { el: p.el, at: at && !fixed ? [at[0] + VP.sx, at[1] + VP.sy] : at, fixed, ft: check ? now : m.ft,
       dom: domVersion, scrolls: innerScrolls, w: VP.w, h: VP.h, t: now };
   }
@@ -139,7 +140,7 @@ export function render() {
   // boxes: hover, the note's outlines (in its screenshot, whichever mode made it), canvas,
   // motion, and the host's facts pane (review on or off)
   const items = Notes.outlines(capturing);
-  if (S.enabled || capturing) for (const el of S.sel) if (el.isConnected) items.push([rectOf(el), "sel"]);
+  if (S.enabled || capturing) for (const el of S.sel) if (attached(el)) items.push([rectOf(el), "sel"]);
   if (canvasBoxes) items.push(...canvasBoxes);
   if (motionBoxes) items.push(...motionBoxes);
   // The facts pane's outlines of elements that scroll with the document go in the layer that
@@ -197,13 +198,13 @@ function pins(capturing, now, dpr) {
       // The first search after an element goes is immediate, and so is the next (a re-render
       // often removes and adds in two steps); a pin that stays missing on a page that keeps
       // changing is then looked for less and less often, down to once a second.
-      if ((!p.el || !p.el.isConnected) && p.searched !== domVersion && now >= (p.retryAt || 0)) {
+      if ((!p.el || !attached(p.el)) && p.searched !== domVersion && now >= (p.retryAt || 0)) {
         p.searched = domVersion;
         p.el = findPin(p);
         p.misses = p.el ? 0 : (p.misses || 0) + 1;
         p.retryAt = p.misses > 1 ? now + Math.min(1000, 16 * 2 ** (p.misses - 1)) : 0;
       }
-      if (p.el && p.el.isConnected) at = pinAt(p, now);
+      if (p.el && attached(p.el)) at = pinAt(p, now);
     }
     if (!at && p.at) {
       at = toView(p.at);

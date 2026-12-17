@@ -2247,3 +2247,70 @@ test("insert a div, style it and move a sibling into it from the tree", async ()
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+async function email(f) {
+  await f.evaluate(() => {
+    const story = document.createElement("iframe");
+    story.id = "story";
+    story.style.cssText = "position:fixed;left:120px;top:80px;width:620px;height:370px;border:4px solid;transform:scale(.8);transform-origin:top left;z-index:1000";
+    story.srcdoc = '<div id="storybook-root" style="padding:18px"><iframe id="email" width="460" height="250" sandbox="allow-same-origin" srcdoc="<h2 id=cta>Card expiring soon</h2>"></iframe></div>';
+    document.body.append(story);
+  });
+  const title = f.frameLocator("#story").frameLocator("#email").locator("h2");
+  await title.waitFor();
+  return title;
+}
+
+test("nested email: annotate the heading in top viewport coordinates", async () => {
+  const { page, f, errors } = await open({ canvas: false });
+  const title = await email(f);
+  const b = await title.boundingBox(), outer = await (await f.frameElement()).boundingBox();
+  await page.mouse.click(b.x + 15, b.y + 10);
+  await page.keyboard.type("shorter");
+  const n = await send(page);
+  assert.deepEqual(errors, []);
+  assert.equal(n.targets[0].selector, "#story >>> #email >>> #cta");
+  assert.equal(n.targets[0].text, "Card expiring soon");
+  assert.ok(Math.abs(n.targets[0].rect.x - (b.x - outer.x)) < 2);
+  assert.ok(Math.abs(n.targets[0].rect.y - (b.y - outer.y)) < 2);
+  await page.close();
+});
+
+test("nested email: edit styles and text without affecting the page's matching ID", async () => {
+  const { page, f, errors } = await open();
+  const title = await email(f);
+  const b = await title.boundingBox();
+  await page.mouse.click(b.x + 15, b.y + 10);
+  assert.equal(await selTag(f), "h2#cta");
+  await field(f, "css").fill("color: rgb(1, 2, 3) !important;");
+  await field(f, "css").leave();
+  assert.equal(await title.evaluate((el) => getComputedStyle(el).color), "rgb(1, 2, 3)");
+  assert.notEqual(await style(f, "#cta", "color"), "rgb(1, 2, 3)");
+  await page.mouse.dblclick(b.x + 15, b.y + 10);
+  await page.keyboard.type("New title");
+  await page.keyboard.press("Enter");
+  await frames(f);
+  assert.deepEqual(errors, []);
+  assert.equal(await title.textContent(), "New title");
+  await page.close();
+});
+
+test("nested email: replacing a frame keeps Preview interactive and review clicks local", async () => {
+  const { page, f, errors } = await open({ canvas: false });
+  await email(f);
+  await f.frameLocator("#story").locator("#email").evaluate((frame) => {
+    frame.srcdoc = '<input type="checkbox" id="pay">';
+  });
+  const checkbox = f.frameLocator("#story").frameLocator("#email").locator("#pay");
+  await checkbox.waitFor();
+  const b = await checkbox.boundingBox();
+  await page.mouse.click(b.x + 5, b.y + 5);
+  await frames(f);
+  assert.equal(await checkbox.isChecked(), false);
+  await page.keyboard.press("Escape");
+  await f.evaluate(() => window.__b42.receive({ type: "enabled", enabled: false }));
+  await page.mouse.click(b.x + 5, b.y + 5);
+  assert.equal(await checkbox.isChecked(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

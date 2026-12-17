@@ -1,7 +1,7 @@
 // The preload of the page under review (main/page.ts): it puts the overlay into the page.
 //
 // Electron runs it before the page's own scripts, in a script world of its own (contextIsolation),
-// and only in the top frame. The overlay runs here, in that world: it shares the page's document,
+// including opaque, script-disabled srcdoc emails. The overlay runs here, in that world: it shares the page's document,
 // but the page's scripts can't see its globals or reach ipcRenderer. Its way to the app is the
 // same as it always was, window.__review(json), defined in this world only; the app's messages
 // come in over IPC and go to window.__b42.receive.
@@ -9,6 +9,7 @@
 // The overlay's code is in this file, put here by scripts/build.mjs ("b42:page-overlay"): a
 // sandboxed preload can't read files, and nothing has to wait for main to send it.
 import { contextBridge, ipcRenderer, webFrame } from "electron"
+import { joinSrcdoc, routeSrcdocs } from "./srcdoc-preload"
 import { lookup, overlay } from "b42:page-overlay"
 
 /** overlay → main, and main → overlay: the channels main/page.ts listens and sends on. */
@@ -46,7 +47,16 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
   } catch (err) {
     console.warn("[b42] the phone's scrollbar was not set", err)
   }
-  Object.defineProperty(window, "__review", { value: (json: string) => ipcRenderer.send(FROM_OVERLAY, json) })
-  ipcRenderer.on(TO_OVERLAY, (_event, msg: string) => window.__b42?.receive(msg))
+  const router = routeSrcdocs((json) => ipcRenderer.send(FROM_OVERLAY, json))
+  Object.defineProperty(window, "__review", { value: router.outgoing })
+  ipcRenderer.on(TO_OVERLAY, (_event, msg: string) => router.incoming(msg))
   overlay()
+  const api = window.__b42
+  if (api) {
+    api.onPagePress = router.focusPage
+    const busy = api.busy
+    api.busy = () => busy() || router.busy()
+  }
+} else if (window !== window.top && location.href === "about:srcdoc" && window.origin === "null") {
+  joinSrcdoc(overlay)
 }

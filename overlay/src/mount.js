@@ -1,5 +1,7 @@
+import { liftNote, pageEvent, watchFrames } from "./frames.js";
+import { listenForTyping } from "./canvas/mount.js";
 import { S, send, VERSION } from "./state.js";
-import { pick, vp } from "./page.js";
+import { FRAME, pick, selectorFor, vp } from "./page.js";
 import { restoreDraft } from "./draft.js";
 import * as Notes from "./notes/api.js";
 import { finishCapture, refuseCapture } from "./sent.js";
@@ -133,7 +135,7 @@ function mount() {
   (document.head || document.documentElement).appendChild(cursorStyle);
 
   const opts = { capture: true, passive: false };
-  window.addEventListener("contextmenu", (e) => {
+  const contextMenu = (e) => {
     if (!e.isTrusted || !S.enabled || S.peek || S.pending || !Canvas.on() || !hosted("canvas") || Canvas.inEdit(e)) return;
     if (isOurs(e) && !Canvas.zoneOf(e)) return;
     const el = pick(e.clientX, e.clientY);
@@ -144,7 +146,8 @@ function mount() {
     // Publish the right-clicked selection before its menu can invoke the shortcut.
     Canvas.hostView();
     send({ type: "element-menu" });
-  }, opts);
+  };
+  window.addEventListener("contextmenu", contextMenu, opts);
   window.addEventListener("pointerdown", onPointerDown, opts);
   window.addEventListener("pointermove", onPointerMove, opts);
   window.addEventListener("pointerup", onPointerUp, opts);
@@ -157,6 +160,33 @@ function mount() {
   for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "keyup", "wheel"])
     window.addEventListener(type, active, { capture: true, passive: true });
 
+  watchFrames((doc) => {
+    const win = doc.defaultView;
+    const handlers = { pointerdown: onPointerDown, pointermove: onPointerMove, pointerup: onPointerUp, pointercancel: onPointerCancel, contextmenu: contextMenu };
+    for (const [type, handle] of Object.entries(handlers)) {
+      win.addEventListener(type, (e) => {
+        if (!S.enabled) return;
+        if (type === "pointerdown" && e.isTrusted) window.__b42?.onPagePress?.();
+        handle(pageEvent(e));
+        active();
+      }, opts);
+    }
+    for (const t of ["mousedown", "mouseup", "click", "dblclick", "auxclick", "dragstart", "selectstart", "touchstart"])
+      win.addEventListener(t, blockIfActive, opts);
+    win.addEventListener("keydown", onKeyDown, opts);
+    win.addEventListener("keyup", onKeyUp, opts);
+    listenForTyping(win);
+    win.addEventListener("scroll", moved, { capture: true, passive: true });
+    win.addEventListener("resize", moved);
+    const changed = (records) => {
+      domVersion++;
+      Canvas.treeChanged(records);
+      if (S.enabled) moved();
+    };
+    new MutationObserver(changed).observe(doc, { childList: true, subtree: true, characterData: true });
+    changed([]);
+  });
+
   // Last, so that what is above has seen the event: the layer's own UI is not the page's to see.
   for (const t of OURS_ONLY) window.addEventListener(t, oursOnly, opts);
   for (const t of LEFT_FOR_US) window.addEventListener(t, leftForUs, true);
@@ -166,6 +196,8 @@ function mount() {
 
 window.__b42 = {
   version: VERSION,
+  framePrefix: (frame) => selectorFor(frame) + FRAME,
+  liftNote: (frame, note) => liftNote(frame, note, selectorFor(frame) + FRAME, vp()),
   busy: () => !!(S.card || S.pending || S.drag || Notes.hasDraft() || Canvas.busy() || Motion.busy()),
   receive(msg) {
     if (typeof msg === "string") msg = /** @type {import("../protocol").HostMessage} */ (JSON.parse(msg));

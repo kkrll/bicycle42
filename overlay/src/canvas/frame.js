@@ -1,3 +1,4 @@
+import { attached } from "../frames.js";
 import { clearStructure, range } from "./structure.js";
 import { S } from "../state.js";
 import { pick, pickDeep, q, rectOf, VP } from "../page.js";
@@ -68,7 +69,7 @@ export function cvFrame(capturing) {
   // is kept relative to its own corner, so scrolling costs nothing; it is measured again when
   // an edit, its size or the window changed, and a few times a second while the DOM changes.
   let r = null;
-  if (C.sel && !C.sel.isConnected) {
+  if (C.sel && !attached(C.sel)) {
     if (C.edit) endEdit(false);
     const again = stampOf(C.selRs) ? elOf(C.selRs) : q(C.selRs);
     if (again) {
@@ -102,7 +103,7 @@ export function cvFrame(capturing) {
 
   const z = live ? d.zone : d || C.mod ? null : C.zone;
   const boxes = [];
-  if (C.hover && C.hover.isConnected && C.hover !== C.sel && !d && !C.edit && !z) boxes.push([rectOf(C.hover), "hover"]);
+  if (C.hover && attached(C.hover) && C.hover !== C.sel && !d && !C.edit && !z) boxes.push([rectOf(C.hover), "hover"]);
   const seen = !!r && (r.w > 0 || r.h > 0);
   if (seen) boxes.push([r, "csel"]);
   for (const el of range) if (el !== C.sel && el.isConnected) boxes.push([rectOf(el), "csel"]);

@@ -21,6 +21,7 @@ import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import { isKey } from "../shared/keys"
 import type { Frame } from "./images"
+import { relaySrcdoc } from "./srcdoc"
 import { forceStates } from "./force-states"
 import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
 
@@ -428,7 +429,8 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     new WebContentsView({
       webPreferences: {
         partition,
-        // The overlay, in a world of its own; top frame only (no nodeIntegrationInSubFrames).
+        // Run the sandboxed preload in child frames for opaque srcdoc previews.
+        nodeIntegrationInSubFrames: true,
         preload: opts.preload,
         nodeIntegration: false,
         contextIsolation: true,
@@ -664,7 +666,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   each((w) => w.ipc.on(IS_PHONE, (event) => void (event.returnValue = w === wc && device === "phone")))
 
   // ── overlay → main: window.__review in the preload's world, over IPC ─────────────────────────
-  // The preload runs in the top frame only, and the placeholder gets no overlay (page-preload.ts).
+  each(relaySrcdoc)
   each((w) => w.ipc.on(FROM_OVERLAY, mine(w, (event: IpcMainEvent, payload: unknown) => {
     // Only the document now in the top frame speaks for the overlay; not one that just left.
     if (event.senderFrame !== wc.mainFrame || typeof payload !== "string") return

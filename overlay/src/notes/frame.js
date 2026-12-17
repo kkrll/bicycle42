@@ -1,3 +1,4 @@
+import { attached } from "../frames.js";
 // Notes mode, drawn: the hover outline, the ink (strokes and areas, the drag's live one) and the
 // card's place, one frame at a time. render.js calls these; the outlines of S.sel are its own.
 
@@ -47,7 +48,7 @@ function fit(filter, b) {
 
 /** Its outline, the hover's (only while notes mode is on), for render.js to draw with the others. */
 export function outlines(capturing) {
-  if (S.enabled && !capturing && !S.drag && modeOn() === "notes" && S.hover && S.hover.isConnected && !S.sel.includes(S.hover))
+  if (S.enabled && !capturing && !S.drag && modeOn() === "notes" && S.hover && attached(S.hover) && !S.sel.includes(S.hover))
     return [[rectOf(S.hover), "hover"]];
   return [];
 }

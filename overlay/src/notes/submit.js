@@ -1,3 +1,4 @@
+import { attached } from "../frames.js";
 import { S } from "../state.js";
 import { bboxOf, describe, docToViewRect, round, toView, union, vp } from "../page.js";
 import { openCard, setHint } from "./card.js";
@@ -14,7 +15,7 @@ export function submit(background, template = S.template) {
   // (A drawing or a pasted picture says it without words: prompt.js names such a note.)
   if (!text && !template && !S.strokes.length && !S.images.length) return;
   if (!hasDraft()) return;
-  const targets = S.sel.filter((el) => el.isConnected).map(describe);
+  const targets = S.sel.filter(attached).map(describe);
   const area = S.area ? round(docToViewRect(S.area)) : null;
   const strokes = S.strokes.map((s) => s.map(toView).map(([x, y]) => [Math.round(x), Math.round(y)]));
   const bounds = union([...targets.map((t) => t.rect), area, ...strokes.map(bboxOf)]);

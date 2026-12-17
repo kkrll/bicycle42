@@ -38,13 +38,40 @@ export function splitRules(text) {
   return out;
 }
 
+// Constructed sheets belong to one document. Keep the global stylesheet in the
+// reviewed page and route generated element rules to the stamped node's document.
+function generated(batch, entries) {
+  const groups = new Map([[document, []]]);
+  for (const [rs, rule] of entries) {
+    const doc = stampOf(rs) ? elOf(rs)?.ownerDocument : document;
+    if (!doc) continue;
+    if (!groups.has(doc)) groups.set(doc, []);
+    groups.get(doc).push(rule);
+  }
+  const frames = batch.frames || (batch.frames = new Map());
+  for (const doc of frames.keys()) if (!groups.has(doc)) groups.set(doc, []);
+  let changed = false;
+  for (const [doc, rules] of groups) {
+    const holder = doc === document ? batch : frames.get(doc) || {};
+    if (setRules(holder, "gen", rules, doc)) changed = true;
+    if (doc !== document && rules.length) frames.set(doc, holder);
+    else frames.delete(doc);
+  }
+  return changed;
+}
+
+export function dropSheets(batch) {
+  generated(batch, []);
+  if (batch.free) adopt(batch.free, false);
+}
+
 /** Keep one of a batch's stylesheets in step with its rules. Only the rules whose text changed
  *  are replaced (the browser then restyles for that rule, not for the sheet); a rule the browser
  *  cannot parse keeps its place as an empty one. Adopted only while it has rules. */
-function setRules(b, k, rules) {
+function setRules(b, k, rules, doc = document) {
   if (!b[k]) {
     if (!rules.length) return false;
-    b[k] = new CSSStyleSheet();
+    b[k] = new doc.defaultView.CSSStyleSheet();
     b[`${k}Rules`] = [];
   }
   const sheet = b[k], old = b[`${k}Rules`];
@@ -68,7 +95,7 @@ function setRules(b, k, rules) {
         changed = true;
       }
   b[`${k}Rules`] = rules;
-  adopt(sheet, rules.length > 0);
+  adopt(sheet, rules.length > 0, doc);
   return changed;
 }
 
@@ -277,7 +304,7 @@ export function applyAll() {
       // does not switch the rest of the box off and on.
       if (usable(e.css, MAX_CSS)) ok[rs] = e.css;
       else if (!e.css.trim() || e.css.length > MAX_CSS) delete ok[rs];
-      if (ok[rs]) rules.push(`${ruleSel(rs)} {\n${ok[rs]}\n}`);
+      if (ok[rs]) rules.push([rs, `${ruleSel(rs)} {\n${ok[rs]}\n}`]);
       if (e.css.trim() || e.cls) note(rs, "ed");
       if (!e.cls || off || e.cls.to.length > MAX_CLASS) continue;
       watchClass = true;
@@ -296,14 +323,14 @@ export function applyAll() {
         if (op.into) named.add(op.into.rs);
         for (const g of op.group || []) named.add(g.rs);
         // (what a wrap or a move stands in for is hidden; an inserted div, empty, still shows)
-        if (op.wrap) for (const g of op.group || [op]) rules.push(`${g.rs} { display: none !important; }`);
-        if (op.into) rules.push(`${op.rs} { display: none !important; }`);
-        if (op.insert) rules.push(`:where(${op.copy}:empty) { height: 48px; outline: 1px dashed rgba(127, 127, 127, 0.6); outline-offset: -1px; }`);
+        if (op.wrap) for (const g of op.group || [op]) rules.push([g.rs, `${g.rs} { display: none !important; }`]);
+        if (op.into) rules.push([op.rs, `${op.rs} { display: none !important; }`]);
+        if (op.insert) rules.push([op.copy, `:where(${op.copy}:empty) { height: 48px; outline: 1px dashed rgba(127, 127, 127, 0.6); outline-offset: -1px; }`]);
         if (!off) watchDom = true; // (the page may re-render it away: it is put back)
         continue;
       }
       note(op.rs, op.kind === "hide" ? "hid" : "ed");
-      if (op.kind === "hide") rules.push(`${op.rs} { display: none !important; }`);
+      if (op.kind === "hide") rules.push([op.rs, `${op.rs} { display: none !important; }`]);
       if (off || op.kind === "hide") continue;
       watchDom = true;
       if (op.kind === "move") (groups.get(op.parent.rs) || groups.set(op.parent.rs, []).get(op.parent.rs)).push(op);
@@ -321,7 +348,7 @@ export function applyAll() {
     if (usable(sheet, MAX_SHEET)) ok[""] = sheet;
     else if (!sheet.trim() || sheet.length > MAX_SHEET) delete ok[""];
     if (b.freeText !== ok[""]) b.split = (b.freeText = ok[""]) ? splitRules(ok[""]) : [];
-    if (setRules(b, "gen", off ? [] : rules)) dirty = true;
+    if (generated(b, off ? [] : rules)) dirty = true;
     if (setRules(b, "free", off ? [] : b.split || [])) dirty = true;
   }
   // Reorder: `order` on the children from the first one that moves; worked out again only when
@@ -359,7 +386,7 @@ export function applyAll() {
       }
       C.orders.set(prs, (c = { P, sig, kids: kidsNow, rules }));
     }
-    order.push(...c.rules);
+    for (const rule of c.rules) order.push([prs, rule]);
   }
   for (const k of C.orders.keys()) if (!groups.has(k)) C.orders.delete(k);
   // The tree shows the children in the order the moves ask for: walked again when they change.
@@ -375,7 +402,7 @@ export function applyAll() {
     C.movedKey = movedKey;
     dropRows();
   }
-  if (setRules(C.moves, "gen", order)) dirty = true;
+  if (generated(C.moves, order)) dirty = true;
   watchSizes(stacked);
   // What has to be written into the DOM: first put back what is no longer wanted, then write.
   for (const [el, st] of C.applied) {

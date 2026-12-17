@@ -1,3 +1,4 @@
+import { bounds, frameOf, inside, frameBody } from "./frames.js";
 import { componentOf } from "./component.js";
 import { hostEl, root } from "./mount.js";
 
@@ -11,7 +12,7 @@ export const vp = () => ({
 });
 export const toView = ([x, y]) => [x - window.scrollX, y - window.scrollY];
 export const rectOf = (el) => {
-  const r = el.getBoundingClientRect();
+  const r = bounds(el);
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 };
 export const round = (r) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
@@ -43,17 +44,29 @@ export const readView = () => {
 };
 
 // ── element identity ────────────────────────────────────────────────────────────────────────
-export const unique = (sel) => {
+export const unique = (sel, doc = document) => {
   try {
-    return document.querySelectorAll(sel).length === 1;
+    return doc.querySelectorAll(sel).length === 1;
   } catch {
     return false;
   }
 };
+export const FRAME = " >>> ";
+export function inFrame(el, sel) {
+  const frame = frameOf(el.ownerDocument);
+  return frame ? selectorFor(frame) + FRAME + sel : sel;
+}
+function scope(sel) {
+  const parts = sel.split(FRAME);
+  let doc = document;
+  while (parts.length > 1 && doc) doc = doc.querySelector(parts.shift())?.contentDocument;
+  return { doc, local: parts[0] };
+}
 export const q = (sel) => {
   if (!sel) return null;
   try {
-    return document.querySelector(sel);
+    const { doc, local } = scope(sel);
+    return doc?.querySelector(local) || null;
   } catch {
     return null;
   }
@@ -79,20 +92,25 @@ function segment(cur) {
 }
 
 export function selectorFor(el) {
-  if (el.id && unique(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+  return inFrame(el, localSelector(el));
+}
+function localSelector(el) {
+  const doc = el.ownerDocument;
+  const one = (sel) => unique(sel, doc);
+  if (el.id && one(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
   for (const a of ["data-testid", "data-test", "data-cy"]) {
     const v = el.getAttribute(a);
-    if (v && unique(`[${a}="${CSS.escape(v)}"]`)) return `[${a}="${CSS.escape(v)}"]`;
+    if (v && one(`[${a}="${CSS.escape(v)}"]`)) return `[${a}="${CSS.escape(v)}"]`;
   }
   const parts = [];
-  for (let cur = el; cur && cur.nodeType === 1 && cur !== document.documentElement; cur = cur.parentElement) {
-    if (cur !== el && cur.id && unique(`#${CSS.escape(cur.id)}`)) {
+  for (let cur = el; cur && cur.nodeType === 1 && cur !== doc.documentElement; cur = cur.parentElement) {
+    if (cur !== el && cur.id && one(`#${CSS.escape(cur.id)}`)) {
       parts.unshift(`#${CSS.escape(cur.id)}`);
       break;
     }
     parts.unshift(segment(cur));
     const sel = parts.join(" > ");
-    if (unique(sel)) return sel;
+    if (one(sel)) return sel;
   }
   return parts.join(" > ");
 }
@@ -102,7 +120,7 @@ export function selectorFor(el) {
  *  that looks the same; without one near, the shortest path that matches exactly one element. */
 export function editSel(el) {
   const base = selectorFor(el);
-  if (/^[#[]/.test(base)) return base; // its own id or test id, or already anchored at an id
+  if (el.ownerDocument !== document || /^[#[]/.test(base)) return base; // its own id or test id, or already anchored at an id
   const parts = [];
   for (let cur = el, n = 0; cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement && n < 8; cur = cur.parentElement, n++) {
     if (cur !== el && cur.id && unique(`#${CSS.escape(cur.id)}`)) {
@@ -196,8 +214,16 @@ export const line = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 export function findPin(p) {
   const bySel = q(p.selector);
   if (bySel && (!p.text || textOf(bySel) === p.text)) return bySel;
-  if (p.text && document.body) {
-    const pool = document.body.querySelectorAll(p.tag || "*");
+  let doc = bySel?.ownerDocument || document;
+  if (!bySel && p.selector?.includes(FRAME)) {
+    try {
+      doc = scope(p.selector).doc;
+    } catch {
+      return null;
+    }
+  }
+  if (p.text && doc?.body) {
+    const pool = doc.body.querySelectorAll(p.tag || "*");
     const hits = [];
     for (let i = 0; i < pool.length && i < 5000; i++) {
       const el = pool[i];
@@ -246,6 +272,7 @@ export function pick(x, y) {
   // (A band or handle of the canvas selection is the layer's, laid over the page: under it is the page.)
   if (el === hostEl && /** @type {any} */ (root?.elementFromPoint(x, y))?._z) el = document.elementsFromPoint(x, y).find((n) => n !== hostEl) || null;
   if (!el || el === hostEl || el === document.documentElement || el === document.body) return null;
+  for (let hit; (hit = inside(el, x, y)); ) ({ el, x, y } = hit);
   return el;
 }
 
@@ -259,8 +286,16 @@ export function pick(x, y) {
  *  over the whole page (where toasts go) would be first everywhere. */
 export function pickDeep(x, y) {
   const all = document.elementsFromPoint(x, y).filter((n) => n !== hostEl && n !== document.documentElement && n !== document.body);
+  const descend = (el, px, py) => {
+    const hit = inside(el, px, py);
+    if (!hit) return [el];
+    const { doc } = hit;
+    return [...doc.elementsFromPoint(hit.x, hit.y)].filter((n) => n !== doc.body && n !== doc.documentElement)
+      .flatMap((n) => descend(n, hit.x, hit.y)).concat(el);
+  };
+  const layers = all.flatMap((el) => descend(el, x, y));
   const box = new Map();
-  const rect = (el) => box.get(el) || box.set(el, el.getBoundingClientRect()).get(el);
+  const rect = (el) => box.get(el) || box.set(el, bounds(el)).get(el);
   const area = (el) => rect(el).width * rect(el).height;
   const holds = (c) => {
     if (SKIP.test(c.tagName) || getComputedStyle(c).pointerEvents !== "none") return false;
@@ -273,8 +308,8 @@ export function pickDeep(x, y) {
     return off;
   };
   const out = [];
-  all.forEach((el, i) => {
-    const off = offIn(el), small = i ? off.filter((c) => area(c) < area(all[0])) : [];
+  layers.forEach((el, i) => {
+    const off = offIn(el), small = i ? off.filter((c) => area(c) < area(layers[0])) : [];
     out.unshift(...small);
     out.push(...off.filter((c) => !small.includes(c)), el);
   });
@@ -290,9 +325,9 @@ export function elementsIn(r) {
   const visit = (el) => {
     for (let k = el.firstElementChild; k && out.length < 20; k = k.nextElementSibling) {
       if (k === hostEl) continue;
-      const b = k.getBoundingClientRect();
+      const b = bounds(k);
       if (b.width >= 2 && b.height >= 2 && b.left >= r.x - 1 && b.top >= r.y - 1 && b.right <= r.x + r.w + 1 && b.bottom <= r.y + r.h + 1) out.push(k);
-      else visit(k);
+      else visit(frameBody(k) || k);
     }
   };
   visit(document.body);
@@ -342,10 +377,10 @@ export const onRestyle = (fn) => void restyleFns.add(fn);
 export const restyled = () => {
   for (const fn of restyleFns) fn();
 };
-export const adopt = (sheet, on) => {
-  const list = document.adoptedStyleSheets;
+export const adopt = (sheet, on, doc = document) => {
+  const list = doc.adoptedStyleSheets;
   const has = list.includes(sheet);
-  if (on && !has) document.adoptedStyleSheets = [...list, sheet];
-  else if (!on && has) document.adoptedStyleSheets = list.filter((s) => s !== sheet);
+  if (on && !has) doc.adoptedStyleSheets = [...list, sheet];
+  else if (!on && has) doc.adoptedStyleSheets = list.filter((s) => s !== sheet);
 };
 

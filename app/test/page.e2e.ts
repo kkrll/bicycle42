@@ -1039,7 +1039,71 @@ async function main() {
     check("…and edit mode turns it off", (await until(async () => inCanvas() && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false, edits: 0 }), 2000)) === true)
     wc.sendInputEvent({ type: "keyDown", keyCode: "P", modifiers: [mod] })
     check("mod+P goes back to notes", (await until(() => !inCanvas(), 2000)) === true)
+    // The email also works without allow-same-origin. Chromium puts it in a
+    // separate renderer. Only the child preload can see what was selected.
+    const joined = new Promise<void>((resolve) => {
+      const listen = (_event: Electron.IpcMainEvent, msg: { type: string }) => {
+        if (msg.type !== "mode") return
+        wc.ipc.off("b42:srcdoc-up", listen)
+        resolve()
+      }
+      wc.ipc.on("b42:srcdoc-up", listen)
+    })
+    await js(`(() => {
+      const story = document.createElement("iframe")
+      story.id = "preview"
+      story.style.cssText = "position:fixed;left:100px;top:100px;width:550px;height:370px;z-index:9999;border:0"
+      story.srcdoc = '<iframe id="email" width="500" height="320" sandbox srcdoc="<h2 id=title>Card expiring soon</h2>"></iframe>'
+      document.body.append(story)
+    })()`)
+    await Promise.race([joined, sleep(3000)])
+    check("the sandbox still denies the parent access to the email", await js('document.querySelector("#preview").contentDocument.querySelector("#email").contentDocument === null'))
+    await clickPt({ x: 150, y: 145 })
+    await dbg.sendCommand("Input.insertText", { text: "Shorten this" })
+    // The debugger's Enter does not pass through Electron's before-input-event.
+    page.admitNote()
+    await key("Enter", "Enter", 13)
+    const email = pageNote((await until(() => messages.filter((m) => m.type === "note")[had + 1], 2000))?.note)
+    check("a note from an opaque email names the heading and page coordinates", email?.targets[0]?.selector === "#preview >>> #email >>> #title" && email.targets[0].rect.x === 118 && email.text === "Shorten this" && email.url === canvasUrl, JSON.stringify(email?.targets))
+    if (email) await done(email.id)
+    page.send({ type: "mode", mode: "canvas" })
+    await until(inCanvas)
+    await clickPt({ x: 150, y: 145 })
+    check("the inspector selects the opaque email heading", !!(await until(() => view()?.sel?.tag === "h2#title", 2000)))
+    await typeIn("css", "color: red !important;")
+    const edited = pageNote(await nextNote(sendAct))
+    check("the email's style edit reaches the host", edited?.edits?.[0]?.selector === "#preview >>> #email >>> #title" && edited.edits[0].changes?.[0]?.to === "rgb(255, 0, 0)", JSON.stringify(edited?.edits))
+    if (edited) {
+      await done(edited.id)
+      check("the email acknowledges the before picture once", (await showEdits(edited.id, false)).ok)
+    }
+    await js('document.querySelector("#preview").remove()')
+    page.send({ type: "mode", mode: "notes" })
     docks = []
+  }
+
+  // The Storybook preview and its script-disabled email are two documents below the preload.
+  {
+    await js(`(() => {
+      const story = document.createElement("iframe")
+      story.id = "story"
+      story.style.cssText = "position:fixed;left:100px;top:100px;width:500px;height:300px;z-index:9999;border:0"
+      story.srcdoc = '<iframe id="email" width="400" height="200" sandbox="allow-same-origin" srcdoc="<h2 id=title>Card expiring soon</h2>"></iframe>'
+      document.body.append(story)
+    })()`)
+    await until(() => js(`!!document.querySelector("#story").contentDocument.querySelector("#email")?.contentDocument?.querySelector("h2")`))
+    const had = count("note")
+    await mouse("mouseMoved", 150, 145, { button: "none" })
+    await mouse("mousePressed", 150, 145)
+    await mouse("mouseReleased", 150, 145)
+    await until(() => js(`${shadow}.activeElement?.localName === 'textarea'`), 2000)
+    await dbg.sendCommand("Input.insertText", { text: "Shorten this" })
+    enter()
+    const result = await until(() => messages.filter((m) => m.type === "note")[had], 2000)
+    const email = pageNote(result?.note)
+    check("nested sandboxed email is picked from the isolated preload", email?.targets[0]?.selector === "#story >>> #email >>> #title", JSON.stringify(email?.targets))
+    if (email) page.send({ type: "captured", id: email.id })
+    await js('document.querySelector("#story").remove()')
   }
 
   // The overlay needs no debugger: with the test's gone and the page's devtools open, the next

@@ -9,5 +9,5 @@ declare module "b42:page-overlay" {
 
 /** What the overlay puts on its world's window (overlay/src/mount.js). */
 interface Window {
-  __b42?: { receive(msg: string): void; busy(): boolean }
+  __b42?: import("../../overlay/protocol").OverlayApi
 }

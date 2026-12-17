@@ -12,6 +12,20 @@ function whose first statement stops a second copy ([`scripts/build.mjs`](script
 The result is a classic script with no imports of its own. The harness server builds it on every
 request, the app's build and the benchmark build it themselves; it is not committed.
 
+## Reviewing frames
+
+Annotate and Edit follow same-origin iframes, including nested Storybook previews.
+In a target such as `#storybook-preview-iframe >>> #email >>> h2`, each `>>>`
+enters the preceding iframe. Each part is a CSS selector in its own document.
+Outlines and screenshot coordinates use the outer viewport.
+
+For a script-disabled `srcdoc` email with an opaque origin, the Electron app runs
+a separate isolated overlay inside the frame. The email keeps its sandbox.
+The inspector follows the last document clicked. Send a frame’s edits before
+reloading or switching stories, since its unsent batch lives in that document.
+The note card is limited to the frame’s visible area. Unrelated cross-origin
+pages are outside the review scope.
+
 ## Source
 
 ```
@@ -22,6 +36,7 @@ src/protocol.js     what the overlay is, its keys and its gestures (a comment: t
 src/state.js        the host bridge, the transient state
 src/ui.js           the layer's icons, and words with key symbols drawn in them
 src/component.js    what the page's framework calls an element, read from the page's own objects
+src/frames.js       frame traversal, event coordinates, and positioning notes in the outer viewport
 src/page.js         geometry, element identity, picking, the rules previews adopt
 src/draft.js        the draft the host keeps: the note in progress, canvas's batch, motion's animations
 src/variants.js     the page's own variants, switched from a small bar
