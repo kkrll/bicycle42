@@ -14,7 +14,7 @@
 // And whatever else may lose a file, the guard checks, from a second reporter's count
 // (unit-ledger.mjs), that every file was heard from and that every test a file announced has
 // finished. Counting `test(` in the source would miss the tests a loop declares.
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -41,24 +41,74 @@ const ledgerFile = path.join(tmp, "ledger.json")
 // whose /tmp is in memory filled it and made later runs fail on writes. Short, for unix sockets.
 const scratch = path.join(tmp, "t")
 fs.mkdirSync(scratch)
+// Where the files' processes write what keeps them alive when the watchdog asks (hang-report.cjs).
+const hangDir = path.join(tmp, "hang")
+fs.mkdirSync(hangDir)
+const hangReport = path.join(root, "scripts", "hang-report.cjs")
 
 // Its own process group, so that the watchdog ends the files' processes too.
 const child = spawn(
   process.execPath,
   [
     "--test",
+    `--require=${hangReport}`,
     "--test-reporter=spec", "--test-reporter-destination=stdout",
     `--test-reporter=${path.join(root, "scripts", "unit-ledger.mjs")}`, `--test-reporter-destination=${ledgerFile}`,
     ...files,
   ],
-  { stdio: "inherit", cwd: root, detached: true, env: { ...process.env, TMPDIR: scratch } },
+  { stdio: "inherit", cwd: root, detached: true, env: { ...process.env, TMPDIR: scratch, B42_HANG_DIR: hangDir } },
 )
 let timedOut = false
-const watchdog = setTimeout(() => {
+const watchdog = setTimeout(async () => {
   timedOut = true
+  await reportHang()
   try { process.kill(-child.pid, "SIGTERM") } catch {}
   setTimeout(() => { try { process.kill(-child.pid, "SIGKILL") } catch {} }, 5000).unref()
 }, timeout)
+
+/** Before the hung run is ended: which processes are still there (the run's own tree, and those
+ * that left it but run on in its temporary folder, as a daemon does), and what keeps each test
+ * file's process alive. Without this a hang on the runner said only "16 of 17 finished". */
+async function reportHang() {
+  try {
+    const procs = execFileSync("ps", ["-A", "-o", "pid=,ppid=,etime=,args="], { encoding: "utf8" })
+      .split("\n").map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)).filter(Boolean)
+      .map(([, pid, ppid, etime, args]) => ({ pid: +pid, ppid: +ppid, etime, args }))
+    // A test file's process is named by its file; node's own flags before it fill the line.
+    const show = (args) => {
+      const file = args.match(/(\S+\.test\.cjs)\s*$/)?.[1]
+      return file && args.includes(hangReport) ? `node (test file) ${path.basename(file)}` : args.replaceAll(tmp, "$TMP").slice(0, 240)
+    }
+    const kids = new Map()
+    for (const p of procs) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p])
+    const shown = new Set()
+    const lines = []
+    const walk = (pid, depth) => {
+      for (const p of kids.get(pid) ?? []) {
+        shown.add(p.pid)
+        lines.push(`  ${"  ".repeat(depth)}${p.pid} (${p.etime}) ${show(p.args)}`)
+        walk(p.pid, depth + 1)
+      }
+    }
+    walk(child.pid, 0)
+    const strays = procs.filter((p) => !shown.has(p.pid) && p.pid !== process.pid && p.pid !== child.pid && p.args.includes(tmp))
+    console.error(`\nunit: hung after ${timeout / 1000} s; still running under the test run:`)
+    console.error(lines.join("\n") || "  (nothing)")
+    if (strays.length) {
+      console.error("unit: and outside it, in its temporary folder (left behind by a test):")
+      for (const p of strays) console.error(`  ${p.pid} (${p.etime}) ${show(p.args)}`)
+    }
+    // The test files' own processes (those that loaded hang-report) say what keeps them alive.
+    for (const p of procs) if (shown.has(p.pid) && p.args.includes(hangReport) && p.args.includes(".test.cjs")) {
+      try { process.kill(p.pid, "SIGURG") } catch {}
+    }
+    await new Promise((r) => setTimeout(r, 1500))
+    const reports = fs.readdirSync(hangDir).map((f) => fs.readFileSync(path.join(hangDir, f), "utf8").replaceAll(tmp, "$TMP"))
+    if (reports.length) console.error(`unit: what keeps each test file's process alive:\n${reports.join("")}`)
+  } catch (e) {
+    console.error(`unit: could not report the hang: ${e?.message ?? e}`)
+  }
+}
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { try { process.kill(-child.pid, sig) } catch {}; fs.rmSync(tmp, { recursive: true, force: true }); process.exit(130) })
 
 child.on("exit", (code) => {

@@ -11,6 +11,7 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Also in check.yml: change both together.
 env:
   BUN_VERSION: 1.4.4
   NODE_VERSION: 26.12.0
@@ -20,45 +21,26 @@ defaults:
     working-directory: app
 
 jobs:
-  # On Linux, where the unit tests run every day. The e2e suites are left out on purpose: their
-  # known flakes must not hold a release back.
-  check:
+  version:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Tag matches package.json
         run: |
           version=$(node -p 'require("./package.json").version')
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json $version" >&2; exit 1; }
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      # One unit test starts Electron. Ubuntu 24.04 keeps programs from making user namespaces,
-      # and Chromium's sandbox then refuses to start; this lets it.
-      - name: Let Electron's sandbox start
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # Without ssh.test: it starts daemons behind a fake ssh and has hung on this runner, which
-      # holds a release for ten minutes. It runs with the rest on a developer's computer.
-      - name: Unit tests
-        env:
-          UNIT_TIMEOUT_S: 240
-        run: |
-          node scripts/build.mjs --tests
-          node scripts/unit.mjs $(ls dist/test/*.test.cjs | grep -v '/ssh\.test\.cjs$')
+  # The same check that runs on every push to dev (check.yml).
+  # If it fails on a hang or a flake and not on the code, rerun it on the same tag rather than
+  # tagging a new version: `gh run rerun <id> --failed`. The mac job then runs after it.
+  check:
+    uses: ./.github/workflows/check.yml
 
   mac:
-    needs: check
+    needs: [version, check]
     runs-on: macos-15
     timeout-minutes: 30
     permissions:

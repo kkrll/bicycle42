@@ -1,0 +1,61 @@
+name: Check
+
+# The release's check, run on every push to dev too: a test that fails or hangs only on GitHub's
+# slower Linux runner shows up while the work is fresh, not first at a release tag (where it cost
+# a version number: 0.2.2, 0.4.1, 0.4.2 and 0.5.0 were tagged and never released).
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces the run in progress; a release's run is never cut short.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+# The same versions as release.yml's (a called workflow cannot read the caller's env).
+env:
+  BUN_VERSION: 1.4.4
+  NODE_VERSION: 26.12.0
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  # On Linux, where the unit tests run every day. The e2e suites are left out on purpose: their
+  # known flakes must not hold a release back.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      # One unit test starts Electron. Ubuntu 24.04 keeps programs from making user namespaces,
+      # and Chromium's sandbox then refuses to start; this lets it.
+      - name: Let Electron's sandbox start
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Without ssh.test: it starts daemons behind a fake ssh and has hung on this runner, which
+      # holds a release for ten minutes. It runs with the rest on a developer's computer.
+      # A hang prints what was still running and what kept each test file alive (unit.mjs).
+      - name: Unit tests
+        env:
+          UNIT_TIMEOUT_S: 240
+        run: |
+          node scripts/build.mjs --tests
+          node scripts/unit.mjs $(ls dist/test/*.test.cjs | grep -v '/ssh\.test\.cjs$')
