@@ -12,11 +12,51 @@ export function attached(el) {
   return false;
 }
 
+// One read pass: a frame's viewport is measured once and shared by every read in it.
+// The cache is dropped before writes and before the next frame's reads.
+let viewports = null;
+const seenFrames = new WeakMap();
+let frameVersion = 0;
+
+/** @template T @param {() => T} fn @returns {T} */
+export function readPass(fn) {
+  if (viewports) return fn();
+  viewports = new Map();
+  try {
+    return fn();
+  } finally {
+    viewports = null;
+  }
+}
+
 function viewport(frame) {
+  const hit = viewports?.get(frame);
+  if (hit) return hit;
   const r = frame.getBoundingClientRect(), style = getComputedStyle(frame);
   const sx = r.width / frame.offsetWidth || 1, sy = r.height / frame.offsetHeight || 1;
-  return { x: r.left + (frame.clientLeft + parseFloat(style.paddingLeft)) * sx,
+  const v = { version: 0, x: r.left + (frame.clientLeft + parseFloat(style.paddingLeft)) * sx,
     y: r.top + (frame.clientTop + parseFloat(style.paddingTop)) * sy, sx, sy };
+  if (viewports) viewports.set(frame, v);
+  return v;
+}
+
+// Only the pin pass needs to detect changes across renders. Each child records
+// the enclosing frame's version too, so an unrelated frame moving invalidates
+// neither this document's pins nor the top document's.
+export function frameGeometryVersion(doc) {
+  const frame = frameOf(doc);
+  if (!frame) return 0;
+  const v = viewport(frame);
+  if (v.version) return v.version;
+  const parent = frameGeometryVersion(frame.ownerDocument);
+  const win = doc.defaultView;
+  const x = win.scrollX, y = win.scrollY, w = win.innerWidth, h = win.innerHeight;
+  const prev = seenFrames.get(frame);
+  if (prev && prev.parent === parent && prev.x === x && prev.y === y && prev.w === w && prev.h === h &&
+      prev.v.x === v.x && prev.v.y === v.y && prev.v.sx === v.sx && prev.v.sy === v.sy) return v.version = prev.v.version;
+  v.version = ++frameVersion;
+  seenFrames.set(frame, { v, parent, x, y, w, h });
+  return v.version;
 }
 
 export function toPage(doc, rect) {
@@ -60,8 +100,12 @@ export function pageEvent(e) {
 
 // Observe frame loads at each level, including frames added after mount. Never
 // change a sandbox or install a preload/IPC endpoint in a child.
+//
+// A WindowProxy can retain listeners across the initial about:blank commit
+// and lose them on later navigations. Replace the previous set on each load.
 export function watchFrames(mount) {
   const seen = new WeakSet();
+  const stops = new WeakMap(); // Window → the AbortController of the set put on it last
   function visit(doc) {
     if (!doc || seen.has(doc)) return;
     seen.add(doc);
@@ -69,7 +113,14 @@ export function watchFrames(mount) {
       const frame = /** @type {Element} */ (e.target);
       if (frame.localName === "iframe") visit(/** @type {HTMLIFrameElement} */ (frame).contentDocument);
     }, true);
-    if (doc !== document) mount(doc);
+    // (the layer's own document is mounted by mount.js; a document whose window has gone is not)
+    const win = doc !== document && doc.defaultView;
+    if (win) {
+      stops.get(win)?.abort();
+      const stop = new AbortController();
+      stops.set(win, stop);
+      mount(doc, stop.signal);
+    }
     for (const frame of doc.querySelectorAll("iframe")) visit(frame.contentDocument);
   }
   visit(document);

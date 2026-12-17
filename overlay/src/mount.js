@@ -160,8 +160,9 @@ function mount() {
   for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "keyup", "wheel"])
     window.addEventListener(type, active, { capture: true, passive: true });
 
-  watchFrames((doc) => {
+  watchFrames((doc, signal) => {
     const win = doc.defaultView;
+    const frameOpts = { ...opts, signal };
     const handlers = { pointerdown: onPointerDown, pointermove: onPointerMove, pointerup: onPointerUp, pointercancel: onPointerCancel, contextmenu: contextMenu };
     for (const [type, handle] of Object.entries(handlers)) {
       win.addEventListener(type, (e) => {
@@ -169,15 +170,15 @@ function mount() {
         if (type === "pointerdown" && e.isTrusted) window.__b42?.onPagePress?.();
         handle(pageEvent(e));
         active();
-      }, opts);
+      }, frameOpts);
     }
     for (const t of ["mousedown", "mouseup", "click", "dblclick", "auxclick", "dragstart", "selectstart", "touchstart"])
-      win.addEventListener(t, blockIfActive, opts);
-    win.addEventListener("keydown", onKeyDown, opts);
-    win.addEventListener("keyup", onKeyUp, opts);
-    listenForTyping(win);
-    win.addEventListener("scroll", moved, { capture: true, passive: true });
-    win.addEventListener("resize", moved);
+      win.addEventListener(t, blockIfActive, frameOpts);
+    win.addEventListener("keydown", onKeyDown, frameOpts);
+    win.addEventListener("keyup", onKeyUp, frameOpts);
+    listenForTyping(win, signal);
+    win.addEventListener("scroll", moved, { capture: true, passive: true, signal });
+    win.addEventListener("resize", moved, { signal });
     const changed = (records) => {
       domVersion++;
       Canvas.treeChanged(records);

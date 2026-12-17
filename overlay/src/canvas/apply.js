@@ -8,6 +8,7 @@ import { stageDups } from "./states.js";
 import { drawBar } from "./bar.js";
 import { kick } from "../render.js";
 import { hostEl } from "../mount.js";
+import { attached, frameOf } from "../frames.js";
 
 // ── applying the batches ────────────────────────────────────────────────────────────────────
 /** A top-level cut of stylesheet text: one string per rule, so a change re-inserts one rule. */
@@ -179,7 +180,7 @@ function writeRun(el, run, to) {
   const was = run.nodes.map((n, k) => [n, n.data, k ? "" : to]);
   for (const [n, , s] of was) if (n.data !== s) n.data = s;
   if (!run.nodes.length && to) {
-    const t = document.createTextNode(to);
+    const t = el.ownerDocument.createTextNode(to);
     el.insertBefore(t, run.end);
     was.push([t, null, to]);
   }
@@ -235,9 +236,13 @@ export function applyAll() {
   const need = (el) => want.get(el) || want.set(el, {}).get(el);
   const groups = new Map();
   const marks = new Map(); // Element → "ed" | "hid" | "ed hid", for the tree
+  const docs = new Set([document]); // the documents an edit is in: each is watched (watch())
   const note = (rs, m) => {
     const el = elOf(rs);
-    if (el) marks.set(el, marks.has(el) && marks.get(el) !== m ? "ed hid" : m);
+    if (el) {
+      marks.set(el, marks.has(el) && marks.get(el) !== m ? "ed hid" : m);
+      docs.add(el.ownerDocument);
+    }
     return el;
   };
   let dirty = syncCopies(), watchClass = false, watchDom = false;
@@ -358,6 +363,7 @@ export function applyAll() {
   for (const [prs, ops] of groups) {
     const P = elOf(prs);
     if (!P) continue;
+    docs.add(P.ownerDocument);
     const all = P.children;
     // In block flow the rules are offsets, so where the children are is part of what they say.
     const stack = /flex|grid/.test(getComputedStyle(P).display) ? null : stackOf(P) || [];
@@ -407,7 +413,9 @@ export function applyAll() {
   // What has to be written into the DOM: first put back what is no longer wanted, then write.
   for (const [el, st] of C.applied) {
     const w = want.get(el);
-    if (el.isConnected) {
+    // (one in a frame's old document is not the page's any more: forgotten, not put back)
+    const live = attached(el);
+    if (live) {
       if ("cls" in st && !(w && w.cls)) {
         if (el.getAttribute("class") !== st.cls) setClass(el, st.cls);
         delete st.cls;
@@ -423,9 +431,10 @@ export function applyAll() {
         if (!Object.keys(st.text).length) delete st.text;
       }
     }
-    if (!el.isConnected || !("cls" in st || "text" in st)) C.applied.delete(el);
+    if (!live || !("cls" in st || "text" in st)) C.applied.delete(el);
   }
   for (const [el, w] of want) {
+    docs.add(el.ownerDocument);
     const st = C.applied.get(el) || {};
     if (w.cls) {
       const to = w.cls.to === "" && w.cls.from === null ? null : w.cls.to;
@@ -464,14 +473,15 @@ export function applyAll() {
       el.removeAttribute(STAMP);
       if (el === C.sel) C.selRs = stableSel(el);
     }
-    if (!el.isConnected) C.found.delete(rs);
+    if (!attached(el)) C.found.delete(rs);
   }
   C.marks = marks;
   if (wrapped.size !== C.wrapped.size || [...wrapped].some((x) => !C.wrapped.has(x))) {
     C.wrapped = wrapped;
     dropRows(); // (the tree is walked again without them)
   }
-  watch(watchClass ? 2 : watchDom ? 1 : 0);
+  for (const node of C.copies.values()) if (attached(node)) docs.add(node.ownerDocument);
+  watch(watchClass ? 2 : watchDom || docs.size > 1 ? 1 : 0, docs);
   if (dirty) {
     C.rev++; // the selection's geometry, the computed list and the tree's marks are read again
     restyled(); // (the facts pane's counts: an edit can fix a tap target)
@@ -494,18 +504,51 @@ function watchSizes(els) {
 }
 
 /** Re-apply after the page changes under us. Only observed while a batch needs it: class and
- *  text edits (the DOM was written) and reorders (the rules go by child position). */
-function watch(mode) {
-  if (mode !== C.obsMode) {
+ *  text edits (the DOM was written) and reorders (the rules go by child position). Every
+ *  document an edit is in is observed (a same-origin frame's re-render is not a mutation of the
+ *  top one), with the documents of the frames around it. */
+function watch(mode, docs) {
+  const all = new Set();
+  for (let d of docs) for (; d && !all.has(d); d = frameOf(d)?.ownerDocument) all.add(d);
+  for (const d of all) onLoads(d);
+  const list = mode ? [...all] : [];
+  if (mode !== C.obsMode || list.length !== C.obsDocs.length || list.some((d, i) => d !== C.obsDocs[i])) {
     C.obsMode = mode;
+    C.obsDocs = list;
     if (C.obs) C.obs.disconnect();
     if (mode) {
       C.obs = C.obs || new MutationObserver(() => applyAll());
-      C.obs.observe(document.documentElement, {
-        childList: true, subtree: true, characterData: true, ...(mode === 2 ? { attributes: true, attributeFilter: ["class"] } : {}),
-      });
+      for (const d of list)
+        C.obs.observe(d.documentElement || d, {
+          childList: true, subtree: true, characterData: true, ...(mode === 2 ? { attributes: true, attributeFilter: ["class"] } : {}),
+        });
     }
   }
   if (C.obs && mode) C.obs.takeRecords(); // our own writes are not news
 }
 
+// A frame's document replaced (a reload, a new srcdoc, a navigation) takes our stylesheets,
+// stamps and written words with it, and no mutation says so: its `load` (heard in the document
+// the frame is in) has the batches applied again, found anew where they were.
+const loadsHeard = new WeakSet();
+function onLoads(doc) {
+  if (loadsHeard.has(doc)) return;
+  loadsHeard.add(doc);
+  doc.addEventListener("load", (e) => {
+    const t = /** @type {Element} */ (e.target);
+    if (t && t.localName === "iframe" && (C.found.size || C.applied.size || C.copies.size)) frameReplaced();
+  }, true);
+}
+
+/** A same-origin frame got a new document: what was found in the old one is forgotten, and the
+ *  batches are applied again. */
+function frameReplaced() {
+  for (const [rs, el] of C.found) if (!attached(el)) C.found.delete(rs);
+  for (const el of C.applied.keys()) if (!attached(el)) C.applied.delete(el);
+  for (const k of [...C.orders.keys()]) if (!attached(C.orders.get(k).P)) C.orders.delete(k);
+  for (const b of [...C.sent, C.draft, C.moves]) {
+    const frames = b.frames; // (the sheets each frame's document adopted: generated())
+    if (frames) for (const d of [...frames.keys()]) if (!d.defaultView || !attached(d.documentElement)) frames.delete(d);
+  }
+  applyAll();
+}

@@ -1,4 +1,4 @@
-import { attached, bounds, toPage } from "./frames.js";
+import { attached, bounds, frameGeometryVersion, readPass, toPage } from "./frames.js";
 // ── render ──────────────────────────────────────────────────────────────────────────────────
 
 import { S, send } from "./state.js";
@@ -100,15 +100,16 @@ function inFixed(el) {
 /** Where a found pin is in the window this frame: measured, or moved by the scroll since it was. */
 function pinAt(p, now) {
   let m = p.measured;
-  const changed = !m || m.el !== p.el || m.dom !== domVersion || m.w !== VP.w || m.h !== VP.h;
+  const frames = frameGeometryVersion(p.el.ownerDocument);
+  const changed = !m || m.el !== p.el || m.dom !== domVersion || m.w !== VP.w || m.h !== VP.h || m.frames !== frames;
   if (changed || m.fixed || m.scrolls !== innerScrolls || now - m.t >= PIN_MEASURE_MS) {
     const at = pinPoint(p.el);
     // Whether it is fixed is looked at again after a change to the page, or once a second (a
     // class that makes a box sticky is not a DOM change); not with every measure.
     const check = changed || !m.at || now - m.ft >= FIXED_CHECK_MS;
-    const fixed = !!at && (check ? p.el.ownerDocument !== document || inFixed(p.el) : m.fixed);
+    const fixed = !!at && (check ? !frames && inFixed(p.el) : m.fixed);
     m = p.measured = { el: p.el, at: at && !fixed ? [at[0] + VP.sx, at[1] + VP.sy] : at, fixed, ft: check ? now : m.ft,
-      dom: domVersion, scrolls: innerScrolls, w: VP.w, h: VP.h, t: now };
+      dom: domVersion, scrolls: innerScrolls, frames, w: VP.w, h: VP.h, t: now };
   }
   return m.at && (m.fixed ? m.at : [m.at[0] - VP.sx, m.at[1] - VP.sy]);
 }
@@ -134,23 +135,25 @@ export function render() {
   const capturing = !!S.pending || Canvas.hiding();
   drawDevice(capturing);
   drawVariants(capturing);
-  const canvasBoxes = Canvas.frame(capturing);
-  const motionBoxes = Motion.frame(capturing);
-
   // boxes: hover, the note's outlines (in its screenshot, whichever mode made it), canvas,
-  // motion, and the host's facts pane (review on or off)
-  const items = Notes.outlines(capturing);
-  if (S.enabled || capturing) for (const el of S.sel) if (attached(el)) items.push([rectOf(el), "sel"]);
-  if (canvasBoxes) items.push(...canvasBoxes);
-  if (motionBoxes) items.push(...motionBoxes);
-  // The facts pane's outlines of elements that scroll with the document go in the layer that
-  // scrolls with it (they do not trail a scroll by a frame); those in a scroller of their own, or
-  // fixed or sticky, are placed in the window with the rest, every frame they move.
-  const facts = factBoxes(capturing);
-  const onDoc = [];
-  if (facts) for (const f of facts) (f[2] ? onDoc : items).push(f);
+  // motion, and the host's facts pane (review on or off). One read pass shares each frame's
+  // viewport; it ends before any box is written, so the next frame measures fresh geometry.
+  const { items, onDoc, dpr } = readPass(() => {
+    const canvasBoxes = Canvas.frame(capturing);
+    const motionBoxes = Motion.frame(capturing);
+    const items = Notes.outlines(capturing);
+    if (S.enabled || capturing) for (const el of S.sel) if (attached(el)) items.push([rectOf(el), "sel"]);
+    if (canvasBoxes) items.push(...canvasBoxes);
+    if (motionBoxes) items.push(...motionBoxes);
+    // The facts pane's outlines of elements that scroll with the document go in the layer that
+    // scrolls with it (they do not trail a scroll by a frame); those in a scroller of their own, or
+    // fixed or sticky, are placed in the window with the rest, every frame they move.
+    const facts = factBoxes(capturing);
+    const onDoc = [];
+    if (facts) for (const f of facts) (f[2] ? onDoc : items).push(f);
+    return { items, onDoc, dpr: window.devicePixelRatio || 1 };
+  });
   const origin = docLayer(onDoc.length > 0);
-  const dpr = window.devicePixelRatio || 1;
   if (boxes._dpr !== dpr) boxes.style.setProperty("--dp", `${1 / (boxes._dpr = dpr)}px`);
   const divs = pool(boxes, items.length, makeBox);
   items.forEach(([r, cls], i) => placeBox(divs[i], r, cls, dpr));
@@ -190,29 +193,31 @@ function pins(capturing, now, dpr) {
     watchingScrolls = true;
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   }
-  for (const p of S.pins) {
-    let at = null;
-    let approx = false;
-    if (p.selector || p.text) {
-      // Search again only after the DOM changed (a text search is too heavy for every frame).
-      // The first search after an element goes is immediate, and so is the next (a re-render
-      // often removes and adds in two steps); a pin that stays missing on a page that keeps
-      // changing is then looked for less and less often, down to once a second.
-      if ((!p.el || !attached(p.el)) && p.searched !== domVersion && now >= (p.retryAt || 0)) {
-        p.searched = domVersion;
-        p.el = findPin(p);
-        p.misses = p.el ? 0 : (p.misses || 0) + 1;
-        p.retryAt = p.misses > 1 ? now + Math.min(1000, 16 * 2 ** (p.misses - 1)) : 0;
+  readPass(() => {
+    for (const p of S.pins) {
+      let at = null;
+      let approx = false;
+      if (p.selector || p.text) {
+        // Search again only after the DOM changed (a text search is too heavy for every frame).
+        // The first search after an element goes is immediate, and so is the next (a re-render
+        // often removes and adds in two steps); a pin that stays missing on a page that keeps
+        // changing is then looked for less and less often, down to once a second.
+        if ((!p.el || !attached(p.el)) && p.searched !== domVersion && now >= (p.retryAt || 0)) {
+          p.searched = domVersion;
+          p.el = findPin(p);
+          p.misses = p.el ? 0 : (p.misses || 0) + 1;
+          p.retryAt = p.misses > 1 ? now + Math.min(1000, 16 * 2 ** (p.misses - 1)) : 0;
+        }
+        if (p.el && attached(p.el)) at = pinAt(p, now);
       }
-      if (p.el && attached(p.el)) at = pinAt(p, now);
+      if (!at && p.at) {
+        at = toView(p.at);
+        approx = !!(p.selector || p.text);
+      }
+      if (!at || approx) unplaced.push(p.id);
+      if (at && !capturing) visible.push([p, at, approx]);
     }
-    if (!at && p.at) {
-      at = toView(p.at);
-      approx = !!(p.selector || p.text);
-    }
-    if (!at || approx) unplaced.push(p.id);
-    if (at && !capturing) visible.push([p, at, approx]);
-  }
+  });
   const pinEls = pool(pinsEl, visible.length, makePin);
   if (!visible.length) hideTip();
   visible.forEach(([p, [x, y], approx], i) => {
@@ -259,7 +264,9 @@ export function active() {
 }
 /** The page changed or scrolled under the layer. With review on, as input does: frames for the
  *  next half second. With review off, nothing (no pins are drawn then). */
-export function moved() {
+export function moved(event = undefined) {
+  // Element scrolls inside a child document never reach the top scroll listener.
+  if (event?.type === "scroll" && event.target?.ownerDocument && event.target.ownerDocument !== document) innerScrolls++;
   if (S.enabled) active();
 }
 /** A CSS animation or transition (or one the page's script started) is running on one of the

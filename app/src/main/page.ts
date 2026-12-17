@@ -1,8 +1,7 @@
 // The page under review: one WebContentsView inside the app window, with the overlay injected.
 //
-// The overlay (built from ../../../overlay/src into dist/page-preload.cjs, see page-preload.ts) is
-// the view's preload: Electron runs it before the page's own scripts in every document of the top
-// frame, so it needs nothing from the page and survives reloads. It runs in the preload's script
+// The preload starts the overlay (dist/page-overlay.js) before the top document's own scripts.
+// It also starts it in admitted opaque srcdoc previews. It runs in the preload's script
 // world (WORLD), which is the page's DOM but not the page's scripts: they can't see the overlay's
 // globals or its way back to the app, window.__review, which sends over IPC. A debugger is
 // attached only while a phone's page is in Preview, for the pointer as a finger (setTouch, the
@@ -20,6 +19,7 @@ import path from "node:path"
 import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import { isKey } from "../shared/keys"
+import { WORLD } from "../shared/page-world"
 import type { Frame } from "./images"
 import { relaySrcdoc } from "./srcdoc"
 import { forceStates } from "./force-states"
@@ -132,7 +132,7 @@ export type HeldDownload = {
 export type PageView = Page & { readonly view: WebContentsView }
 
 type Options = {
-  /** The path of page-preload.cjs: the overlay, and the lookup that runs among the page's own scripts. */
+  /** The path of page-preload.cjs, beside page-overlay.js. */
   preload: string
   /** The session the page starts in (setPartition changes it). Default "persist:review". */
   partition?: string
@@ -242,7 +242,7 @@ const TINT_PROBE = `(() => {
 const TINT_AFTER_INPUT = 250
 /** The script world the overlay and window.__review live in, apart from the page's own: the one
  *  Electron runs a preload in when contextIsolation is on. */
-export const WORLD = 999
+export { WORLD }
 /** overlay → main, and main → overlay (page-preload.ts has the same two). */
 const FROM_OVERLAY = "b42:overlay-says"
 const TO_OVERLAY = "b42:host-says"
@@ -663,10 +663,29 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   // desktop's (setDevice says so on the same channel). It has to know at once: asked and
   // answered in one go, the one such question in the app.
   // (Answered whatever view asks: a renderer waits on the answer, a view being closed too.)
-  each((w) => w.ipc.on(IS_PHONE, (event) => void (event.returnValue = w === wc && device === "phone")))
+  // Include the packaged overlay in the existing startup reply. Each view's
+  // srcdoc previews share that version until the next top-level navigation.
+  each((w) => {
+    let code = ""
+    w.ipc.on(IS_PHONE, (event) => {
+      event.returnValue = w === wc && event.senderFrame === w.mainFrame ? startup() : null
+    })
+    function startup() {
+      if (!code || !app.isPackaged) {
+        try {
+          code = fs.readFileSync(path.join(path.dirname(opts.preload), "page-overlay.js"), "utf8")
+        } catch (err) {
+          // (the phone's answer still goes: it needs no overlay)
+          code = ""
+          log("error", "page: the overlay bundle could not be read", { error: String(err) })
+        }
+      }
+      return { phone: device === "phone", code }
+    }
+    relaySrcdoc(w, () => code)
+  })
 
   // ── overlay → main: window.__review in the preload's world, over IPC ─────────────────────────
-  each(relaySrcdoc)
   each((w) => w.ipc.on(FROM_OVERLAY, mine(w, (event: IpcMainEvent, payload: unknown) => {
     // Only the document now in the top frame speaks for the overlay; not one that just left.
     if (event.senderFrame !== wc.mainFrame || typeof payload !== "string") return

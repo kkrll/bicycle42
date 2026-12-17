@@ -2,9 +2,8 @@
 //   main.cjs      the Electron main process          (esbuild, src/main/index.ts)
 //   preload.cjs   the bridge into the app window      (esbuild, src/preload.ts)
 //   board-preload.cjs  the board's panes' preload (src/board-preload.ts): their scroll only
-//   page-preload.cjs  the page under review's preload (esbuild, src/page-preload.ts), with the
-//                 shared in-page review layer built into it (../overlay/src: the overlay's own
-//                 build does that part, see ../../overlay/scripts/build.mjs)
+//   page-preload.cjs  the isolated bridge for the page under review (src/page-preload.ts)
+//   page-overlay.js   the review layer for the top frame and admitted srcdoc frames
 //   renderer/     the app window's UI                 (vite + solid, src/renderer)
 //   ext-worker-preload.cjs, ext-page-preload.cjs  what Figma's and Paper's extensions are
 //                 given of a browser (src/ext-*.ts, see src/main/extensions.ts)
@@ -40,15 +39,15 @@ const node = {
   absWorkingDir: root,
 }
 
-// The page's preload carries the overlay, since a sandboxed preload can't read it from disk. Its
-// "b42:page-overlay" is overlay.js and overlay-lookup.js, each the body of a function, built anew
-// with every build of the preload.
+// Only the small framework lookup needs to travel with the preload. Build the
+// overlay beside it, so unrelated subframes never have to load or parse it.
 const pageOverlay = {
   name: "page-overlay",
   setup(b) {
+    b.onStart(() => fs.writeFileSync(path.join(dist, "page-overlay.js"), buildOverlay()))
     b.onResolve({ filter: /^b42:page-overlay$/ }, () => ({ path: "page-overlay", namespace: "b42" }))
     b.onLoad({ filter: /.*/, namespace: "b42" }, () => ({
-      contents: `export function overlay() {\n${buildOverlay()}\n}\nexport function lookup() {\n${buildLookup()}\n}\n`,
+      contents: `export function lookup() {\n${buildLookup()}\n}\n`,
       loader: "js",
       resolveDir: root,
     }))
@@ -100,15 +99,15 @@ if (watch) {
     contexts.push(ctx)
   }
   await viteBuild(renderer)
-  // An edit in ../overlay/src builds dist/page-preload.cjs again, once the edits pause: esbuild
-  // does not watch what its plugin reads. A failed build keeps the last one and the watching.
+  // An edit in ../overlay/src builds dist/page-overlay.js (and page-preload.cjs) again, once the
+  // edits pause: esbuild does not watch what its plugin reads. A failed build keeps the last one and the watching.
   const pagePreload = contexts[entries.findIndex((e) => e.outfile === "dist/page-preload.cjs")]
   let timer
   fs.watch(path.join(root, "../overlay/src"), { recursive: true }, () => {
     clearTimeout(timer)
     timer = setTimeout(() => {
       pagePreload.rebuild().then(
-        () => console.log("page-preload.cjs rebuilt with the overlay"),
+        () => console.log("page-overlay.js and page-preload.cjs rebuilt"),
         (e) => console.error(`page-preload.cjs not rebuilt: ${e.message}`),
       )
     }, 100)

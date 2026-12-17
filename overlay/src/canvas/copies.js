@@ -46,12 +46,13 @@ export function syncCopies() {
     if (members.some((m) => !m)) continue; // (a group comes back whole, or not yet)
     if (!node) {
       const id = stampOf(rs);
-      if (op.insert) node = document.createElement("div");
+      const doc = home.ownerDocument; // (a copy in a frame is made by the frame's document)
+      if (op.insert) node = doc.createElement("div");
       else if (op.wrap) {
         // A wrap: the copy is a new div with copies of the elements in it (they are hidden by
         // their batch's rule while the wrap is on: apply.js). The page's own nodes are not
         // moved: a framework that renders the page would lose them, or put them back.
-        node = document.createElement("div");
+        node = doc.createElement("div");
         members.forEach((m, k) => {
           const c = cleanClone(m, id);
           c.setAttribute(MEMBER, String(k));
@@ -108,7 +109,7 @@ export function copyAround(el) {
 export function duplicateSel() {
   const src = C.sel;
   if (!src) return;
-  if (src === document.body || !src.parentElement || src.parentElement === document.documentElement) return flash("This element can't be duplicated");
+  if (fixed(src)) return flash("This element can't be duplicated");
   const op = { kind: "duplicate", ...meta(src), copy: stampSel(freshStamp()) };
   C.draft.B.ops.push(op);
   commit(); // (applyAll makes the copy)
@@ -122,7 +123,7 @@ export function duplicateSel() {
 export function wrapSel() {
   const src = C.sel;
   if (!src) return;
-  if (src === document.body || !src.parentElement || src.parentElement === document.documentElement) return flash("This element can't be wrapped");
+  if (fixed(src)) return flash("This element can't be wrapped");
   if (/^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/.test(src.tagName)) return flash(`A <${src.localName}> can't sit in a div`);
   const op = { kind: "duplicate", wrap: true, ...meta(src), copy: stampSel(freshStamp()) };
   C.draft.B.ops.push(op);
@@ -144,7 +145,8 @@ export function wrapSel() {
 
 const NO_DIV = /^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/;
 const NO_KIDS = /^(IMG|INPUT|TEXTAREA|SELECT|BR|HR|AREA|BASE|COL|EMBED|IFRAME|LINK|META|PARAM|SOURCE|TRACK|WBR|VIDEO|AUDIO|CANVAS|SVG|PICTURE|OBJECT|SCRIPT|STYLE|TEMPLATE|OPTION)$/i;
-const fixed = (el) => !el || el === document.body || el === hostEl || !el.parentElement || el.parentElement === document.documentElement;
+// (a frame's body and <html> are as fixed as the page's: checked by the element's own document)
+const fixed = (el) => !el || el === el.ownerDocument.body || el === hostEl || !el.parentElement || el.parentElement === el.ownerDocument.documentElement;
 const inSvg = (el) => !!el && el.namespaceURI !== "http://www.w3.org/1999/xhtml";
 
 /** Push one structural edit, apply it, select what it made. */
@@ -185,6 +187,7 @@ export function moveInto(src, dest) {
   if (!src || !dest) return null;
   if (fixed(src) || inSvg(src) || inSvg(dest) || dest === hostEl) return flash("This element can't be moved"), null;
   if (src === dest || src.contains(dest)) return flash("An element can't go inside itself"), null;
+  if (src.ownerDocument !== dest.ownerDocument) return flash("An element can't move to another frame"), null;
   if (NO_KIDS.test(dest.tagName)) return flash(`A <${dest.localName}> can't hold other elements`), null;
   if (src.parentElement === dest && dest.lastElementChild === src) return flash("It is the last one in there already"), null;
   const op = { kind: "duplicate", ...meta(src), into: meta(dest), copy: stampSel(freshStamp()) };
@@ -193,7 +196,7 @@ export function moveInto(src, dest) {
 
 /** A new, empty div put last in an element, and selected. The div, or null. */
 export function insertDiv(parent) {
-  if (!parent || parent === hostEl || parent === document.documentElement || inSvg(parent)) return flash("A div can't go in here"), null;
+  if (!parent || parent === hostEl || parent === parent.ownerDocument.documentElement || inSvg(parent)) return flash("A div can't go in here"), null;
   if (NO_KIDS.test(parent.tagName) || /^(TABLE|TBODY|THEAD|TFOOT|TR|UL|OL|SELECT|DL)$/.test(parent.tagName)) return flash(`A <${parent.localName}> can't hold a div`), null;
   const op = { kind: "duplicate", insert: true, ...meta(parent), copy: stampSel(freshStamp()) };
   return add(op, "New div · Delete on it takes it out");

@@ -6,17 +6,25 @@
 // same as it always was, window.__review(json), defined in this world only; the app's messages
 // come in over IPC and go to window.__b42.receive.
 //
-// The overlay's code is in this file, put here by scripts/build.mjs ("b42:page-overlay"): a
-// sandboxed preload can't read files, and nothing has to wait for main to send it.
+// Main supplies the installed bundle only to the top frame and admitted emails.
+// The sandboxed preload cannot read files, and has no page-facing script API.
 import { contextBridge, ipcRenderer, webFrame } from "electron"
 import { joinSrcdoc, routeSrcdocs } from "./srcdoc-preload"
-import { lookup, overlay } from "b42:page-overlay"
+import { lookup } from "b42:page-overlay"
+import { WORLD } from "./shared/page-world"
 
 /** overlay → main, and main → overlay: the channels main/page.ts listens and sends on. */
 const FROM_OVERLAY = "b42:overlay-says"
 const TO_OVERLAY = "b42:host-says"
 /** Asked at once, before the page's first script: is this document shown as a phone's? */
 const IS_PHONE = "b42:is-phone"
+
+// Only code from main, always in Electron's isolated preload world (WORLD in page.ts).
+// No code (a view being closed, or the bundle missing: main logs that) starts nothing.
+function overlay(code: string) {
+  if (!code) return Promise.resolve(console.error("[b42] no overlay code from main"))
+  return webFrame.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch((err) => console.error("[b42] overlay failed", err))
+}
 
 // The placeholder and the blank first page are the app's own: no overlay there.
 if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
@@ -32,8 +40,9 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
   // layout before that with a desktop's scrollbar leaves the page zoomed out too far for good
   // (main/page.ts says how). Once it is a phone's the rule changes nothing, and it goes, so the
   // page's own rules for its scrollbar count as they did.
+  const startup = ipcRenderer.sendSync(IS_PHONE)
   try {
-    if (ipcRenderer.sendSync(IS_PHONE) === true) {
+    if (startup?.phone === true) {
       const rule = webFrame.insertCSS("html::-webkit-scrollbar { width: 0; height: 0 }")
       // (A page whose load never ends, one request that never answers, is not left without its
       // scrollbar's rules: by then it has long been a phone's.)
@@ -50,13 +59,13 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
   const router = routeSrcdocs((json) => ipcRenderer.send(FROM_OVERLAY, json))
   Object.defineProperty(window, "__review", { value: router.outgoing })
   ipcRenderer.on(TO_OVERLAY, (_event, msg: string) => router.incoming(msg))
-  overlay()
-  const api = window.__b42
-  if (api) {
+  void overlay(startup?.code).then(() => {
+    const api = window.__b42
+    if (!api) return
     api.onPagePress = router.focusPage
     const busy = api.busy
     api.busy = () => busy() || router.busy()
-  }
+  })
 } else if (window !== window.top && location.href === "about:srcdoc" && window.origin === "null") {
   joinSrcdoc(overlay)
 }

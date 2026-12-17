@@ -10,7 +10,8 @@ export const send = (msg) => {
   const fn = window.__review;
   if (typeof fn !== "function") return;
   try {
-    fn(JSON.stringify(msg));
+    // The isolated preload routes the original message without parsing the JSON again.
+    fn(JSON.stringify(msg), msg);
   } catch (err) {
     console.warn("[b42] send failed", err);
   }

@@ -50,7 +50,7 @@ export function mountCanvas() {
   drawBar();
 }
 
-export function listenForTyping(target) {
+export function listenForTyping(target, signal = undefined) {
   // While text is edited in place, or the pointer works the canvas, the page's own handlers
   // must not see the typing. (keydown has its own path: keys.js.)
   for (const t of ["keyup", "keypress", "beforeinput", "input", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"])
@@ -60,5 +60,5 @@ export function listenForTyping(target) {
       if (t === "beforeinput") guardEdit(e);
       else if (t === "input") checkEdit();
       e.stopImmediatePropagation();
-    }, true);
+    }, { capture: true, signal });
 }

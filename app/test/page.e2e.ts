@@ -562,15 +562,16 @@ async function main() {
   page.send({ type: "enabled", enabled: true })
   check("…and back in Annotate it is", (await until(async () => (await pinCount()) === 1, 2000)) === true, String(await pinCount()))
 
+  const framed = async (ask: { hold?: boolean; scroll?: [number, number] }) => {
+    const had = count("frame-shown")
+    page.send({ type: "frame", id: `f${had}`, ...ask })
+    await until(() => count("frame-shown") > had, 2000)
+    const reply = messages.filter((m) => m.type === "frame-shown").at(-1)
+    return count("frame-shown") === had + 1 && reply?.id === `f${had}` ? reply.viewport : undefined
+  }
+
   // ── the host's own picture, and a note shown: asked by message, nothing written into the page ──
   {
-    const framed = async (ask: { hold?: boolean; scroll?: [number, number] }) => {
-      const had = count("frame-shown")
-      page.send({ type: "frame", id: `f${had}`, ...ask })
-      await until(() => count("frame-shown") > had, 2000)
-      const reply = messages.filter((m) => m.type === "frame-shown").at(-1)
-      return count("frame-shown") === had + 1 && reply?.id === `f${had}` ? reply.viewport : undefined
-    }
     const layer = () => js(`getComputedStyle(document.querySelector("b42-review")).visibility + "|" + Math.round(scrollY)`)
     await js(`(() => { const d = document.createElement("div"); d.id = "b42-tall"; d.style.height = "3000px"; document.body.append(d); scrollTo(0, 20) })()`)
     const plain = await framed({})
@@ -1070,12 +1071,24 @@ async function main() {
     await until(inCanvas)
     await clickPt({ x: 150, y: 145 })
     check("the inspector selects the opaque email heading", !!(await until(() => view()?.sel?.tag === "h2#title", 2000)))
+    // The right edge of the selected heading has a handle in the child's
+    // popover, well away from text. A clean capture must match its blank background.
+    const handle = async () => (await wc.capturePage({ x: 595, y: 126, width: 12, height: 36 })).toBitmap()
+    const visibleHandle = await handle()
+    const beforeFrame = count("frame-shown")
+    const hidden = await framed({ hold: true })
+    const clean = await handle()
+    const restored = await framed({ hold: false })
+    const visibleAgain = await handle()
+    check("a clean picture hides and restores opaque selection handles with one reply per request",
+      !!hidden && !!restored && count("frame-shown") === beforeFrame + 2 && !clean.equals(visibleHandle) && visibleHandle.equals(visibleAgain))
     await typeIn("css", "color: red !important;")
     const edited = pageNote(await nextNote(sendAct))
     check("the email's style edit reaches the host", edited?.edits?.[0]?.selector === "#preview >>> #email >>> #title" && edited.edits[0].changes?.[0]?.to === "rgb(255, 0, 0)", JSON.stringify(edited?.edits))
     if (edited) {
       await done(edited.id)
       check("the email acknowledges the before picture once", (await showEdits(edited.id, false)).ok)
+      check("the email restores the edits and the outer layer", (await showEdits(edited.id, true)).ok && await js('getComputedStyle(document.querySelector("b42-review")).visibility === "visible"'))
     }
     await js('document.querySelector("#preview").remove()')
     page.send({ type: "mode", mode: "notes" })
@@ -1104,6 +1117,33 @@ async function main() {
     check("nested sandboxed email is picked from the isolated preload", email?.targets[0]?.selector === "#story >>> #email >>> #title", JSON.stringify(email?.targets))
     if (email) page.send({ type: "captured", id: email.id })
     await js('document.querySelector("#story").remove()')
+  }
+
+  // A script-capable opaque frame cannot opt into the email review layer.
+  // Ask the frame's page world what it sees after its preload has joined.
+  {
+    const joined = new Promise<void>((resolve) => {
+      const listen = (_event: Electron.IpcMainEvent, msg: { type: string }) => {
+        if (msg.type !== "join") return
+        wc.ipc.off("b42:srcdoc-up", listen)
+        resolve()
+      }
+      wc.ipc.on("b42:srcdoc-up", listen)
+    })
+    await js(`(() => {
+      const f = document.createElement("iframe")
+      f.id = "script-frame"
+      f.setAttribute("sandbox", "allow-scripts")
+      f.srcdoc = '<p>Script-capable embed</p>'
+      document.body.append(f)
+    })()`)
+    await Promise.race([joined, sleep(2000)])
+    const child = wc.mainFrame.framesInSubtree.find((f) => f.url === "about:srcdoc" && f.origin === "null")
+    const isolated = await child?.executeJavaScript(`new Promise(resolve => setTimeout(() => resolve(
+      !document.querySelector("b42-review") && [typeof require, typeof ipcRenderer, typeof __review, typeof __b42].every(x => x === "undefined")
+    ), 100))`)
+    check("script-capable sandbox has no email overlay, Node or IPC in its page world", isolated === true)
+    await js('document.querySelector("#script-frame").remove()')
   }
 
   // The overlay needs no debugger: with the test's gone and the page's devtools open, the next

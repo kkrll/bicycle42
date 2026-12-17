@@ -2314,3 +2314,124 @@ test("nested email: replacing a frame keeps Preview interactive and review click
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// ── a same-origin frame that renders itself (a framework in a Storybook-like preview) ───────
+const APP = '<div id="root"><ul id="list"><li class="item">One</li><li class="item">Two</li><li class="item">Three</li></ul><p id="lead" class="lead" style="padding:10px">Hello there</p></div>';
+async function appFrame(f) {
+  await f.evaluate((html) => {
+    const fr = document.createElement("iframe");
+    fr.id = "app";
+    fr.style.cssText = "position:fixed;left:100px;top:100px;width:600px;height:360px;border:0;z-index:1000;background:#fff";
+    fr.srcdoc = html;
+    document.body.append(fr);
+  }, APP);
+  const fl = f.frameLocator("#app");
+  await fl.locator("#lead").waitFor();
+  return fl;
+}
+/** The frame's framework renders its tree anew: the same markup, new nodes, none of ours. */
+const rerender = (fl) => fl.locator("#root").evaluate((r, html) => (r.outerHTML = html), APP);
+/** The frame gets a new document with the same page in it, and it has loaded. */
+const reload = async (f, fl) => {
+  await f.locator("#app").evaluate((fr, html) => new Promise((done) => {
+    fr.addEventListener("load", () => done(), { once: true });
+    fr.srcdoc = html + "<!-- again -->";
+  }), APP);
+  await fl.locator("#lead").waitFor({ state: "attached" });
+};
+const lead = (fl) => fl.locator("#lead").evaluate((el) => ({ cls: el.getAttribute("class"), text: el.textContent, color: getComputedStyle(el).color }));
+
+test("frame: class, text and style edits in a same-origin frame come back after its framework re-renders, and after its document is replaced", async () => {
+  const { page, f, errors } = await open();
+  const fl = await appFrame(f);
+  const b = await fl.locator("#lead").boundingBox();
+  await page.mouse.click(b.x + 20, b.y + 12);
+  assert.equal(await selTag(f), "p#lead.lead");
+  await field(f, "cls").fill("lead big");
+  await settle(f);
+  await field(f, "css").fill("color: rgb(1, 2, 3);");
+  await field(f, "css").leave();
+  await settle(f);
+  await page.mouse.dblclick(b.x + 20, b.y + 12);
+  await page.keyboard.type("New words");
+  await page.keyboard.press("Enter");
+  await settle(f);
+  const want = { cls: "lead big", text: "New words", color: "rgb(1, 2, 3)" };
+  assert.deepEqual(await lead(fl), want);
+  assert.equal(await count(f), "3 edits");
+  // the frame's own re-render: new nodes, its words and class; ours are written again
+  await rerender(fl);
+  await settle(f);
+  assert.deepEqual(await lead(fl), want);
+  await rerender(fl);
+  await settle(f);
+  assert.deepEqual(await lead(fl), want);
+  // a new document in the frame: the edits are found again in it
+  await reload(f, fl);
+  await settle(f);
+  assert.deepEqual(await lead(fl), want);
+  // and the new document's re-renders are watched too
+  await rerender(fl);
+  await settle(f);
+  assert.deepEqual(await lead(fl), want);
+  assert.equal(await count(f), "3 edits");
+  // what was found in the old document is not kept
+  assert.equal(await f.evaluate(() => {
+    const doc = document.querySelector("#app").contentDocument;
+    return doc.querySelectorAll("[data-b42e]").length;
+  }), 1);
+  // undone, the frame's page is as it was
+  for (let i = 0; i < 3; i++) await act(f, { type: "undo" });
+  await settle(f);
+  assert.deepEqual(await lead(fl), { cls: "lead", text: "Hello there", color: await fl.locator("#list").evaluate((el) => getComputedStyle(el).color) });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("frame: duplicate, hide and wrap in a same-origin frame are made in its document, stay through its re-renders and a new document, and its body can't be wrapped", async () => {
+  const { page, f, errors } = await open();
+  const fl = await appFrame(f);
+  const items = () => fl.locator("#list").evaluate((ul) => [...ul.children].filter((c) => getComputedStyle(c).display !== "none").map((c) => c.textContent).join(" "));
+  const two = await fl.locator("#list li").nth(1).boundingBox();
+  await page.mouse.click(two.x + 10, two.y + 5);
+  assert.equal(await selTag(f), "li.item");
+  await page.keyboard.press(`${MOD}+KeyD`);
+  await settle(f);
+  assert.equal(await items(), "One Two Two Three");
+  // the copy is the frame's document's (a node of the layer's document would be in the wrong one)
+  assert.equal(await fl.locator("#list > li[data-b42e]").nth(1).evaluate((el) => el.ownerDocument === document), true);
+  const one = await fl.locator("#list li").first().boundingBox();
+  await page.mouse.click(one.x + 10, one.y + 5);
+  await act(f, { type: "hide" });
+  await settle(f);
+  assert.equal(await items(), "Two Two Three");
+  const p = await fl.locator("#lead").boundingBox();
+  await page.mouse.click(p.x + 20, p.y + 12);
+  await page.keyboard.press(`${MOD}+KeyG`);
+  await settle(f);
+  const wrapped = () => fl.locator("#root > div[data-b42e] > p").evaluate((x) => [x.textContent, getComputedStyle(x.ownerDocument.querySelector("#root > p")).display, x.ownerDocument === document]);
+  assert.deepEqual(await wrapped(), ["Hello there", "none", true]);
+  assert.equal(await count(f), "3 edits");
+  await rerender(fl);
+  await settle(f);
+  assert.equal(await items(), "Two Two Three");
+  assert.deepEqual(await wrapped(), ["Hello there", "none", true]);
+  await reload(f, fl);
+  await settle(f);
+  assert.equal(await items(), "Two Two Three");
+  assert.deepEqual(await wrapped(), ["Hello there", "none", true]);
+  assert.equal(await count(f), "3 edits");
+  // the frame's body: walked out to from #root (shift+Enter), it is as fixed as the page's
+  const r = await fl.locator("#list").boundingBox();
+  await page.mouse.click(r.x + 300, r.y + 2);
+  for (let i = 0; i < 4 && (await selTag(f)) !== "body"; i++) await page.keyboard.press("Shift+Enter");
+  assert.equal(await selTag(f), "body");
+  {
+    await page.keyboard.press(`${MOD}+KeyG`);
+    await settle(f);
+    assert.equal(await count(f), "3 edits");
+    assert.equal(await fl.locator("html > div[data-b42e]").count(), 0);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});

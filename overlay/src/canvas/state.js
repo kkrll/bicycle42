@@ -62,6 +62,7 @@ export const C = {
   rev: 0,
   px: 0, py: 0, moved: false, over: false, last: null,
   drawn: false, msg: "", msgTimer: 0, typeTimer: 0, typeRaf: 0, hideTimer: 0,
+  obs: null, obsMode: 0, obsDocs: [], // the observer that re-applies the batches, and the documents it watches (apply.js)
   forced: 0, // counts the fields' text put in by force (syncFields(true)): the host's inspector takes it then (host.js)
 };
 

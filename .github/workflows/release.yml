@@ -69,8 +69,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           [ "$(lipo -archs "$app/Contents/MacOS/Bicycle42")" = arm64 ]
           node_modules/.bin/asar list "$app/Contents/Resources/app.asar" > "$RUNNER_TEMP/asar.txt"
-          for file in package.json dist/main.cjs dist/preload.cjs dist/page-preload.cjs dist/ext-worker-preload.cjs \
-            dist/ext-page-preload.cjs dist/helper.cjs dist/icon.png dist/renderer/index.html; do
+          for file in package.json dist/main.cjs dist/preload.cjs dist/page-preload.cjs dist/page-overlay.js \
+            dist/ext-worker-preload.cjs dist/ext-page-preload.cjs dist/helper.cjs dist/icon.png dist/renderer/index.html; do
             grep -qx "/$file" "$RUNNER_TEMP/asar.txt" || { echo "The app lacks $file" >&2; exit 1; }
           done
           if grep -E '^/(node_modules|dist/test)(/|$)' "$RUNNER_TEMP/asar.txt"; then

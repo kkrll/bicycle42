@@ -1,5 +1,5 @@
 import { attached } from "../frames.js";
-import { inFrame, component, editSel, line, plainLabel, q, unique } from "../page.js";
+import { inFrame, component, editSel, FRAME, line, plainLabel, q, unique } from "../page.js";
 import { draftChanged } from "../draft.js";
 import { C, EMPTY, kids } from "./state.js";
 import { hostEl } from "../mount.js";
@@ -49,14 +49,16 @@ function atPlace(place) {
   const m = /^(\[data-b42e="[a-z0-9]+"\]) >> ([\d ]+)$/.exec(place);
   if (m) {
     let x = C.copies.get(m[1]);
-    if (!x || !x.isConnected) return null;
+    if (!attached(x)) return null;
     for (const i of m[2].split(" ")) x = x && x.children[+i];
     return x || null;
   }
   const ours = copyNodes();
   if (!ours.size) return q(place);
-  const segs = place.split(" > ");
-  let x = segs[0] === "body" ? document.body : segs[0] === "html" ? document.documentElement : q(segs[0]);
+  // (in a frame: the frame's own selector may hold " > ", so it is cut off before the path is)
+  const k = place.lastIndexOf(FRAME), pre = k < 0 ? "" : place.slice(0, k + FRAME.length);
+  const segs = place.slice(pre.length).split(" > ");
+  let x = q(pre + segs[0]);
   for (const seg of segs.slice(1)) {
     if (!x) return null;
     const [, tag, n] = /^(.*?)(?::nth-of-type\((\d+)\))?$/.exec(seg);
@@ -111,12 +113,17 @@ export function elOf(rs) {
   // (one in a copy that is out of the page with its batch comes back with it: in its place now is
   // the element the copy was made from, or the one after it)
   if (el && C.copies.size) for (const node of C.copies.values()) if (!node.isConnected && node.contains(el)) return null;
-  el = q(rs);
+  // Look in the saved document only. A missing stamp should never trigger a
+  // scan of every iframe, or bind to an unrelated document with the same stamp.
+  const copy = C.copies.get(rs);
+  const path = C.paths.get(rs)?.path || "";
+  const k = path.lastIndexOf(FRAME);
+  el = copy && attached(copy) ? copy : q(k < 0 ? rs : path.slice(0, k + FRAME.length) + rs);
   // (a copy is never found by where it was: in its place now may be the element it copies)
   if (!el && id && !C.copyRs.has(rs)) {
     const p = C.paths.get(rs);
     const at = p && atPlace(p.path);
-    if (at && at !== hostEl && at.localName === p.tag && !at.hasAttribute(STAMP)) {
+    if (at && at !== hostEl && at.localName === p.tag && (!at.hasAttribute(STAMP) || at.getAttribute(STAMP) === id)) {
       at.setAttribute(STAMP, id);
       if (at === C.sel) C.selRs = rs;
       el = at;

@@ -8,7 +8,7 @@ declare module "*.css" {
 
 interface Window {
   /** page → host: the host's binding, or the harness's shim. Takes a message as JSON. */
-  __review?: (json: string) => void;
+  __review?: (json: string, message?: import("../protocol").PageMessage) => void;
   /** host → page: what mount.js puts here. Its presence stops a second copy of the overlay. */
   __b42?: import("../protocol").OverlayApi;
 }

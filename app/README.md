@@ -15,9 +15,10 @@ bun run typecheck
 `scripts/build.mjs` bundles main and the two preloads with esbuild, the window with Vite and
 Solid, and puts `../assets/icon.png` beside them. The overlay is built by its own script
 (`../overlay/scripts/build.mjs`, esbuild over `../overlay/src`), with the overlay's esbuild,
-or the app's when the overlay's packages are not installed, and goes into the page's preload
-(`dist/page-preload.cjs`): a sandboxed preload can't read a file. `bun run dev` builds that
-preload again when `../overlay/src` changes.
+or the app's when the overlay's packages are missing. It lives in `dist/page-overlay.js`
+beside the small `dist/page-preload.cjs` bridge. Main provides the bundle in the top frame's
+startup reply and when review first starts in an eligible sandboxed email. Other subframes skip it.
+`bun run dev` rebuilds both files when `../overlay/src` changes.
 
 Settings and notes live in the app's user-data folder (`~/.config/bicycle42` on Linux);
 `BICYCLE42_DATA=/some/folder` puts them elsewhere.
@@ -124,10 +125,12 @@ src/shared/types.ts     the contract: AppState, ChatEvent, Commands, Backend. Re
 ../overlay/protocol.ts  the page's side of it: the overlay's messages and a note's shape, shared with the overlay
 src/main/core.ts        controller: owns AppState, wires the parts below; createCore(host), with nothing of Electron in it
 src/main/index.ts       the Electron shell around it: window, menu, the bridge's IPC, start and quit
-src/main/page.ts        the page: a WebContentsView with the overlay as its preload, in its own script world
+src/main/page.ts        the page under review, a WebContentsView with an isolated preload
 src/main/debugger-lease.ts the page's debugger shared by count: Preview's finger and Edit's states stage each lease it; the last given back detaches
 src/main/site-address.ts where an agent's `SITE:` address points, from the address alone: its computer's loopback, or elsewhere
-src/page-preload.ts     the overlay's way into the page and back to main (IPC), built with the overlay inside
+src/page-preload.ts     the overlay's way into the page and back to main (IPC)
+src/srcdoc-preload.ts   the inspector and capture messages shared with sandboxed email frames
+src/main/srcdoc.ts      frame eligibility checks and delivery between isolated preloads
 src/main/review.ts      a site's notes and their status rules (pure, no Electron)
 src/main/outbox.ts      what each unfinished note sends (prompt, pictures), on disk until it is done
 src/main/images.ts      a captured Frame → area crop + viewport thumbnail, each frame scaled once, yielding between steps
@@ -342,11 +345,13 @@ src/renderer/paths.ts   a path under the home folder as ~, and cut in the middle
   again is swept instead (`sweepShadows`, once a day, on this computer and on one reached over ssh):
   a shadow nothing was written to for 30 days goes whole; one whose log has a take-back the agent
   was not told of waits 90.
-- **The page is untrusted.** The overlay and its way to the app (`window.__review`, which
-  sends over IPC) are the view's preload (`page-preload.ts`), which Electron runs before the
-  page's scripts in a script world of its own (`contextIsolation`; `WORLD` in `page.ts`), in
-  the top frame only: they share the page's document, but the site's scripts can't call the
-  one or reach into the other, and see no IPC handle. As a second lock, a note counts
+- **The page is untrusted.** The preload (`page-preload.ts`) starts the overlay in its own
+  script world (`contextIsolation`, `WORLD` in `page.ts`). Only the top frame can send review
+  messages to the host. A same-origin frame shares the top overlay. For an opaque
+  `about:srcdoc` frame, main checks the parent chain and the top preload checks the iframe's
+  sandbox attribute before admitting a second overlay. That attribute describes the current
+  markup and can change after navigation. Isolation and IPC sender checks remain in force
+  regardless of the attribute. As a second lock, a note counts
   only right after a real Enter key press in the page (or a real click, for a Send button).
   One small script does run among the page's own (`overlay/src/lookup.js`, with `component.js`,
   put there by the preload with `contextBridge.executeInMainWorld`): what React or
