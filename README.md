@@ -286,6 +286,23 @@ options. When several groups are present, use the upper row to move between them
 - **Keep** opens a short `/keep` note for the option on screen, including Original.
   You can edit it or cancel before sending. Pins only affect new rounds.
 
+### Knobs to tune a change by hand
+
+End a note with `/knobs`: "add a mesh gradient here /knobs". The agent makes the change and
+leaves a few controls for it: sliders, choices, colours, switches. A panel at the bottom left
+shows them, and the page follows as you move them. `/knobs` alone on an element changes
+nothing and only makes what is already there adjustable.
+
+- Drag anywhere along a slider; hold `Shift` for fine steps, or click it to type a value.
+  Drag the panel by its name.
+- **Reset** puts back the values the agent started with.
+- **Add** opens a `/knobs` note to ask for more controls.
+- **Keep** opens a short `/bake` note with the values on screen. The agent writes them into
+  the code and removes the knobs. You can edit it or cancel before sending.
+
+Values you set last through reloads until the tab closes. The knobs are temporary code in
+your project until you send **Keep**.
+
 ## Keys
 
 `mod` is `⌘` on macOS and `Ctrl` elsewhere. `?` (outside a text field), or **Help ▸ Keyboard
