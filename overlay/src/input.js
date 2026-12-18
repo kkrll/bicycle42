@@ -50,12 +50,20 @@ export function oursOnly(e) {
 // adds this when the layer's script starts, before any script of the page's has run, so no
 // listener of the page's is ahead of it at the window. It stops the layer's own listeners at
 // the window too, which are added later (mount), so it calls them itself.
+/** A key the knobs panel takes itself (knobs.js): any in one of its fields, and on a row the ones
+ *  that step or press it. No mode hears it; the peek and the mode keys (held with alt or mod) still do. */
+function knobsKey(e) {
+  const to = e.composedPath()[0];
+  if (!to.closest?.(".knpanel") || mod(e) || e.altKey) return false;
+  return to.tagName === "INPUT" || /^(Arrow(Left|Right|Up|Down)|Enter|Home|End| )$/.test(e.key);
+}
+
 export const TYPED_IN_OURS = ["keydown", "keyup", "keypress", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend"];
 export function typedInOurs(e) {
   if (!isOurs(e)) return;
   e.stopImmediatePropagation();
   // The States toolbar handles its own shortcuts, including Escape inside a menu.
-  if (e.type === "keydown" && !e.composedPath()[0].closest?.(".st-toolbar")) onKeyDown(e);
+  if (e.type === "keydown" && !e.composedPath()[0].closest?.(".st-toolbar") && !knobsKey(e)) onKeyDown(e);
   else if (e.type === "keyup") onKeyUp(e);
   if (e.type === "keydown" || e.type === "keyup") active();
   if (e.defaultPrevented) return; // a key of the layer's (a mode's, the peek, Enter): taken, as `block` does

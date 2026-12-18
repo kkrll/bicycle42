@@ -21,7 +21,7 @@ import STYLES from "./styles.css"; // its text: the build loads a stylesheet as 
 // ── mount ───────────────────────────────────────────────────────────────────────────────────
 // The layer's own elements, made by mount(). A file can only assign what it declares, so they
 // are here and not with the rest of the state; every other file reads them.
-export let hostEl, root, boxes, pinsEl, cursorStyle, tip, variantsEl, variantStyle;
+export let hostEl, root, boxes, pinsEl, cursorStyle, tip, variantsEl, variantStyle, knobsEl, knobStyle;
 // The phone over a phone's page (device.js): first in the layer, so all the layer's own is drawn over it.
 export let deviceEl;
 // Outlines that move with the page and not with the window: a second element of the layer's, in
@@ -30,7 +30,7 @@ export let deviceEl;
 // has something to show (docLayer in render.js), taken out when the facts pane stops.
 export let docHost, docBoxes;
 export let domVersion = 0; // bumped on every DOM mutation; pins re-search only when it changes
-export let treeVersion = 0; // bumped when elements are added or removed (not for a text): variant groups are looked for again
+export let treeVersion = 0; // bumped when elements are added or removed (not for a text), or a knob spec is written: variant and knob groups are looked for again
 
 // The layer has to be the topmost thing on the page and has to take typing, whatever the page
 // shows. Two browser rules decide where it sits:
@@ -81,7 +81,7 @@ function mount() {
     ${Notes.inkHtml}
     <div class="boxes"></div><div class="pins"></div>
     ${Notes.cardHtml}
-    <div class="variants"></div><div class="tip" hidden></div><div class="sent" hidden></div>
+    <div class="variants"></div><div class="knobs"></div><div class="tip" hidden></div><div class="sent" hidden></div>
     ${Canvas.html}
     <div class="m-tag" hidden></div>`;
   deviceEl = root.querySelector(".device");
@@ -96,6 +96,9 @@ function mount() {
   variantsEl = root.querySelector(".variants");
   variantStyle = document.createElement("style");
   (document.head || document.documentElement).appendChild(variantStyle);
+  knobsEl = root.querySelector(".knobs");
+  knobStyle = document.createElement("style"); // the knobs' values (knobs.js)
+  (document.head || document.documentElement).appendChild(knobStyle);
   tip = root.querySelector(".tip");
   Canvas.mount();
   Motion.mount();
@@ -105,17 +108,19 @@ function mount() {
   // document leaves the top layer) or opened or closed a modal dialog: seat it again then.
   // Any other change leaves it where it is, and the document is not searched for dialogs.
   new MutationObserver((records) => {
-    if (!hostEl.isConnected || (hostEl.showPopover && !hostEl.matches(":popover-open")) || records.some((r) => r.type === "attributes")) seat();
+    // (An attribute is a dialog's `open`, or a knob group's: /knobs may only write attributes on an element that is there.)
+    const knobs = records.some((r) => r.type === "attributes" && r.attributeName !== "open");
+    if (!hostEl.isConnected || (hostEl.showPopover && !hostEl.matches(":popover-open")) || records.some((r) => r.attributeName === "open")) seat();
     // (Before any batch is applied again: this observer was made first, so it is told first.)
     Canvas.treeChanged(records);
     domVersion++;
-    const tree = records.some(addsOrRemoves);
+    const tree = knobs || records.some(addsOrRemoves);
     if (tree) treeVersion++;
     // With review off there is nothing to follow (Preview draws no pins); a variant group that
     // came or went still needs its one frame, which hides all but the chosen option, review on or off.
     if (S.enabled) moved();
     else if (tree) kick();
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributeFilter: ["open"] });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributeFilter: ["open", "data-b42-knobs", "data-b42-knob-spec"] });
   // Something of the page's entered the top layer after us: go back on top of it.
   window.addEventListener(
     "toggle",

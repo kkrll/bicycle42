@@ -28,6 +28,36 @@ export const TEMPLATES = [
       "wrapper element if it was added only to hold the variants. Reply in one line.",
   },
   {
+    name: "knobs",
+    hint: "do it, with knobs to tune it by hand",
+    prompt:
+      "Do what the note asks on the selected part, and give the reviewer knobs to tune the result by hand on the live page. With no ask in " +
+      "the note, change nothing about how the part looks: only make what it already has tunable. Pick the 3 to 6 parameters that matter most " +
+      "to how it looks or moves, named in a designer's words (spread, grain, warmth, speed), not one per CSS property: one knob may drive " +
+      "several properties or elements. Use the review tool's knob convention, which draws the controls itself. On the part's root element put " +
+      'data-b42-knobs="<short-kebab-id>" and data-b42-knob-spec="<name>: <kind>; <name>: <kind>; …". A name is lowercase-kebab. A kind is one ' +
+      "of: a range with its unit (0..80px, 0..1, -180..180deg, 100..2000ms), with ' step 1' after it when only whole or coarse steps make " +
+      "sense (count: 1..8 step 1); a list of choices (overlay | screen | multiply); color; or toggle. Each knob's value is the CSS custom " +
+      "property --knob-<name> on that element: set every one in that element's style attribute, with your best value as the start, and make " +
+      "the code use the property (var(--knob-<name>)), so changing the property changes the page at once, with no reload. A toggle's value is " +
+      "1 or 0, a choice's is one of its words, a color's is any CSS color. Choose ranges whose every position still looks intended. " +
+      "Where JavaScript needs a value (a shader uniform, a canvas, a count, a spring), read it from the element with " +
+      "getComputedStyle(el).getPropertyValue('--knob-<name>') when it starts, and again each time the element gets a 'b42:knobs' event, which " +
+      "the review tool sends after every change (it bubbles and carries no data). Write no controls and add no library for them. If the part " +
+      "already has knobs, keep them and add or change only what the note asks. This is temporary scaffolding: the reviewer tunes, then /bake " +
+      "writes the values in. Reply with one line per knob saying what it changes.",
+  },
+  {
+    name: "bake",
+    hint: "write the knob values in, remove the knobs",
+    prompt:
+      "The reviewer tuned the knobs from an earlier /knobs note: the note above names the group's id and each knob's final value, and the " +
+      "screenshot shows the result. Write those values into the code as plain values where each --knob-<name> property was used (the " +
+      "project's own design token instead, where a value is exactly one), then remove the scaffolding: every --knob-* property, both " +
+      "data-b42-knob* attributes, the 'b42:knobs' listener and any getComputedStyle read that was added for it. Code that only existed to " +
+      "serve a choice or a toggle the reviewer did not pick goes too. The part must look exactly as it does in the screenshot. Reply in one line.",
+  },
+  {
     name: "accessible",
     hint: "contrast, focus, labels, target sizes",
     prompt:

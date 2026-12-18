@@ -73,36 +73,121 @@
   --ring: #171717; --rw: 1px; box-shadow: inset 0 0 0 var(--rw) var(--ring), 0 0 0 1px #fff, 0 1px 3px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
 .pins.live .pin { pointer-events: auto; cursor: pointer; }
 .pins.live .pin:hover { box-shadow: 0 0 0 2px var(--pa); }
+/* The two panels the layer draws for what an agent left on the page to choose from or to tune
+   (variants.js, knobs.js) have one look: a near-black card with a hairline edge (not see-through:
+   the page under it may be any colour), soft tiles in it, and the one key that ends it in the
+   layer's yellow. A name from the code and a number are mono; a key's word never is. A tile's
+   corner is the card's less its inset. */
+.vbar, .knpanel { position: fixed; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; user-select: none; white-space: nowrap;
+  --card: #101011; --edge: rgba(255, 255, 255, 0.13); --tile: rgba(255, 255, 255, 0.07); --tile-on: rgba(255, 255, 255, 0.16);
+  --ink: #ededed; --ink2: #a3a3a3; --lit: #fffaa0; --r: 14px;
+  --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; --sans: system-ui, -apple-system, sans-serif;
+  border-radius: 22px; corner-shape: superellipse(1.333); background: var(--card); border: 1px solid var(--edge); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  color: var(--ink); font: 12px/1 var(--sans); }
+.vbar button, .knpanel button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r); corner-shape: superellipse(1.333); color: var(--ink2); cursor: pointer; font: 500 12px/1 var(--sans);
+  transition: background-color .1s, color .1s; }
+.vbar button .ic, .knpanel button .ic { display: block; flex: none; }
+.vbar button:hover:not(:disabled), .knpanel button:hover:not(:disabled) { background-color: var(--tile); color: var(--ink); }
+.vbar button:focus-visible, .knpanel button:focus-visible { box-shadow: 0 0 0 2px var(--lit); }
+.vbar button:disabled, .knpanel button:disabled { opacity: .45; cursor: default; }
+/* (.vbar .vkeep, not .vkeep: the rule above unsets every property and outranks a bare class, so
+   the ink stayed the panel's light one on the light fill.) */
+.vbar .vkeep, .knpanel .knkeep { background: var(--lit); color: #171717; font-weight: 600; }
+.vbar .vkeep:hover:not(:disabled), .knpanel .knkeep:hover:not(:disabled) { background: #fffcc4; color: #171717; }
+.vbar .vkeep:focus-visible, .knpanel .knkeep:focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--lit); }
 /* The variants panel (variants.js): one for every group, fixed to the foot of the viewport and of
    one width, so its arrows never move while the variant on show changes size, place or label. The
    label takes what room is left and is cut short. The head row (several groups) grows upwards. */
-.vbar { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 3px;
-  width: min(360px, calc(100vw - 16px)); padding: 4px; box-sizing: border-box; --vh: 24px;
-  pointer-events: auto; background: #1a1a1b; color: #ededed; border-radius: 10px; white-space: nowrap; user-select: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12); font: 12px/1 system-ui, -apple-system, sans-serif; }
+.vbar { left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(420px, calc(100vw - 16px)); padding: 6px; --vh: 32px; }
 /* Above the edits count and the "Hover held" chip, which have the same foot. */
 .variants:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .vbar { bottom: max(56px, env(safe-area-inset-bottom)); }
-.vhead, .vmain { display: flex; align-items: center; gap: 2px; height: var(--vh); }
-.vhead { padding: 0 0 3px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: #a3a3a3; }
+.vhead, .vmain { display: flex; align-items: center; gap: 6px; height: var(--vh); }
+.vhead { padding-left: 10px; color: var(--ink2); font-family: var(--mono); }
 .vgname, .vname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vgcount, .vname, .vbar .vmore { font-variant-numeric: tabular-nums; }
 .vgcount { padding: 0 6px; }
-.vname { padding: 0 8px; line-height: var(--vh); }
-.vbar button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center;
-  min-width: var(--vh); height: var(--vh); padding: 0 6px; border-radius: 6px; cursor: pointer; font: inherit; }
-.vbar button .ic { display: block; flex: none; }
-.vbar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
-.vbar button:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
-.vbar button:disabled { opacity: .4; cursor: default; }
+/* (A hairline between the arrows and the name.) */
+.vname { margin-left: 4px; padding: 0 8px 0 12px; line-height: var(--vh); background: linear-gradient(var(--edge), var(--edge)) left center / 1px 14px no-repeat; }
+.vbar button { min-width: var(--vh); height: var(--vh); padding: 0 6px; }
+.vbar .vmain button:not(.vkeep) { background-color: var(--tile); }
+.vbar .vmain button:not(.vkeep):hover:not(:disabled) { background-color: rgba(255, 255, 255, 0.12); }
 .vbar .vpin { font-size: 15px; }
-.vbar .vpin[aria-pressed="true"] { color: #fffaa0; }
-.vbar .vmore { min-width: 30px; color: #c8c8c8; }
-/* .vbar .vkeep, not .vkeep: `.vbar button` unsets every property and outranks a bare class, so the
-   ink stayed the bar's light one on the light fill. */
-.vbar .vkeep { min-width: 52px; margin-left: 4px; padding: 0 10px; background: #fffaa0; color: #171717; font-weight: 600; }
-.vbar .vkeep:hover:not(:disabled) { background: #fffcc4; }
-.vbar .vkeep:focus-visible { box-shadow: 0 0 0 2px #1a1a1b, 0 0 0 4px #fffaa0; }
-@media (pointer: coarse) { .vbar { --vh: 32px; } }
+.vbar .vmain .vpin[aria-pressed="true"] { background-color: rgba(255, 250, 160, 0.13); color: var(--lit); }
+.vbar .vmore { min-width: 34px; }
+.vbar .vkeep { padding: 0 16px; }
+@media (pointer: coarse) { .vbar { --vh: 36px; } }
+/* The knobs panel (knobs.js): at the foot on the left, where the variants panel is not; in a
+   narrow viewport, above it. Its head drags it (its `translate` is the reviewer's). A row is a
+   tile with the knob's name in it on the left and its value on the right. */
+.knpanel { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(256px, calc(100vw - 16px));
+  max-height: calc(100vh - 28px); padding: 8px; --kh: 32px; }
+@media (max-width: 960px) {
+  .variants:has(.vbar) + .knobs .knpanel, .knobs:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .knpanel { bottom: max(66px, env(safe-area-inset-bottom)); }
+  .variants:has(.vbar):has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) + .knobs .knpanel { bottom: max(108px, env(safe-area-inset-bottom)); }
+}
+.knhead { flex: none; display: flex; align-items: center; gap: 2px; height: 26px; padding-left: 10px; font-family: var(--mono); cursor: grab; touch-action: none; }
+.knhead:active { cursor: grabbing; }
+.knname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kncount { padding: 0 4px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.kncount[hidden], .knhead button[hidden], .knval[hidden] { display: none; }
+.knpanel .knhead button { width: 24px; height: 24px; border-radius: 8px; }
+.knrows { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; scrollbar-width: none; }
+.knrow { position: relative; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: var(--kh); padding: 0 12px;
+  border-radius: var(--r); corner-shape: superellipse(1.333); background: var(--tile); overflow: hidden; outline: none; }
+.knrow:focus-visible { box-shadow: inset 0 0 0 2px var(--lit); }
+.knlabel { position: relative; z-index: 1; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); }
+/* A range: the fill is a level with a hairline at its end, the row's height; drag anywhere along
+   the row. A knob that was moved shows its level in the layer's yellow. */
+.knslide { cursor: ew-resize; touch-action: none; }
+.knfill { position: absolute; inset-block: 0; left: 0; min-width: 2px; --fill: 255, 255, 255; background: rgba(var(--fill), 0.08); pointer-events: none; transition: background-color .1s; }
+.knfill::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.5); transition: background-color .1s; }
+.knslide.own .knfill { --fill: 255, 250, 160; background: rgba(var(--fill), 0.13); }
+.knslide.own .knfill::after { background: var(--lit); }
+.knslide.drag .knfill { background: rgba(var(--fill), 0.18); }
+.knslide.drag:not(.own) .knfill::after { background: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .knslide:hover .knfill { background: rgba(var(--fill), 0.18); }
+  .knslide:hover:not(.own) .knfill::after { background: #fff; }
+}
+.knslide.own .knlabel { color: var(--ink); }
+.knval { position: relative; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.knval i { margin-left: 4px; font-style: normal; color: var(--ink2); }
+.knval i:empty { display: none; }
+.kninput, .knhex { all: unset; position: relative; box-sizing: border-box; text-align: right; color: var(--ink); font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; cursor: text;
+  border-bottom: 1px solid transparent; padding: 2px 0; }
+.kninput { width: 8ch; border-bottom-color: rgba(255, 255, 255, 0.45); }
+.kninput:focus, .knhex:focus { border-bottom-color: var(--ink); }
+.kninput::selection, .knhex::selection { background: rgba(255, 250, 160, 0.3); }
+/* Choices and the switch are one piece: a darker groove 2px inside the tile, and 2px inside the
+   groove a lighter piece, the choice in effect. A long list takes the row's width, under its name. */
+.knchoice, .kntoggle { padding-right: 2px; }
+.knchoice.stack { flex-direction: column; align-items: stretch; gap: 0; padding: 0 2px 2px; }
+.knchoice.stack .knlabel { flex: none; padding: 0 10px; line-height: 30px; }
+.knseg, .knswitch { position: relative; flex: none; box-sizing: border-box; border-radius: 12px; corner-shape: superellipse(1.333); background: rgba(0, 0, 0, 0.32); }
+.knseg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; }
+.knpanel .knseg button { flex: 1; height: calc(var(--kh) - 8px); padding: 0 8px; border-radius: 10px; }
+.knpanel .knseg button[aria-checked="true"] { background-color: var(--tile-on); color: var(--ink); }
+.knpanel .knseg button:focus-visible { box-shadow: inset 0 0 0 2px var(--lit); }
+/* The switch's piece is yellow when on, and gives a little under the press. */
+.kntoggle { cursor: pointer; }
+.knswitch { width: calc(var(--kh) * 1.5); height: calc(var(--kh) - 4px); }
+.knswitch::after { content: ""; position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc(var(--kh) - 8px); border-radius: 10px; corner-shape: superellipse(1.333);
+  background: var(--tile-on); transition: translate .22s cubic-bezier(.3, 1.4, .6, 1), width .12s, background-color .15s; }
+.kntoggle:active .knswitch::after { width: calc(var(--kh) - 4px); }
+.kntoggle[aria-checked="true"] .knswitch::after { translate: calc(var(--kh) / 2 + 4px) 0; background: var(--lit); }
+.kntoggle[aria-checked="true"]:active .knswitch::after { translate: calc(var(--kh) / 2) 0; }
+.kncolor { padding-right: 7px; }
+.knhex { flex: 0 1 14ch; min-width: 0; overflow: hidden; }
+.knswatch { position: relative; flex: none; width: 18px; height: 18px; border-radius: 7px; corner-shape: superellipse(1.333); overflow: hidden; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.knswatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.knswatch:focus-within { box-shadow: 0 0 0 2px var(--lit); }
+/* The foot, under a hairline: put back and ask for more are plain words, keep is the key. */
+.knfoot { flex: none; display: flex; gap: 4px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--edge); }
+.knpanel .knfoot button { height: 28px; padding: 0 10px; border-radius: 10px; }
+.knpanel .knfoot .knkeep { margin-left: auto; padding: 0 18px; }
+@media (pointer: coarse) { .knpanel { --kh: 38px; } .knpanel .knfoot button { height: 34px; } }
+@media (prefers-reduced-motion: reduce) { .vbar *, .knpanel *, .knpanel *::after { transition: none !important; } }
 .pin.paused, .pin.asking { --rw: 2px; }
 .tip, .sent { position: fixed; left: 0; top: 0; box-sizing: border-box; pointer-events: none; background: #1a1a1b; color: #ededed;
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);

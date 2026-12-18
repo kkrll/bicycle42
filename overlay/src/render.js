@@ -5,6 +5,7 @@ import { S, send } from "./state.js";
 import { findPin, readView, rectOf, toView, VP } from "./page.js";
 import * as Notes from "./notes/api.js";
 import { drawVariants } from "./variants.js";
+import { drawKnobs } from "./knobs.js";
 import { drawDevice } from "./device.js";
 import { hideTip, makePin } from "./sent.js";
 import * as Canvas from "./canvas/api.js";
@@ -138,6 +139,7 @@ export function render() {
   const capturing = !!S.pending || Canvas.hiding();
   drawDevice(capturing);
   drawVariants(capturing);
+  drawKnobs(capturing);
   // boxes: hover, the note's outlines (in its screenshot, whichever mode made it), canvas,
   // motion, and the host's facts pane (review on or off). One read pass shares each frame's
   // viewport; it ends before any box is written, so the next frame measures fresh geometry.
