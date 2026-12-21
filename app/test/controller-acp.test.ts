@@ -209,7 +209,14 @@ test("take back with an agent that has no undo: an older note's files are put ba
     assert.equal(told(), false)
     await h.cmd("send", "thanks", [])
     await until(told)
-    await assert.rejects(h.cmd("runCommand", "redo", ""), /^Error: Nothing to redo\.$/)
+    // The file is written a moment before the app's own copy of the log says so: refused till
+    // then too, as the agent is at work.
+    let said = ""
+    for (const end = Date.now() + 10_000; said !== "Error: Nothing to redo." && Date.now() < end; await sleep(20)) {
+      said = await h.cmd("runCommand", "redo", "").then(() => "redone", String)
+      assert.match(said, /^Error: (Nothing to redo\.|The agent is working in this folder\. .*)$/)
+    }
+    assert.equal(said, "Error: Nothing to redo.")
   } finally {
     await h.close()
   }

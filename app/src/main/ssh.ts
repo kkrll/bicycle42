@@ -364,11 +364,24 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
     "-o", "ConnectTimeout=15",
   ]
 
+  /** The ssh processes of the steps under way (connecting, a forward): close() ends them. The
+   *  one attached to the helper is `link`. */
+  const steps = new Set<ChildProcess>()
+  const closedError = () => new Error(`The connection to ${host} was closed.`)
+  /** Before each ssh a step starts: close() may have come while the one before it ran, and what
+   *  is started after it no one would end. */
+  const stillOpen = () => {
+    if (closed) throw closedError()
+  }
+
   /** ssh with these words, to its end (or the timeout): what it printed, the last SSH_OUT_MAX
-   *  bytes of each stream. More than that on stdout ends it, and its last line says so. */
-  function sshRun(args: string[], input?: Buffer | string, ms = sshTiming.step): Promise<{ code: number | null; out: string; err: string }> {
+   *  bytes of each stream. More than that on stdout ends it, and its last line says so. Refused
+   *  once the connection is closed, but for close()'s own (`last`). */
+  async function sshRun(args: string[], input?: Buffer | string, ms = sshTiming.step, last = false): Promise<{ code: number | null; out: string; err: string }> {
+    if (!last) stillOpen()
     return new Promise((resolve) => {
       const child = spawn(ssh, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
+      steps.add(child)
       const tail = () => {
         let bufs: Buffer[] = []
         let size = 0
@@ -397,10 +410,12 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
       })
       child.stderr.on("data", (b: Buffer) => err.push(b))
       child.on("error", (e) => {
+        steps.delete(child)
         clearTimeout(timer)
         resolve({ code: null, out: "", err: (e as NodeJS.ErrnoException).code === "ENOENT" ? `ssh was not found on this computer (${ssh})` : String(e) })
       })
       child.on("close", (code) => {
+        steps.delete(child)
         clearTimeout(timer)
         const said = err.text()
         resolve(flood ? { code: null, out: out.text(), err: `${said}\n${host} printed more than ${sizeOf(SSH_OUT_MAX)}, which no step of connecting does: it was stopped` } : { code, out: out.text(), err: said })
@@ -420,15 +435,18 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
   async function makeMaster() {
     const check = await sshRun([...common, "-O", "check", "--", host], undefined, 10_000)
     if (check.code === 0) return
+    stillOpen()
     const errFile = `${ctl}.err`
     const fd = fs.openSync(errFile, "w")
     try {
       const code = await new Promise<number | null>((resolve) => {
         const child = spawn(ssh, [...common, "-o", "ControlMaster=yes", "-o", "ControlPersist=600", "-f", "-N", "--", host], { stdio: ["ignore", "ignore", fd], windowsHide: true, detached: process.platform !== "win32" })
+        steps.add(child)
         const timer = setTimeout(() => child.kill(), sshTiming.step)
-        child.on("error", () => (clearTimeout(timer), resolve(null)))
-        child.on("exit", (c) => (clearTimeout(timer), resolve(c)))
+        child.on("error", () => (steps.delete(child), clearTimeout(timer), resolve(null)))
+        child.on("exit", (c) => (steps.delete(child), clearTimeout(timer), resolve(c)))
       })
+      stillOpen()
       if (code !== 0) {
         let said = ""
         try {
@@ -575,7 +593,7 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
   }
 
   function call<T>(method: string, params: Record<string, unknown> = {}, ms = sshTiming.call): Promise<T> {
-    if (closed) return Promise.reject(new Error(`The connection to ${host} was closed.`))
+    if (closed) return Promise.reject(closedError())
     if (reach.status !== "up" || !link) return Promise.reject(new Error(`Can't reach ${host} now.`))
     const id = ++seq
     let line: Buffer
@@ -621,6 +639,7 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
    *  is gone): the helper is to be started. */
   function attachOnce(): Promise<{ protocol?: number; procs: Array<{ hid: string; owner: string; launch?: number; key?: string; exited?: true }> }> {
     return new Promise((resolve, reject) => {
+      stillOpen()
       const child = spawn(ssh, [...common, "-o", "ControlMaster=no", "-T", "--", host, `${shq(node ?? "node")} ~/.bicycle42/helper-${version}.js attach`], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
       link = child
       let err = ""
@@ -726,6 +745,7 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
           await bootstrap()
           hello = await attachOnce()
         }
+        stillOpen()
         const theirs = new Set(hello.procs.map((p) => p.hid))
         retryDelay = sshTiming.retryMin
         setReach({ status: "up" })
@@ -1015,12 +1035,16 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
           new Promise((r) => setTimeout(r, sshTiming.kill)),
         ])
         closed = true
-        for (const [id, p] of pending) (pending.delete(id), clearTimeout(p.timer), p.reject(new Error(`The connection to ${host} was closed.`)))
+        for (const [id, p] of pending) (pending.delete(id), clearTimeout(p.timer), p.reject(closedError()))
         link?.stdin?.end()
         link?.kill()
         link = undefined
         forwards.clear()
-        await sshRun([...common, "-O", "exit", "--", host], undefined, 5_000)
+        // Connecting again (or forwarding a port) just now: its step is ended, and it starts no
+        // other. Waited for, so that a shared connection it was making is there to be ended.
+        for (const child of steps) child.kill()
+        await Promise.allSettled([connecting, mastering])
+        await sshRun([...common, "-O", "exit", "--", host], undefined, 5_000, true)
         setReach({ status: "down", error: `The connection to ${host} was closed.` })
       })()
       return closing

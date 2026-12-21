@@ -479,6 +479,43 @@ test("closing ends what the connection started there, also a process whose start
   }
 })
 
+test("closed while it connects again, at whatever step it is: no connection to the helper and no shared connection is left behind", async () => {
+  const h = fakeHost()
+  /** The app's connections to the helper still running "there". */
+  const attached = () => {
+    const dir = path.join(h.root, "sessions")
+    return fs.readdirSync(dir).filter((f) => {
+      try {
+        return fs.readFileSync(path.join(dir, f), "utf8").includes(" attach")
+      } catch {
+        return false
+      }
+    })
+  }
+  try {
+    // From before its first step is done to after the whole of it (a step is about 40 ms here).
+    for (let wait = 0; wait <= 240; wait += 30) {
+      const m = await connectSsh({ host: "dev-box", dataDir: h.data })
+      h.drop()
+      await until(() => m.reach().status === "down")
+      h.up()
+      m.retry()
+      await sleep(wait)
+      await m.close()
+      // What a step still under way would start next has had the time to.
+      await sleep(250)
+      assert.deepEqual(attached(), [], `closed ${wait} ms into it`)
+      assert.equal(fs.existsSync(path.join(h.root, "master")), false, `the shared connection, closed ${wait} ms into it`)
+      assert.equal(m.reach().status, "down")
+    }
+  } finally {
+    // One left behind would keep this file's process alive for ever.
+    h.drop()
+    h.up()
+    await h.end()
+  }
+})
+
 test("the shared connection is made once when two calls need it at the same time; a site on the other computer's [::1] is forwarded; a port asked for that is taken here is said", async () => {
   const h = fakeHost()
   const v6 = http.createServer((_, res) => res.end("from ::1"))
