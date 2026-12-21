@@ -107,10 +107,11 @@ export function checksOf(output) {
   return last ? { passed: Number(last[1]), total: Number(last[2]) } : undefined
 }
 
-/** The pins with `id` moved to `version`, tested today with every check passed. */
+/** The pins with `id` moved to `version`, tested today with every check passed. Its overrides go:
+ *  they lifted what the old version asked for, and the check of the new one ran without them. */
 export function bumped(pins, id, version, checks, today) {
   if (!pins[id]) throw new Error(`No pin for ${id}.`)
-  const { tested: _t, checks: _c, ...rest } = pins[id]
+  const { tested: _t, checks: _c, overrides: _o, ...rest } = pins[id]
   return { ...pins, [id]: { ...rest, version, tested: today, checks: `${checks.passed}/${checks.total}` } }
 }
 
@@ -118,8 +119,15 @@ export function bumped(pins, id, version, checks, today) {
 export const pinsText = (pins) => `${JSON.stringify(pins, null, 2)}\n`
 
 /** The package.json an adapter's lockfile is made for: the adapter alone, at the pinned version
- *  (main/adapters.ts writes it beside the lockfile before `npm ci`). */
-export const lockManifest = (id, pin) => ({ name: `bicycle42-adapter-${id}`, private: true, dependencies: { [pin.package]: pin.version } })
+ *  (main/adapters.ts writes it beside the lockfile before `npm ci`). A pin's `overrides` (npm's own
+ *  field: package to exact version) lift a package the adapter asks for at an older one, for when
+ *  what is wanted is out in it and no adapter has it yet: new models come with Claude's SDK. */
+export const lockManifest = (id, pin) => ({
+  name: `bicycle42-adapter-${id}`,
+  private: true,
+  dependencies: { [pin.package]: pin.version },
+  ...(pin.overrides ? { overrides: pin.overrides } : {}),
+})
 
 /** The computers the app's agents run on: a lockfile must hold the per-platform packages of each
  *  (npm resolves all of them into one lockfile; an old npm left out all but its own). */
@@ -146,6 +154,10 @@ export function lockProblems(lock, pin) {
   else {
     if (top.version !== pin.version) problems.push(`it has ${pin.package} ${top.version}, not ${pin.version}`)
     if (!entryOf(lock, pin)) problems.push(`${pin.package} has no program "${pin.bin}" in it`)
+  }
+  for (const [pkg, version] of Object.entries(pin.overrides ?? {})) {
+    const has = Object.entries(packages).filter(([at]) => at === `node_modules/${pkg}` || at.endsWith(`/node_modules/${pkg}`)).map(([, p]) => p.version)
+    if (!has.length || has.some((v) => v !== version)) problems.push(`it has ${pkg} ${has.join(" and ") || "nowhere"}, not ${version} as the pin's overrides say`)
   }
   const all = Object.entries(packages).filter(([at, p]) => at && !p.link)
   const name = ([at]) => at.replace(/^.*node_modules\//, "")
@@ -387,6 +399,8 @@ export async function main(argv, deps) {
     return deps.log(`${stays} Its lockfile and agent-pins.json are as they were.`), 1
   }
   deps.writePins(bumped(pins, test, row.newest, again.checks, today))
+  const lifted = Object.entries(pins[test].overrides ?? {}).map(([pkg, version]) => `${pkg} ${version}`)
+  if (lifted.length) deps.log(`The old pin's overrides are gone (${lifted.join(", ")}): check that ${spec} has at least that.`)
   if (row.newest === row.pinned && pins[test].tested) deps.log(`The pin was ${row.newest} already: its test date is renewed.`)
   deps.log(`Pinned ${spec} in src/main/agent-pins.json, tested from its lockfile. Commit it and its lockfile (the app installs it from its next build).`)
   return 0

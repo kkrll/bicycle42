@@ -161,7 +161,7 @@ const AGENTS: MentionOption[] = [
 // The known agents' adapters as main pins them (agents.ts); "Always the newest" turned on here.
 const mockLatest = new Set<string>()
 function mockAgent(id: string, latest: boolean): LocalAgent {
-  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.14.1", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.117.1", true]
+  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.16.1", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.119.0", true]
   const v = latest ? "latest" : version
   return { id, name, command: `npx -y ${pkg}@${v}`, installed: true, adapter: { version: v, tested: !latest && tested, latest, own: false } }
 }
@@ -324,7 +324,7 @@ function transcript(): ChatItem[] {
         },
       ],
     },
-    { kind: "marker", id: "m1", time: t, text: "Model changed to Sonnet 5.5", tone: "info" },
+    { kind: "marker", id: "m1", time: t, text: "Model changed to Sonnet 5.6", tone: "info" },
     { kind: "user", id: "u3", time: t, text: "Can you also check that the footer links still line up?", images: [] },
     {
       kind: "assistant",
@@ -377,8 +377,8 @@ const NOTE_REPLY: Record<number, string> = {
  *  models, some of them text only and one an alpha, its default. As main names them (acp.ts:
  *  modelList): no provider before the name, no "Free" after it, the labels apart. */
 const OPENCODE_MODELS: AppState["models"] = [
-  { providerID: "claude-agent", id: "claude-agent/opus", name: "Opus 5.5", images: true, variants: ["low", "medium", "high"] },
-  { providerID: "claude-agent", id: "claude-agent/sonnet", name: "Sonnet 5.5", images: true, variants: ["low", "medium", "high"] },
+  { providerID: "claude-agent", id: "claude-agent/opus", name: "Opus 5.6", images: true, variants: ["low", "medium", "high"] },
+  { providerID: "claude-agent", id: "claude-agent/sonnet", name: "Sonnet 5.6", images: true, variants: ["low", "medium", "high"] },
   { providerID: "kimi-code-plan-global", id: "kimi-code-plan-global/k3.1-pro", name: "Kimi K3.1 Pro", images: true, variants: ["low", "medium", "high"] },
   { providerID: "kimi-code-plan-global", id: "kimi-code-plan-global/k3", name: "Kimi K3", images: true, variants: [] },
   { providerID: "moonshotai", id: "moonshotai/kimi-k3.1-pro", name: "Kimi K3.1 Pro", images: true, variants: ["low", "medium", "high"] },
@@ -405,9 +405,9 @@ function agentOf(): { connection: AppState["connection"]; harness: AppState["har
       : id === "claude"
       ? [
           // Its "Default (recommended)" names the model it is (acp.ts: models).
-          { providerID: name, id: "default", name: "Default · Opus 5.5", images: true, variants: [] },
-          { providerID: name, id: "opus", name: "Opus 5.5", images: true, variants: [] },
-          { providerID: name, id: "sonnet", name: "Sonnet 5.5", images: true, variants: [] },
+          { providerID: name, id: "default", name: "Default · Opus 5.6", images: true, variants: [] },
+          { providerID: name, id: "opus", name: "Opus 5.6", images: true, variants: [] },
+          { providerID: name, id: "sonnet", name: "Sonnet 5.6", images: true, variants: [] },
           { providerID: name, id: "haiku", name: "Haiku 5.5", images: true, variants: [] },
         ]
       : [
@@ -455,7 +455,7 @@ function base(): AppState {
       { id: "s-4", title: "Dark mode contrast", updated: now - 12 * 24 * HOUR, busy: false, directory: DIRECTORY },
     ],
     models: agent.models ?? [
-      { providerID: "anthropic", id: "sonnet-5-5", name: "Sonnet 5.5", images: true, variants: ["low", "medium", "high"], context: 200_000 },
+      { providerID: "anthropic", id: "sonnet-5-6", name: "Sonnet 5.6", images: true, variants: ["low", "medium", "high"], context: 200_000 },
       { providerID: "anthropic", id: "haiku-5-5", name: "Haiku 5.5", images: true, variants: [], context: 200_000 },
       { providerID: "openai", id: "gpt-6.3-astra", name: "GPT-6.3-Astra", images: true, variants: ["low", "high"], context: 272_000 },
       { providerID: "local", id: "qwen-coder", name: "Qwen Coder 32B", images: false, variants: [] },
@@ -464,7 +464,7 @@ function base(): AppState {
       { id: "build", name: "Build" },
       { id: "plan", name: "Plan" },
     ],
-    defaultModel: agent.model ?? { providerID: "anthropic", id: "sonnet-5-5", variant: "medium" },
+    defaultModel: agent.model ?? { providerID: "anthropic", id: "sonnet-5-6", variant: "medium" },
     permissions: [],
     questions: [],
     // `&agent` in the address: one that offers no /compact and can't archive. Without, Claude
@@ -674,8 +674,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       state.page = { url: "", loading: false, canGoBack: false, canGoForward: false, hmr: false, device: "desktop", phone: PHONE.id }
       state.review = { enabled: false, mode: "preview", brush: false, autoReload: false, notes: [], unplaced: 0, edits: 0, docks: [] }
       state.models = [
-        { providerID: "anthropic", id: "opus-5-5", name: "Opus 5.5", images: true, variants: ["low", "medium", "high"] },
-        { providerID: "anthropic", id: "sonnet-5-5", name: "Sonnet 5.5", images: true, variants: ["low", "medium", "high"] },
+        { providerID: "anthropic", id: "opus-5-6", name: "Opus 5.6", images: true, variants: ["low", "medium", "high"] },
+        { providerID: "anthropic", id: "sonnet-5-6", name: "Sonnet 5.6", images: true, variants: ["low", "medium", "high"] },
         { providerID: "anthropic", id: "haiku-5-5", name: "Haiku 5.5", images: true, variants: [] },
         { providerID: "openai", id: "gpt-6.3-astra", name: "GPT-6.3-Astra", images: true, variants: ["low", "high"] },
         { providerID: "openai", id: "gpt-6-luna", name: "GPT-6-Luna", images: true, variants: [] },
@@ -688,8 +688,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         { providerID: "local", id: "mistral-small", name: "Mistral Small 24B", images: true, variants: [] },
         { providerID: "local", id: "phi-4", name: "Phi-4 14B", images: false, variants: [] },
       ]
-      state.defaultModel = { providerID: "anthropic", id: "opus-5-5" }
-      state.modelChoice = { suggested: { providerID: "anthropic", id: "opus-5-5" }, ...(params.has("previous") ? { previous: { providerID: "anthropic", id: "sonnet-5" } } : {}) }
+      state.defaultModel = { providerID: "anthropic", id: "opus-5-6" }
+      state.modelChoice = { suggested: { providerID: "anthropic", id: "opus-5-6" }, ...(params.has("previous") ? { previous: { providerID: "anthropic", id: "sonnet-5" } } : {}) }
       // &opencode: OpenCode's list, two providers with a "Kimi K3.1 Pro" each, its free ones.
       if (params.has("opencode")) {
         state.models = OPENCODE_MODELS
@@ -1086,7 +1086,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       const known = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", vibe: "Mistral Vibe", grok: "Grok Build", pi: "Pi" }[agent.id]
       const id = known ? agent.id : "custom-1a2b3c4d"
       Object.assign(state, base(), {
-        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.117.1" },
+        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.119.0" },
         harness: { kind: known ? agent.id : "custom", name: known ?? agent.command?.split(" ")[0]?.split("/").pop() ?? "agent", here: !agent.host, ...(agent.host ? { host: agent.host } : {}) },
         ...(agent.host ? { home: "/home/dev" } : {}),
         can: { queue: true, steer: true, fork: true },

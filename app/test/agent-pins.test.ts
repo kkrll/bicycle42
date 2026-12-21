@@ -167,6 +167,19 @@ test("a lockfile the app can't install from is said so, each thing wrong in a se
 
 // ── npm run agents:check ──────────────────────────────────────────────────────────────────────
 
+test("a pin's overrides go into its package.json, are held to in its lockfile, and leave with a bump", () => {
+  const pin = { package: "@agentclientprotocol/claude-agent-acp", bin: "claude-agent-acp", version: "0.119.0", overrides: { "the-sdk": "0.3.354" } }
+  assert.deepEqual(lockManifest("claude", pin), { name: "bicycle42-adapter-claude", private: true, dependencies: { [pin.package]: "0.119.0" }, overrides: { "the-sdk": "0.3.354" } })
+  const pkg = (version: string, extra = {}) => ({ version, resolved: "https://registry.npmjs.org/x/-/x.tgz", integrity: "sha512-abc", ...extra })
+  const lock = (more: Record<string, unknown>) => ({ lockfileVersion: 3, packages: { "": {}, [`node_modules/${pin.package}`]: pkg("0.119.0", { bin: { "claude-agent-acp": "dist/index.js" } }), ...more } })
+  assert.deepEqual(lockProblems(lock({ "node_modules/the-sdk": pkg("0.3.354") }), pin), [])
+  assert.match(lockProblems(lock({}), pin).join(), /the-sdk nowhere, not 0\.3\.354/)
+  // A second copy at the old version, under the adapter: the one it would load.
+  const nested = lock({ "node_modules/the-sdk": pkg("0.3.354"), [`node_modules/${pin.package}/node_modules/the-sdk`]: pkg("0.3.353") })
+  assert.match(lockProblems(nested, pin).join(), /the-sdk 0\.3\.354 and 0\.3\.353, not 0\.3\.354 as the pin's overrides say/)
+  assert.deepEqual(bumped({ claude: pin }, "claude", "0.120.0", { passed: 20, total: 20 }, "2026-12-22").claude, { package: pin.package, bin: pin.bin, version: "0.120.0", tested: "2026-12-22", checks: "20/20" })
+})
+
 test("versions in semver's order, prereleases before their release", () => {
   assert.equal(compareVersions("0.110.0", "0.109.1"), 1)
   assert.equal(compareVersions("0.109.1", "0.110.0"), -1)

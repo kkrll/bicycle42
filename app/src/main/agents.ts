@@ -26,8 +26,9 @@ import { thisMachine, type Machine } from "./machine"
 
 /** An adapter from npm, as agent-pins.json keeps it: its package, the program it installs, the
  *  version the app starts, and when that version passed test/acp.real.ts in full (absent: it was
- *  not, `checks` says how far it was). */
-export type Pin = { package: string; bin: string; version: string; tested?: string; checks?: string }
+ *  not, `checks` says how far it was). `overrides` are written into its lockfile (agent-pins.mjs:
+ *  lockManifest): packages of the tree lifted over what the adapter asks for. */
+export type Pin = { package: string; bin: string; version: string; tested?: string; checks?: string; overrides?: Record<string, string> }
 export const PINS: Readonly<Record<string, Pin>> = pins
 
 /** The variable that runs another version of an agent's adapter than its pin (B42_PIN_CLAUDE=0.110.0):

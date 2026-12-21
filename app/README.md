@@ -594,6 +594,13 @@ agents:check -- --lock <id>` makes the lockfile of the version pinned now again 
 pin by hand), and says it is untested: `npm run agents:check -- --test <id> --from-lock` runs the
 real check from the lockfile as it is, installed as the app does, and writes nothing.
 
+New Claude models come with `@anthropic-ai/claude-agent-sdk`, which the adapter asks for at one
+exact version: when they are out in the SDK and in no adapter yet, give the pin `overrides`
+(`"overrides": { "@anthropic-ai/claude-agent-sdk": "0.3.354" }`, npm's own field, written into the
+lockfile's package.json), then `--lock claude` and `--test claude --from-lock`. Only the pinned
+install has them: "Always the newest" and `B42_PIN_CLAUDE` run the adapter with the SDK it asks
+for. `--bump` takes them out with the version they were for, and says so.
+
 - **One process for all of an agent's conversations.** Started on the first call, in its own
   process group, and started again with a growing pause (1 s to 30 s) when it dies; the app
   stops listening (quit, another agent) by ending the group, so what it started ends with it.
