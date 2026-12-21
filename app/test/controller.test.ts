@@ -1181,6 +1181,8 @@ test("an OpenCode server saved by an earlier version is put aside at start: not 
     assert.equal(h.snap().serversRetired, true, "the connect screen says so")
     assert.equal(h.core.lastUrl(), "", "its page is not opened")
     assert.equal(h.snap().site, null)
+    // Written a moment after the change (the store's debounce), later on a busy computer.
+    await until(() => settingsOf(h).retired)
     const saved = settingsOf(h)
     assert.ok(!JSON.stringify(saved).includes("secret-pw"), "the password is gone from the settings")
     assert.deepEqual(saved.servers, [{ id: "srv_b", agent: "claude", command: ["claude-agent-acp"], space }], "the agent stays, with what is its own")
@@ -1200,9 +1202,8 @@ test("an OpenCode server saved by an earlier version is put aside at start: not 
     assert.deepEqual(h.snap().review.notes, [], "and are not reached")
     // The connect screen closes: said once.
     await h.cmd("leaveSsh")
-    await sleep(350)
     assert.equal(h.snap().serversRetired, undefined)
-    assert.equal(settingsOf(h).serversRetired, undefined)
+    await until(() => settingsOf(h).retired && settingsOf(h).serversRetired === undefined)
     // An agent started now starts clean.
     await h.ready()
     assert.deepEqual([h.snap().site, h.snap().review.notes], [{ origin: SITE, directory: REPO }, []])
