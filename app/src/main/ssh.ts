@@ -75,6 +75,8 @@ export type RemoteMachine = Machine & {
   /** A call to the helper there, answered or failed (no time limit with `ms` 0): what ops.ts asks
    *  of it, the work done where the files are. */
   helper<T>(method: string, params: Record<string, unknown>, ms?: number): Promise<T>
+  /** The command line that runs the helper's file there in another of its modes (helper.ts). */
+  helperCommand(mode: string, ...args: string[]): string[]
   /** Try to connect again now (the banner's Retry). */
   retry(): void
   /** Ends what the app has there: the connection and its forwards, once the processes being
@@ -999,6 +1001,7 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
     rm: (p) => call<void>("rm", { path: p }),
     realpath: (p) => call<string>("realpath", { path: p }),
     helper: (method, params, ms) => call(method, params, ms),
+    helperCommand: (...words) => [node ?? "node", P.join(machine.home, ".bicycle42", `helper-${version}.js`), ...words],
     reach: () => reach,
     onReach(l) {
       reachListeners.add(l)

@@ -3,17 +3,10 @@
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
-import type { VariantCommand } from "./code-mode"
+import { readCommand, type VariantCommand } from "./code-command"
 
-const operations = new Set(["groups", "list", "inspect", "show", "star", "remove", "restore", "undo", "compare"])
-
-function readCommand(line: string): VariantCommand {
-  const { op, group, key, value } = JSON.parse(line)
-  if (!operations.has(op) || (group !== undefined && typeof group !== "string") ||
-      (key !== undefined && typeof key !== "string") || (value !== undefined && typeof value !== "boolean"))
-    throw new Error("Invalid variant command")
-  return { op, group, key, value }
-}
+/** Characters of JSON one command may be. */
+const COMMAND_MAX = 256 * 1024
 
 export function variantBridge(run: (cwd: string, command: VariantCommand) => Promise<unknown>) {
   let folder: string | undefined
@@ -34,7 +27,7 @@ export function variantBridge(run: (cwd: string, command: VariantCommand) => Pro
       let data = ""
       function receive(chunk: string) {
         data += chunk
-        if (data.length > 4096) return socket.destroy()
+        if (data.length > COMMAND_MAX) return socket.destroy()
         if (!data.includes("\n")) return
         socket.off("data", receive)
         void Promise.resolve().then(() => run(cwd, readCommand(data))).then(

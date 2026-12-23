@@ -295,27 +295,35 @@ options. When several groups are present, use the upper row to move between them
 
 Use **★ Favourites** in Compare to narrow the view to the options you starred.
 
-#### Code Mode for variants
+### Code Mode for local and SSH agents
 
-Local ACP agents that support stdio MCP get a Bicycle42 tool called `execute`.
-You can ask the agent to “show my starred options and discard the others”.
-The agent can run a short script like this against the current group.
+ACP agents that support stdio MCP get a Bicycle42 tool called `execute`. It runs
+short JavaScript programs in a QuickJS sandbox on the computer displaying the page.
+For an SSH agent, the existing helper carries requests and replies over the same SSH
+connection. There’s no additional sign-in, plugin or network port to configure.
+
+| Ask the agent | What it can use |
+| --- | --- |
+| “Star the editorial variant and compare it with the original.” | `b42.variants` lists, inspects, selects, stars, discards, restores and compares options. |
+| “Show the empty state of the feed.” | `b42.states` lists and switches the instances created by `/show-states`. Key `"0"` returns to the live instance. |
+| “Set blur to 12 and turn off glow.” | `b42.knobs` lists, sets and resets existing controls from `/knobs`. Values update in the panel and on the page. |
+| “What’s clipping the selected card?” | `b42.canvas` reads the current selection in Edit or Annotate, its measurements and computed styles. |
+
+For example, after `/knobs` the agent can look for a control by name and preview a change.
 
 ```js
-const v = b42.variants
-const options = await v.list()
-for (const option of options) {
-  if (!option.original && !option.starred && !option.removed)
-    await v.remove(option.key, option.group)
-}
-return await v.list()
+const knobs = await b42.knobs.list()
+const blur = knobs.find(k => k.key === "blur" && k.type === "range")
+if (blur && blur.min <= 12 && blur.max >= 12)
+  return await b42.knobs.set(blur.key, 12, blur.group)
+return knobs
 ```
 
-The same API supports `groups`, `show`, `inspect`, `star`, `restore`, `undo` and `compare`.
-Scripts run in a separate QuickJS sandbox. They can read variant metadata and change
-the preview through these commands. Generating new designs and keeping one still use
-the agent's normal project edits. The toolbar also works with SSH agents and agents
-without MCP support.
+The commands act on the open project’s preview. They don’t send notes or edit source
+files. **Keep** still lets you review the note before the agent writes a design into
+the project. If the connection drops during a script, check the page before asking
+the agent to repeat it. Some changes may already be visible. The toolbar also works
+with agents that don’t support MCP.
 
 ### Knobs to tune a change by hand
 

@@ -8,7 +8,8 @@
 // ended), "CRASH" ends the process a moment after it began (once per state file), anything else
 // is answered "done". "SLOW <ms>" takes that long first. "SPAWN <file>" starts a program that runs on (as a dev server would), writes
 // its pid into that file, and then ends the process as CRASH does, every time. "EDIT <path> <from> <to>" first replaces those words in that file, as an
-// agent's edit would (the app's own file history sees it: test/controller-acp.test.ts). The request
+// agent's edit would (the app's own file history sees it: test/controller-acp.test.ts). "MCP <file>"
+// writes the MCP servers its conversation was given into that file. The request
 // to start the site is answered with the address in B42_FAKE_SITE, when it is set.
 import { spawn } from "node:child_process"
 import fs from "node:fs"
@@ -37,6 +38,8 @@ fake.onPrompt = async (turn) => {
     setTimeout(() => process.exit(3), 100)
     return new Promise(() => {})
   }
+  const mcp = /MCP (\S+)/.exec(turn.text)
+  if (mcp) fs.writeFileSync(mcp[1]!, JSON.stringify(fake.calls.findLast((c) => c.method === "session/new")?.params.mcpServers))
   if (turn.text.includes("HANG")) return new Promise(() => {})
   const slow = /SLOW (\d+)/.exec(turn.text)
   if (slow) await new Promise((r) => setTimeout(r, Number(slow[1])))

@@ -135,3 +135,56 @@ test("memory, stack, calls and sizes are limited", async () => {
   )
   assert.equal(made, 100)
 })
+
+test("one script can tune a knob, check the selection and switch a state", async () => {
+  const { result, commands } = await run(`
+    const {knobs, canvas, states} = b42
+    const [group] = await knobs.groups()
+    const [control] = await knobs.list(group.group)
+    await knobs.set(control.key, 0, group.group)
+    await knobs.set("glow", false)
+    await knobs.set("ink", "#111")
+    const selected = await canvas.selection()
+    const box = await canvas.measure()
+    await canvas.styles()
+    const colour = await canvas.styles("color")
+    await knobs.reset()
+    await states.groups()
+    const [empty] = await states.list("feed")
+    await states.show(empty.key, "feed")
+    return [selected.elements[0].tag, box.elements[0].rect.w, colour.elements[0].styles.color, await states.inspect(empty.key, "feed")]
+  `, c => ({
+    "knobs.groups": [{ group: "hero" }], "knobs.list": [{ key: "blur" }],
+    "canvas.selection": { elements: [{ tag: "button" }] }, "canvas.measure": { elements: [{ rect: { w: 128 } }] },
+    "canvas.styles": { elements: [{ styles: { color: "rgb(17, 17, 17)" } }] }, "states.list": [{ key: "2" }], "states.inspect": { label: "Empty" },
+  } as Record<string, unknown>)[c.op])
+  assert.deepEqual(result, ["button", 128, "rgb(17, 17, 17)", { label: "Empty" }])
+  assert.deepEqual(commands, [
+    { op: "knobs.groups" }, { op: "knobs.list", group: "hero" },
+    { op: "knobs.set", key: "blur", value: 0, group: "hero" },
+    { op: "knobs.set", key: "glow", value: false }, { op: "knobs.set", key: "ink", value: "#111" },
+    { op: "canvas.selection" }, { op: "canvas.measure" }, { op: "canvas.styles" },
+    { op: "canvas.styles", key: "color" }, { op: "knobs.reset" }, { op: "states.groups" },
+    { op: "states.list", group: "feed" }, { op: "states.show", key: "2", group: "feed" },
+    { op: "states.inspect", key: "2", group: "feed" },
+  ])
+})
+
+test("bad control values and unsupported operations do not reach the overlay", async () => {
+  const { result, commands } = await run(`
+    const {knobs, canvas, states} = b42
+    const bad = [
+      () => knobs.set("x"), () => knobs.set("x", NaN), () => knobs.set("x", Infinity),
+      () => knobs.set("x", {}), () => knobs.set("x", "a".repeat(201)), () => knobs.reset([]),
+      () => canvas.styles(null), () => canvas.styles(""), () => canvas.edit(),
+      () => states.remove("1"), () => states.inspect(), () => states.show(1)
+    ]
+    for (const attempt of bad) {
+      try { await attempt() } catch { continue }
+      return false
+    }
+    return true
+  `)
+  assert.equal(result, true)
+  assert.deepEqual(commands, [])
+})

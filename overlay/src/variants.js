@@ -125,14 +125,19 @@ const entry = (g, o) => ({
  *  Without a group it is the one in hand; without a key, the option on show. What comes back is
  *  plain JSON: groups and list an array, compare { group, comparing }, the rest the option it was
  *  done to. What cannot be done throws, with words for the reviewer.
- *  @param {{ op: string, group?: string, key?: string, value?: boolean }} command
+ *  @param {{ op: string, group?: string, key?: string, value?: boolean | string | number }} command
  *  @returns {any} */
 export function variantCommand(command) {
-  const { op, group, key, value } = command || {};
+  const { op: request, group, key, value } = command || {};
+  // /show-states shares the markup and switcher, but a script asking for a
+  // state must never change a design variant with the same number.
+  const states = typeof request === "string" && request.startsWith("states.");
+  const op = states ? request.slice(7) : request;
+  if (states && !["groups", "list", "show", "inspect"].includes(op)) throw new Error("Unknown states command");
   if (value !== undefined && typeof value !== "boolean") throw new Error("value is true or false");
   if (!hostEl) throw new Error("The page is not ready");
   scanVariants();
-  const here = V.groups.filter((g) => g.el.isConnected);
+  const here = V.groups.filter((g) => g.el.isConnected && (!states || g.states));
   const inHand = groupInHand(here);
   if (op === "groups") {
     return here.filter((g, i) => here.findIndex((x) => x.id === g.id) === i).map((g) => ({
@@ -147,6 +152,7 @@ export function variantCommand(command) {
   }
   if (!["list", "show", "star", "unstar", "remove", "restore", "undo", "inspect", "compare"].includes(op)) throw new Error(`Unknown variants command: ${String(op).slice(0, 40)}`);
   const g = group === undefined ? inHand : inHand?.id === group ? inHand : here.find((x) => x.id === group);
+  if (!g && states) throw new Error(group === undefined ? "There are no /show-states groups on this page" : "No such /show-states group");
   if (!g) throw new Error(group === undefined ? "There are no variants on this page" : `No variants group is called ${String(group).slice(0, 80)}`);
   if (op === "list") return g.options.map((o) => entry(g, o));
 

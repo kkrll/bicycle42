@@ -379,7 +379,7 @@ export type PhoneEdge = {
 
 /** What the overlay puts on the page's window (in its own script world, when the host gives it one). */
 export type OverlayApi = {
-  variantCommand(command: { op: string; group?: string; key?: string; value?: boolean }): unknown
+  variantCommand(command: { op: string; group?: string; key?: string; value?: boolean | string | number }): unknown
   framePrefix(frame: HTMLIFrameElement): string
   onPagePress?: () => void
   liftNote(frame: HTMLIFrameElement, note: PageNote): void

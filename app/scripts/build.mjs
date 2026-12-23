@@ -1,6 +1,6 @@
 // Builds the app into dist/:
 //   main.cjs      the Electron main process          (esbuild, src/main/index.ts)
-//   variant-mcp.cjs  local ACP agents' stdio server (Node)
+//   variant-mcp.cjs  Code Mode's stdio MCP server, always on this computer (Node)
 //   code-mode.cjs    QuickJS worker for one script (Node)
 //   preload.cjs   the bridge into the app window      (esbuild, src/preload.ts)
 //   board-preload.cjs  the board's panes' preload (src/board-preload.ts): their scroll only

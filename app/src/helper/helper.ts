@@ -8,6 +8,8 @@
 //   node helper-<v>.js attach   joins this process's stdin and stdout to that socket: what the app
 //                               runs over ssh to speak to the helper; exits 3 ("B42 NOHELPER") when
 //                               no helper of this version listens there, and the app starts one
+//   node helper-<v>.js relay    Code Mode for the agent here (mcp.ts): the app's end of it
+//   node helper-<v>.js mcp <socket> <project>  and the agent's
 //
 // The helper is thin. It does what `Machine` (src/main/machine.ts) does on this computer, with that
 // very code, as JSON-RPC: commands, files, the PATH; the app's work on a folder (src/main/ops.ts:
@@ -39,6 +41,7 @@ import { failure, socketTooLong } from "./failure"
 import { AWAY_HOURS } from "../shared/types"
 import { LINE_MAX, lineReader, sizeOf } from "../shared/wire"
 import { createHost, type Conn } from "./host"
+import * as mcp from "./mcp"
 
 const DIR = path.join(os.homedir(), ".bicycle42")
 const VERSION = /^helper-(.+)\.js$/.exec(path.basename(__filename))?.[1] ?? "dev"
@@ -503,7 +506,9 @@ const mode = process.argv[2]
 if (mode === "attach") attach()
 else if (mode === "daemon") void daemon()
 else if (mode === "serve") void serve().catch((err) => started.fail(err, "the app's helper stopped as it started"))
+else if (mode === "relay") mcp.relay(DIR)
+else if (mode === "mcp") mcp.connect(process.argv[3]!, process.argv[4]!)
 else {
-  process.stderr.write("usage: helper.js daemon|serve|attach\n")
+  process.stderr.write("usage: helper.js daemon|serve|attach|relay|mcp\n")
   process.exit(2)
 }

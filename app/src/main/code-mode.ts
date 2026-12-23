@@ -1,4 +1,4 @@
-// Code Mode: runs a short script an agent wrote against the page's variants, and gives back what
+// Code Mode: runs a short script an agent wrote against the review overlay, and gives back what
 // it returns. The script runs in QuickJS (WebAssembly), which has no page, no Node, no network and
 // no timers: only the language and `b42`. Each call of `b42` leaves as JSON, is checked here, and
 // goes to `invoke`.
@@ -13,9 +13,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { isMainThread, parentPort, Worker, workerData, type MessagePort } from "node:worker_threads"
 
-export type VariantCommand = { op: string; group?: string; key?: string; value?: boolean }
+import { readCommand, type VariantCommand } from "./code-command"
+export type { VariantCommand } from "./code-command"
 
-export const CODE_MODE_HELP = `Run a short JavaScript script to look at and work the design variants on the page open in Bicycle42. The code is the body of an async function: use await, and return a JSON value.
+export const CODE_MODE_HELP = `Run a short JavaScript script against the page open in Bicycle42. Inspect the selection or control existing previews. No files are edited. The code is the body of an async function: use await, and return a JSON value.
 
 b42.variants (all async; group may be left out when the page has one group):
   groups()                          the groups on the page
@@ -28,11 +29,13 @@ b42.variants (all async; group may be left out when the page has one group):
   inspect(key, group?)              details of one variant
   compare(value = true, group?)     open the side-by-side view, or close it with false
 
+b42.states for /show-states: groups(), list(group?), show(key, group?), inspect(key, group?). Keys are strings. Show "0" for the live instance.
+b42.knobs for /knobs: groups(), list(group?), set(key, value, group?), reset(group?). List controls before setting them. Use a number for a range, boolean for a toggle, string for a choice or colour. Reset restores the whole group.
+b42.canvas (read only): selection() returns the reviewer's selection or null. measure() returns geometry and overflow. styles(property?) returns computed design styles. Each result has elements[], with rect.{x,y,w,h} for geometry or styles[property] for CSS. Requires a current selection in Edit or Annotate.
+
 Example:
   const all = await b42.variants.list()
-  const left = all.filter(v => !v.removed && !v.original)
-  for (const v of left) if (!v.starred) await b42.variants.remove(v.key, v.group)
-  return left.filter(v => v.starred).map(v => v.label)
+  return all.filter(v => v.starred && !v.removed).map(v => v.label)
 
 Await every call. A failed call throws. There is no DOM, network, files, timers, imports or console. Limits: 100 calls, 2 s of computing, 64 MB of memory, 60 s in all, 64 KB returned.`
 
@@ -43,8 +46,6 @@ const LIMITS = {
   reply: 256 * 1024,
   /** Characters of JSON the script may return. */
   output: 64 * 1024,
-  /** A name of a group or a variant. */
-  name: 200,
   /** All of the sandbox's memory, in WebAssembly pages of 64 KB: 64 MB. */
   pages: 1024,
   stack: 256 * 1024,
@@ -66,40 +67,6 @@ type FromWorker =
   | { type: "idle" }
 
 // ---- the side that asks ----
-
-const NEEDS: Record<string, { key?: true; value?: true }> = {
-  groups: {},
-  list: {},
-  show: { key: true },
-  star: { key: true, value: true },
-  remove: { key: true },
-  restore: { key: true },
-  undo: {},
-  inspect: { key: true },
-  compare: { value: true },
-}
-
-/** What the script asked for, checked and copied field by field: the sandbox's word is not taken. */
-function readCommand(body: string): VariantCommand {
-  const raw = JSON.parse(body) as Record<string, unknown>
-  const op = raw.op
-  if (typeof op !== "string" || !Object.hasOwn(NEEDS, op)) throw new Error("There is no such command.")
-  const needs = NEEDS[op]!
-  const name = (field: "key" | "group") => {
-    const v = raw[field]
-    if (typeof v !== "string" || !v || v.length > LIMITS.name)
-      throw new Error(`b42.variants.${op}: ${field} must be a text of 1 to ${LIMITS.name} characters.`)
-    return v
-  }
-  const command: VariantCommand = { op }
-  if (needs.key) command.key = name("key")
-  if (needs.value) {
-    if (typeof raw.value !== "boolean") throw new Error(`b42.variants.${op}: value must be true or false.`)
-    command.value = raw.value
-  }
-  if (op !== "groups" && raw.group !== undefined) command.group = name("group")
-  return command
-}
 
 const said = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -215,7 +182,24 @@ const PRELUDE = `(send) => {
     inspect: (key, group) => call("inspect", key, undefined, group),
     compare: (value = true, group) => call("compare", undefined, value, group),
   })
-  Object.defineProperty(globalThis, "b42", { value: Object.freeze({ variants }), enumerable: true })
+  const states = Object.freeze({
+    groups: () => call("states.groups"),
+    list: (group) => call("states.list", undefined, undefined, group),
+    show: (key, group) => call("states.show", key, undefined, group),
+    inspect: (key, group) => call("states.inspect", key, undefined, group),
+  })
+  const knobs = Object.freeze({
+    groups: () => call("knobs.groups"),
+    list: (group) => call("knobs.list", undefined, undefined, group),
+    set: (key, value, group) => call("knobs.set", key, value, group),
+    reset: (group) => call("knobs.reset", undefined, undefined, group),
+  })
+  const canvas = Object.freeze({
+    selection: () => call("canvas.selection"),
+    measure: () => call("canvas.measure"),
+    styles: (property) => call("canvas.styles", property),
+  })
+  Object.defineProperty(globalThis, "b42", { value: Object.freeze({ variants, states, knobs, canvas }), enumerable: true })
   const describe = (e) => {
     try {
       if (!(e instanceof Error)) return "The script threw: " + (typeof e === "string" ? e : stringify(e))

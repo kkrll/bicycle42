@@ -24,6 +24,7 @@
 // one (`attach`), and gives back what the shell passes on (`Core`: the window's commands, its
 // state, the conversation's pictures). index.ts is that shell; the tests are another
 // (test/stubs/host.ts). All of the controller's state is inside one call of createCore.
+import { remoteVariantBridge } from "./remote-mcp"
 import { variantBridge } from "./variant-bridge"
 import crypto from "node:crypto"
 import path from "node:path"
@@ -1006,6 +1007,11 @@ export function createCore(host: Host): Core {
     const saved = store.settings().server
     const same = !!backend && !!saved && "agent" in saved && saved.agent === agent && saved.host === where
     if (same) drop()
+    const runCommand: Parameters<typeof variantBridge>[0] = async (directory, command) => {
+      if (backend !== next || !page?.variantCommand || !site || siteSettings(site.origin)?.directory !== directory)
+        throw new Error("Open this project's page in Bicycle42 first.")
+      return page.variantCommand(command)
+    }
     const options: AcpOptions = {
       // One ledger per agent and computer.
       id: where ? `${agent}@${where}` : agent,
@@ -1017,11 +1023,7 @@ export function createCore(host: Host): Core {
       log,
       ...(host.agentTransport && !where ? { connect: () => host.agentTransport!(line) } : {}),
       pictures: chatPictures.name,
-      variants: where ? undefined : variantBridge(async (directory, command) => {
-        if (backend !== next || !page?.variantCommand || !site || siteSettings(site.origin)?.directory !== directory)
-          throw new Error("Open this project's page in Bicycle42 first.")
-        return page.variantCommand(command)
-      }),
+      variants: where ? remoteVariantBridge(m as RemoteMachine, runCommand) : variantBridge(runCommand),
       // The app sends each message itself here: its turn's "before" is taken before it goes.
       beforeTurn: (id) => turnsOpen.get(id)?.before?.tree,
       // …unless that took too long, and it went without: the turn's "before" may hold its changes.

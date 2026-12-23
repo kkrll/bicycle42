@@ -139,6 +139,10 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
       core.pageEvents.onChange()
       return true
     },
+    variantCommand: async (command) => {
+      stub.calls.push(["variant", command])
+      return stub.calls.length
+    },
     dispose() {},
   }
   core.attach(page)

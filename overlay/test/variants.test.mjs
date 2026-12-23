@@ -253,3 +253,22 @@ test("the prompts ask for ids that occur once", () => {
   assert.match(round, /Replace only the other options/);
   assert.match(round, /element id may occur only once/);
 });
+
+test("/show-states commands only address state groups alongside ordinary variants", async () => {
+  const { page, f } = await open();
+  try {
+    assert.deepEqual(await cmd(f, { op: "states.groups" }), []);
+    await addGroup(f, "feed", ["live", "empty", "error"], "states");
+    const groups = await cmd(f, { op: "states.groups" });
+    assert.deepEqual(groups.map((g) => g.group), ["feed"]);
+    assert.deepEqual((await cmd(f, { op: "states.list" })).map((s) => s.label), ["live", "empty", "error"]);
+    await cmd(f, { op: "states.show", key: "1" });
+    assert.equal(await shown(f, "feed"), "1");
+    assert.equal((await cmd(f, { op: "states.inspect", key: "1", group: "feed" })).text, "Design empty");
+    assert.match((await cmd(f, { op: "states.show", key: "1", group: "hero" })).error, /show-states/);
+    assert.match((await cmd(f, { op: "states.remove", key: "1" })).error, /Unknown/);
+    assert.equal(await shown(f), "0");
+  } finally {
+    await page.close();
+  }
+});

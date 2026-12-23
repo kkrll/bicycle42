@@ -3,7 +3,7 @@ import { icon } from "./ui.js";
 import { rectOf } from "./page.js";
 import * as Notes from "./notes/api.js";
 import { active, pool } from "./render.js";
-import { knobsEl, knobStyle, treeVersion } from "./mount.js";
+import { hostEl, knobsEl, knobStyle, treeVersion } from "./mount.js";
 
 // ── knobs ───────────────────────────────────────────────────────────────────────────────────
 // The /knobs template asks the agent to make what it built tunable by hand:
@@ -16,8 +16,8 @@ import { knobsEl, knobStyle, treeVersion } from "./mount.js";
 // property and is told of every change by a "b42:knobs" event on the element. It carries no data:
 // the layer's script world is not the page's, and an object made here is not the page's to read.
 // "Keep" starts a /bake note that names every value; the agent writes them in and takes the
-// scaffolding away.
-const K = { groups: [], version: -1, css: "", told: new Map(), values: {}, baked: new Set() };
+// scaffolding away. The host's commands (knobCommand) read and set the same values as the panel.
+const K = { capturing: false, groups: [], version: -1, css: "", told: new Map(), values: {}, baked: new Set() };
 try {
   K.values = JSON.parse(sessionStorage.getItem("b42-knobs") || "{}") || {};
 } catch {}
@@ -55,6 +55,14 @@ function parseKnob(part) {
   return null;
 }
 
+/** Whether each bracket is closed, and no comment opened. CSS.supports() closes what is left open at
+ *  the end of a value; in the layer's rule it would take in what comes after. */
+function whole(v) {
+  let open = 0;
+  for (const c of v) if ((open += c === "(" ? 1 : c === ")" ? -1 : 0) < 0) return false;
+  return !open && !v.includes("/*");
+}
+
 /** A value as the knob's kind allows it (a range's cut to its ends), or undefined. Every value
  *  the layer writes in its style rule has been through here: stored ones are the page's to change. */
 function valid(k, v) {
@@ -65,7 +73,7 @@ function valid(k, v) {
   }
   if (k.type === "toggle") return v === "1" || v === "0" ? v : undefined;
   if (k.type === "choice") return k.options.includes(v) ? v : undefined;
-  return v.length <= 80 && !/[;{}<>\\]/.test(v) && CSS.supports("color", v) ? v : undefined;
+  return v.length <= 80 && !/[;{}<>\\"'[\]]/.test(v) && whole(v) && CSS.supports("color", v) ? v : undefined;
 }
 
 const fallback = (k) => (k.type === "range" ? `${k.min}${k.unit}` : k.type === "toggle" ? "0" : k.type === "choice" ? k.options[0] : "#000000");
@@ -192,6 +200,83 @@ function moreKnobs(g) {
   Notes.openCard();
 }
 
+// ── commands ────────────────────────────────────────────────────────────────────────────────
+/** A knob's value as JSON has it: a range's number, a toggle's true or false, else its text. */
+const plain = (k, v) => (k.type === "range" ? parseFloat(v) : k.type === "toggle" ? v === "1" : v);
+
+const entry = (g, k) => ({
+  group: g.id,
+  key: k.name,
+  label: k.label,
+  type: k.type,
+  value: plain(k, valueOf(g, k)),
+  default: plain(k, g.base[k.name]),
+  changed: valueOf(g, k) !== g.base[k.name],
+  ...(k.type === "range" ? { min: k.min, max: k.max, step: k.step, unit: k.unit } : {}),
+  ...(k.type === "choice" ? { choices: [...k.options] } : {}),
+});
+
+// What CSS.supports() calls a colour and is none: a keyword that is the property's own (the value
+// would be inherited, or gone), and a function put in later, with which any text at all passes.
+const NOT_A_COLOR = /^(inherit|initial|unset|revert|revert-layer|revert-rule)$|(^|[^\w-])(var|env|attr|if|inherit|random-item|--[\w-]*)\(/i;
+
+/** A command's value as the property's text. Not cut to fit, as a drag is: a value the knob does
+ *  not have throws, and says what it takes. */
+function strict(k, value) {
+  if (k.type === "range") {
+    const m = typeof value === "string" ? /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-z%]*)\s*$/i.exec(value) : null;
+    const n = typeof value === "number" ? value : m && (!m[2] || m[2].toLowerCase() === k.unit.toLowerCase()) ? Number(m[1]) : NaN;
+    if (!(n >= k.min && n <= k.max)) throw new Error(`${k.name} takes a number from ${k.min} to ${k.max}${k.unit ? `, in ${k.unit}` : ""}`);
+    return `${n}${k.unit}`;
+  }
+  if (k.type === "toggle") {
+    if (typeof value !== "boolean") throw new Error(`${k.name} takes true or false`);
+    return value ? "1" : "0";
+  }
+  if (k.type === "choice") {
+    if (typeof value !== "string" || !k.options.includes(value)) throw new Error(`${k.name} takes one of: ${k.options.join(", ")}`);
+    return value;
+  }
+  const v = typeof value === "string" ? value.trim() : "";
+  if (valid(k, v) === undefined || NOT_A_COLOR.test(v)) throw new Error(`${k.name} takes a CSS color, such as #ff2700 or oklch(0.7 0.2 150)`);
+  return v;
+}
+
+/** One thing done with the page's knobs by the host, at once: what the panel does, but never a
+ *  note (Add and Keep are the reviewer's). Without a group it is the one in hand; the key is the
+ *  knob's name in the spec. What comes back is plain JSON: groups the groups, list and reset the
+ *  group's knobs, set the knob. What cannot be done throws, with words for the agent.
+ *  @param {{ op: string, group?: string, key?: string, value?: string | number | boolean }} command
+ *  @returns {any} */
+export function knobCommand(command) {
+  const { op, group, key, value } = command || {};
+  if (!["knobs.groups", "knobs.list", "knobs.set", "knobs.reset"].includes(op)) throw new Error(`Unknown knobs command: ${String(op).slice(0, 40)}`);
+  if (!hostEl) throw new Error("The page is not ready");
+  scanKnobs();
+  const here = K.groups.filter((g) => g.el.isConnected);
+  const inHand = groupInHand(here);
+  if (op === "knobs.groups") return here.map((g) => ({ group: g.id, current: g === inHand, count: g.knobs.length, changed: changed(g).length }));
+
+  const g = group === undefined ? inHand : here.find((x) => x.id === group);
+  if (!g) throw new Error(group === undefined ? "There are no knobs on this page" : `No knobs group is called ${String(group).slice(0, 80)}`);
+  if (op === "knobs.list") return g.knobs.map((k) => entry(g, k));
+
+  // The picture being taken is of these values, and an open /bake note names them. (The panel is
+  // out of the way then too.)
+  if (S.pending || K.capturing) throw new Error("Wait for the note being sent");
+  if (S.card) throw new Error("Finish the open note first");
+  if (op === "knobs.reset") {
+    if (K.values[g.id]) resetKnobs(g);
+    return g.knobs.map((k) => entry(g, k));
+  }
+  if (key === undefined) throw new Error("knobs.set needs the knob's key");
+  const k = g.knobs.find((x) => x.name === key);
+  if (!k) throw new Error(`${g.id} has no knob ${String(key).slice(0, 40)}: it has ${g.knobs.map((x) => x.name).join(", ")}`);
+  // (The value in the code can always be put back, a color written as var(--brand) too.)
+  setValue(g, k, k.type === "color" && value === g.base[k.name] ? value : strict(k, value));
+  return entry(g, k);
+}
+
 // ── the panel ───────────────────────────────────────────────────────────────────────────────
 // One for every group, at the foot of the viewport on the left; its head drags it anywhere. With
 // several groups the head names the one in hand and steps between them. A card holds the knobs;
@@ -199,6 +284,16 @@ function moreKnobs(g) {
 let current = null; // the group in hand: its element
 let currentId = "";
 const at = { x: 0, y: 0 }; // where the reviewer dragged the panel to, from its own place
+
+/** The group the reviewer has in hand, else the first one in view, else the first. */
+function groupInHand(groups) {
+  return groups.find((g) => g.el === current) ??
+    groups.find((g) => g.id === currentId) ?? // the page drew its element anew
+    groups.find((g) => {
+      const r = rectOf(g.el);
+      return r.y + r.h > 0 && r.y < window.innerHeight && r.x + r.w > 0 && r.x < window.innerWidth;
+    }) ?? groups[0];
+}
 
 /** @returns {any} (a row carries its own _draw) */
 const make = (tag, cls = "", text = undefined) => {
@@ -458,21 +553,14 @@ function makePanel() {
 }
 
 export function drawKnobs(capturing) {
+  K.capturing = capturing;
   scanKnobs();
   // Not while a note's card is open: the card is the one thing to answer then.
   const shown = S.enabled && !capturing && !S.card ? K.groups.filter((g) => g.el.isConnected) : [];
   if (!K.groups.length) { current = null; currentId = ""; }
   const [panel] = pool(knobsEl, shown.length ? 1 : 0, makePanel);
   if (!panel) return;
-  let gi = shown.findIndex((g) => g.el === current);
-  if (gi < 0) gi = shown.findIndex((g) => g.id === currentId); // the page drew its element anew
-  if (gi < 0) {
-    // The first one in view, else the first.
-    gi = Math.max(0, shown.findIndex((g) => {
-      const r = rectOf(g.el);
-      return r.y + r.h > 0 && r.y < window.innerHeight && r.x + r.w > 0 && r.x < window.innerWidth;
-    }));
-  }
+  const gi = shown.indexOf(groupInHand(shown));
   const g = shown[gi];
   current = g.el;
   currentId = g.id;

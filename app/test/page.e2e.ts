@@ -6,6 +6,9 @@
 //   node_modules/.bin/electron --ozone-platform=headless --disable-gpu dist/test/page.e2e.cjs
 //
 // Exits 0 when every check passes. Writes the note's images to dist/test/out/ for a look.
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { variantBridge } from "../src/main/variant-bridge"
 import { app, BrowserWindow } from "electron"
 import fs from "node:fs"
 import http from "node:http"
@@ -763,6 +766,47 @@ async function main() {
     document.body.prepend(w)
   })()`)
   check("a states group says Done and names states", (await until(() => js(`(() => { const b = ${shadow}.querySelectorAll('.vbar button'); return b.length === 3 && b[2].textContent === 'Done' && b[1].title === 'Next state' })()`), 2000)) === true)
+  // The local end of a remote connection runs the bundled server with Electron
+  // as Node. Check the real worker, IPC boundary and live page together.
+  {
+    const bridge = variantBridge(async (_cwd, command) => page.variantCommand!(command))
+    const client = new Client({ name: "page-test", version: "1" })
+    try {
+      const [mcp] = await bridge.forProject("/design")
+      await client.connect(new StdioClientTransport({
+        command: process.execPath, args: mcp!.args, env: { ELECTRON_RUN_AS_NODE: "1" },
+      }))
+      await js(`(() => {
+        const panel = document.createElement('div')
+        panel.id = 'mesh'
+        panel.dataset.b42Knobs = 'mesh'
+        panel.dataset.b42KnobSpec = 'blur: 0..50px; glow: toggle'
+        panel.style.cssText = '--knob-blur: 5px; --knob-glow: 1'
+        document.body.append(panel)
+      })()`)
+      const run = (code: string) => client.callTool({ name: "execute", arguments: { code } })
+      const answer = await run(`
+        const {states, knobs, canvas} = b42
+        const empty = (await states.list("billing-card")).find(s => s.label.includes("empty"))
+        await states.show(empty.key, empty.group)
+        await knobs.set("blur", 12, "mesh")
+        await knobs.set("glow", false, "mesh")
+        return [ (await states.inspect(empty.key)).selected, (await knobs.list()).map(k => k.value), await canvas.selection() ]
+      `)
+      check("the MCP sandbox switches a state and sets two knobs through the isolated overlay",
+        !answer.isError && JSON.stringify(answer.content) === JSON.stringify([{ type: "text", text: "[true,[12,false],null]" }]) &&
+        await js(`document.querySelector('#states > :last-child').checkVisibility() && getComputedStyle(document.getElementById('mesh')).getPropertyValue('--knob-blur').trim() === '12px'`) === true,
+        JSON.stringify(answer.content))
+      const bad = await run('await b42.knobs.set("blur", 55)')
+      check("the script receives the overlay's range error", !!bad.isError && /blur.*50/.test(JSON.stringify(bad.content)))
+      await run('await b42.knobs.reset(); await b42.states.show("0")')
+      check("reset and live restore the starting page", await js(`document.querySelector('#states > :first-child').checkVisibility() && getComputedStyle(document.getElementById('mesh')).getPropertyValue('--knob-blur').trim() === '5px'`) === true)
+    } finally {
+      await client.close()
+      bridge.close()
+      await js("document.getElementById('mesh')?.remove()")
+    }
+  }
   await barButton("vkeep")
   check("Done starts a /done note naming the group", (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/done|the states of billing-card")
   await key("Escape", "Escape", 27)
@@ -892,6 +936,12 @@ async function main() {
 
     // A real States matrix, including the debugger pass after changing the content rows.
     await clickPt(centre(await pageBox("#cta")))
+    const selection = await page.variantCommand!({ op: "canvas.selection" }) as { elements: { id: string }[] }
+    const measurement = await page.variantCommand!({ op: "canvas.measure" }) as { elements: { rect: { w: number } }[] }
+    const styles = await page.variantCommand!({ op: "canvas.styles", key: "fontSize" }) as { elements: { styles: Record<string, string> }[] }
+    check("Code Mode reads the selected button's live width and type size",
+      selection?.elements[0]?.id === "cta" && Math.abs(measurement.elements[0]!.rect.w - (await pageBox("#cta")).width) < 0.1 &&
+      styles.elements[0]?.styles["font-size"] === await css("#cta", "font-size"))
     await js(`(() => { const s = document.createElement('style'); s.id = 'test-states'; s.textContent = '.primary:hover { color: rgb(1, 2, 3) !important }'; document.head.append(s) })()`)
     await key("s", "KeyS", 83)
     const barButton = (selector: string) => js(`${shadow}?.querySelector('${selector}')?.click()`)

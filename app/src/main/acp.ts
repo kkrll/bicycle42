@@ -89,7 +89,8 @@ export type Transport = {
 }
 
 export type AcpOptions = {
-  variants?: ReturnType<typeof import("./variant-bridge").variantBridge>
+  /** Code Mode: the MCP servers a conversation in a folder is given, started on `machine`. */
+  variants?: Pick<ReturnType<typeof import("./variant-bridge").variantBridge>, "forProject" | "close">
   /** Names the ledger's file: one per agent. */
   id: string
   /** What the person calls it: "Claude Code". */

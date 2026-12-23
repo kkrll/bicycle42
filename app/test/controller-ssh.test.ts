@@ -13,6 +13,8 @@ import http from "node:http"
 import type net from "node:net"
 import path from "node:path"
 import { test } from "node:test"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { timing } from "../src/main/acp"
 import { ADAPTER_LOCKS, adapterTiming } from "../src/main/adapters"
 import { adapterLock, PINS } from "../src/main/agents"
@@ -704,6 +706,28 @@ test("Open in Zed resolves a file on the selected SSH computer and invokes the l
     fs.writeFileSync(path.join(top, "Offer.tsx"), "")
     await assert.rejects(t.cmd("openInZed", { file: "Offer.tsx", repo: true }), /outside/)
   } finally {
+    await t.close()
+  }
+})
+
+test("the agent there is given Code Mode, which works the page open here; it goes when the app quits", async () => {
+  const t = boot()
+  const client = new Client({ name: "agent", version: "1" })
+  try {
+    await t.ready()
+    const file = path.join(t.h.root, "mcp.json")
+    t.note(`MCP ${file} please`)
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8") !== "")
+    const [server] = JSON.parse(fs.readFileSync(file, "utf8")) as { name: string; command: string; args: string[] }[]
+    assert.equal(server!.name, "bicycle42")
+    await client.connect(new StdioClientTransport({ command: server!.command, args: server!.args }))
+    const res = await client.callTool({ name: "execute", arguments: { code: "await b42.variants.undo(); return 'ok'" } })
+    assert.deepEqual(res.content, [{ type: "text", text: '"ok"' }])
+    assert.deepEqual(t.shell().page.calls.filter((c) => c[0] === "variant").map((c) => (c[1] as { op: string }).op), ["undo"])
+    await t.shell().core.dispose()
+    await until(() => !fs.existsSync(server!.args[2]!))
+  } finally {
+    await client.close().catch(() => undefined)
     await t.close()
   }
 })

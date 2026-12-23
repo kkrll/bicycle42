@@ -1,3 +1,5 @@
+import { canvasCommand } from "./canvas/command.js";
+import { knobCommand } from "./knobs.js";
 import { variantCommand } from "./variants.js";
 import { liftNote, pageEvent, watchFrames } from "./frames.js";
 import { listenForTyping } from "./canvas/mount.js";
@@ -203,7 +205,12 @@ function mount() {
 }
 
 window.__b42 = {
-  variantCommand,
+  // Keep the host entry point shared by the existing variant switcher and Code Mode.
+  variantCommand(command) {
+    if (command.op.startsWith("knobs.")) return knobCommand(command);
+    if (command.op.startsWith("canvas.")) return canvasCommand(command);
+    return variantCommand(command);
+  },
   version: VERSION,
   framePrefix: (frame) => selectorFor(frame) + FRAME,
   liftNote: (frame, note) => liftNote(frame, note, selectorFor(frame) + FRAME, vp()),

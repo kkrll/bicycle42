@@ -1,4 +1,5 @@
-// Separate stdio process launched by the agent. Only individual variant commands
+// Separate stdio process launched by the agent, or by the app for one on another computer
+// (remote-mcp.ts). Only individual variant commands
 // cross into Electron. The script and its QuickJS runtime stay in this process.
 import net from "node:net"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
@@ -31,9 +32,13 @@ const server = new McpServer({ name: "bicycle42", version: "1.0.0" })
 server.registerTool("execute", {
   description: CODE_MODE_HELP,
   inputSchema: { code: z.string().max(64 * 1024) },
-}, async ({ code }) => {
+}, async ({ code }, { signal }) => {
   try {
-    const result = await executeCode(code, invoke)
+    const result = await executeCode(code, (command) => {
+      // Given up by the agent: nothing more of it reaches the page.
+      signal.throwIfAborted()
+      return invoke(command)
+    })
     return { content: [{ type: "text", text: JSON.stringify(result ?? null) }] }
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: String(error) }] }
