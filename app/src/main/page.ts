@@ -72,6 +72,7 @@ export type Page = {
   setSurround(around: PhoneSurround | undefined): void
   /** host → overlay (window.__b42.receive). */
   send(msg: HostMessage): void
+  variantCommand?(command: import("./code-mode").VariantCommand): Promise<unknown>
   /** The reviewer asked for a note outside this view: Send in a dock the window draws. The next
    *  note the overlay sends is let through as one that came with an Enter here is: one note, and
    *  only within the same second. The window is the app's own; the page's scripts cannot ask. */
@@ -1308,6 +1309,19 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       tellEdge()
     },
     send,
+    async variantCommand(command) {
+      if (gone() || !committed || wc.isCrashed()) throw new Error("No page is ready")
+      // Only a fixed function in the isolated overlay world receives the JSON data.
+      // Chromium rejects a thrown exception with a generic execution error.
+      // Carry the overlay's reason back so the agent can correct its request.
+      const code = `(() => {
+        try { return { result: window.__b42.variantCommand(${JSON.stringify(command)}) } }
+        catch (error) { return { error: String(error.message || error) } }
+      })()`
+      const reply = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }])
+      if (reply.error) throw new Error(reply.error)
+      return reply.result
+    },
     admitNote() {
       if (gone()) return
       enterAt = Date.now()

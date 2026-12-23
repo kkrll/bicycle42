@@ -1,0 +1,137 @@
+// Tests for main/code-mode.ts: what a script can ask for, what it gets back, and that it can
+// neither reach out of its sandbox nor hold up whoever runs it. The scripts run in the real
+// worker (dist/code-mode.cjs).
+import test from "node:test"
+import assert from "node:assert/strict"
+import { CODE_MODE_HELP, executeCode, type VariantCommand } from "../src/main/code-mode"
+
+const nothing = async () => null
+
+/** Runs a script and keeps the commands it made. */
+async function run(code: string, answer: (c: VariantCommand) => unknown = () => null) {
+  const commands: VariantCommand[] = []
+  const result = await executeCode(code, async (c) => {
+    commands.push(c)
+    return answer(c)
+  })
+  return { result, commands }
+}
+
+test("a script awaits commands and returns JSON", async () => {
+  const { result, commands } = await run(
+    `const all = await b42.variants.list("hero")
+     for (const v of all) if (v.starred) await b42.variants.show(v.key, v.group)
+     return { shown: all.filter(v => v.starred).map(v => v.label) } // the last line may be a comment`,
+    (c) => (c.op === "list" ? [{ key: "a", label: "Café", starred: true, group: "hero" }, { key: "b", label: "B", starred: false, group: "hero" }] : undefined),
+  )
+  assert.deepEqual(result, { shown: ["Café"] })
+  assert.deepEqual(commands, [{ op: "list", group: "hero" }, { op: "show", key: "a", group: "hero" }])
+})
+
+test("every method makes its command, with its defaults", async () => {
+  const { commands } = await run(`const v = b42.variants
+    await v.groups(); await v.list(); await v.show("a"); await v.star("a"); await v.star("a", false, "g")
+    await v.remove("a", "g"); await v.restore("a"); await v.undo(); await v.undo("g"); await v.inspect("a", "g")
+    await v.compare(); await v.compare(false, "g")`)
+  assert.deepEqual(commands, [
+    { op: "groups" }, { op: "list" }, { op: "show", key: "a" },
+    { op: "star", key: "a", value: true }, { op: "star", key: "a", value: false, group: "g" },
+    { op: "remove", key: "a", group: "g" }, { op: "restore", key: "a" },
+    { op: "undo" }, { op: "undo", group: "g" }, { op: "inspect", key: "a", group: "g" },
+    { op: "compare", value: true }, { op: "compare", value: false, group: "g" },
+  ])
+  for (const op of new Set(commands.map((c) => c.op))) assert.match(CODE_MODE_HELP, new RegExp(`\\b${op}\\(`))
+})
+
+test("wrong arguments throw in the script and are not passed on", async () => {
+  for (const call of ["show()", "show(1)", "show('')", "show('x'.repeat(201))", "star('a', 'yes')", "compare('g')", "list(null)", "list({})", "show('a', 5)", "nope()"]) {
+    const { result, commands } = await run(`try { await b42.variants.${call} } catch (e) { return e.message }`)
+    assert.equal(typeof result, "string", call)
+    assert.deepEqual(commands, [], call)
+  }
+})
+
+test("a failed command can be caught, and fails the script when it is not", async () => {
+  const no = async () => { throw new Error("No such variant") }
+  assert.equal(await executeCode(`try { await b42.variants.show("x") } catch (e) { return e.message }`, no), "No such variant")
+  await assert.rejects(executeCode(`await b42.variants.show("x")`, no), /No such variant/)
+})
+
+test("commands go one at a time, in order, and those not awaited are still made", async () => {
+  let open = 0
+  const seen: string[] = []
+  const result = await executeCode(`for (const k of ["a", "b", "c"]) b42.variants.show(k); return 1`, async (c) => {
+    assert.equal(++open, 1)
+    await new Promise((r) => setTimeout(r, 10))
+    open--
+    seen.push(c.key!)
+  })
+  assert.equal(result, 1)
+  assert.deepEqual(seen, ["a", "b", "c"])
+})
+
+test("only JSON comes back", async () => {
+  assert.equal(await executeCode("", nothing), undefined)
+  assert.equal(await executeCode("return null", nothing), null)
+  for (const code of ["return () => 1", "return 1n", "const a = {}; a.a = a; return a"]) await assert.rejects(executeCode(code, nothing), /TypeError/, code)
+})
+
+test("errors say what and where", async () => {
+  await assert.rejects(executeCode("let a = 1\nnull.x", nothing), /TypeError: .*\(line 2\)/)
+  await assert.rejects(executeCode("return ][", nothing), /SyntaxError/)
+  await assert.rejects(executeCode("throw 'plain'", nothing), /plain/)
+  await assert.rejects(executeCode("await new Promise(() => {})", nothing), /never comes/)
+})
+
+test("there is no page and no Node in there", async () => {
+  const names = ["process", "require", "module", "globalThis.window", "document", "fetch", "setTimeout", "WebAssembly", "Worker", "send", "console"]
+  const code = `return [${names.map((n) => `typeof ${n}`).join(",")}]`
+  assert.deepEqual(await executeCode(code, nothing), names.map(() => "undefined"))
+  assert.equal(await executeCode(`return b42.variants.list.constructor("return typeof process")()`, nothing), "undefined")
+  await assert.rejects(executeCode(`await import("node:fs")`, nothing))
+  // Nothing is kept from one script to the next.
+  await executeCode("globalThis.left = 1; Object.prototype.left = 1", nothing)
+  assert.equal(await executeCode("return typeof left", nothing), "undefined")
+  assert.equal(({} as { left?: unknown }).left, undefined)
+})
+
+test("endless scripts are stopped and this thread stays free", { concurrency: true }, async (t) => {
+  const endless = {
+    loop: "while (true) {}",
+    caught: "while (true) { try { while (true) {} } catch {} }",
+    promises: "while (true) await null",
+    "after a call": "await b42.variants.groups(); while (true) {}",
+    "a native loop": "[].indexOf.call({ length: 2 ** 53 - 1 }, 1)",
+    regex: `/^(a+)+$/.test("a".repeat(40) + "b")`,
+  }
+  let last = performance.now()
+  let gap = 0
+  const tick = setInterval(() => {
+    gap = Math.max(gap, performance.now() - last)
+    last = performance.now()
+  }, 20)
+  try {
+    await Promise.all(Object.entries(endless).map(([name, code]) =>
+      t.test(name, () => assert.rejects(executeCode(code, nothing), /computed for too long/))))
+  } finally {
+    clearInterval(tick)
+  }
+  assert.ok(gap < 1_500, `this thread was held for ${Math.round(gap)} ms`)
+})
+
+test("memory, stack, calls and sizes are limited", async () => {
+  for (const what of ["new Uint8Array(1e6)", "'x'.repeat(1e6) + i"])
+    await assert.rejects(executeCode(`const a = []; for (let i = 0; i < 100; i++) a.push(${what}); return a.length`, nothing), /ran out of memory/, what)
+  await assert.rejects(executeCode("const a = []; while (true) a.push({})", nothing), /ran out of memory/)
+  await assert.rejects(executeCode("const f = () => f() + 1; f()", nothing), /stack/i)
+  await assert.rejects(executeCode(`JSON.parse("[".repeat(1e6))`, nothing))
+  await assert.rejects(executeCode(`return "x".repeat(70000)`, nothing), /returned too much/)
+  await assert.rejects(executeCode(" ".repeat(70_000), nothing), /too long/)
+  await assert.rejects(executeCode("await b42.variants.inspect('a')", async () => "x".repeat(300_000)), /too large/)
+  let made = 0
+  await assert.rejects(
+    executeCode("while (true) try { await b42.variants.groups() } catch {}", async () => { made++ }),
+    /too many calls/,
+  )
+  assert.equal(made, 100)
+})

@@ -89,6 +89,7 @@ export type Transport = {
 }
 
 export type AcpOptions = {
+  variants?: ReturnType<typeof import("./variant-bridge").variantBridge>
   /** Names the ledger's file: one per agent. */
   id: string
   /** What the person calls it: "Claude Code". */
@@ -422,6 +423,15 @@ export function createAcp(opts: AcpOptions): Acp {
   let caps: Raw = {}
   let steering = false
   let promptCaps: Raw = {}
+
+  async function mcpServers(directory: string) {
+    try {
+      return await opts.variants?.forProject(directory) ?? []
+    } catch (err) {
+      warn("Code Mode is unavailable", said(err))
+      return []
+    }
+  }
 
   async function spawnAgent(): Promise<Transport> {
     const env = await machine.agentEnv()
@@ -1153,7 +1163,7 @@ export function createAcp(opts: AcpOptions): Acp {
       let resumed = false
       if (c.letGo && c.items.length && has("resume")) {
         try {
-          configured(c, await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: [] }, timing.start))
+          configured(c, await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start))
           resumed = true
         } catch (err) {
           warn("Could not take a conversation up again without reading it", said(err))
@@ -1172,7 +1182,7 @@ export function createAcp(opts: AcpOptions): Acp {
         c.turn = undefined
         c.tools.clear()
         try {
-          const res = await call("session/load", { sessionId: c.id, cwd: k.cwd, mcpServers: [] }, timing.start)
+          const res = await call("session/load", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start)
           configured(c, res)
         } catch (err) {
           failed = true
@@ -1191,7 +1201,7 @@ export function createAcp(opts: AcpOptions): Acp {
         }
         for (const item of c.items) if (item.kind === "assistant") item.done = true
       } else if (has("resume")) {
-        const res = await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: [] }, timing.start)
+        const res = await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start)
         configured(c, res)
         c.items = [{ kind: "marker", id: `resumed_${c.id}`, time: Date.now(), tone: "info", text: `${name} does not show what was said before it was started again.` }]
       } else throw gone(c.id)
@@ -1603,7 +1613,7 @@ export function createAcp(opts: AcpOptions): Acp {
 
   async function newSession(directory: string, extra: Raw = {}): Promise<{ c: Conv; res: Raw }> {
     const p = await ensure()
-    const res = await call("session/new", { cwd: directory, mcpServers: [], ...extra })
+    const res = await call("session/new", { cwd: directory, mcpServers: await mcpServers(directory), ...extra })
     const id = str(res.sessionId)
     if (!id) throw new Error(`${name} did not say which conversation it made.`)
     const c = conv(id)
@@ -1855,7 +1865,7 @@ export function createAcp(opts: AcpOptions): Acp {
       const k = kept(id)
       if (!k) throw gone(id)
       const p = await ensure()
-      const res = await call("session/fork", { sessionId: id, cwd: k.cwd, mcpServers: [] })
+      const res = await call("session/fork", { sessionId: id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) })
       const copied = str(res.sessionId)
       if (!copied) throw new Error(`${name} did not say which conversation it made.`)
       const c = conv(copied)
@@ -2009,6 +2019,7 @@ export function createAcp(opts: AcpOptions): Acp {
         if (listener !== on) return
         listener = undefined
         closed = true
+        opts.variants?.close()
         unreach?.()
         clearTimeout(retryTimer)
         clearInterval(idleTimer)

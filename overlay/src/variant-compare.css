@@ -1,0 +1,27 @@
+/* Compare (variant-compare.js): a label over each option on show, a ring around the chosen one,
+   and a bar at the foot of the window. The page's options are the page's own: nothing here
+   covers them, and only the labels take the pointer. */
+.compare { --card: #101011; --edge: rgba(255, 255, 255, 0.13); --tile: rgba(255, 255, 255, 0.12); --ink: #ededed; --ink2: #a3a3a3; --lit: #fffaa0;
+  color: var(--ink); font: 500 12px/1 system-ui, -apple-system, sans-serif; }
+.cp-tag, .cp-bar { position: fixed; left: 0; top: 0; box-sizing: border-box; display: flex; align-items: center; height: 28px; padding: 2px;
+  border: 1px solid var(--edge); border-radius: 12px; corner-shape: superellipse(1.333); background: var(--card); pointer-events: auto; user-select: none; white-space: nowrap; }
+.compare .cp-bar { left: 50%; top: auto; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 6px; height: 44px; max-width: calc(100vw - 16px); padding: 6px; border-radius: 22px; }
+/* As the variants' panel: up from what the layer says at the foot of the window (styles.css). */
+.compare:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .cp-bar { bottom: max(56px, env(safe-area-inset-bottom)); }
+.cp-say { min-width: 0; padding: 0 4px 0 8px; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
+.cp-say:empty { display: none; }
+.cp-ring { position: fixed; left: 0; top: 0; box-sizing: border-box; border: 2px solid var(--pa); border-radius: 6px; pointer-events: none; }
+.compare button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 5px;
+  border-radius: 9px; corner-shape: superellipse(1.333); color: var(--ink2); cursor: pointer; font: inherit; }
+.compare .cp-pick { flex: 0 1 auto; min-width: 0; padding: 0 8px; }
+.cp-pick > span { overflow: hidden; text-overflow: ellipsis; line-height: 22px; }
+.compare .cp-bar button { height: 30px; padding: 0 10px; border-radius: 14px; }
+.compare button:disabled { opacity: .45; cursor: default; }
+.compare button:hover:not(:disabled) { background: var(--tile); color: var(--ink); }
+.compare button[aria-pressed="true"] { color: var(--lit); }
+.compare .cp-pick[aria-pressed="true"] { background: var(--lit); color: #171717; }
+.compare button:focus-visible { box-shadow: 0 0 0 2px var(--lit); }
+.compare :is(.cp-done, .cp-pick[aria-pressed="true"]):focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--lit); }
+.compare .cp-bar .cp-done, .compare .cp-bar .cp-done:hover { padding: 0 16px; background: var(--lit); color: #171717; font-weight: 600; }
+.compare .cp-star { font-size: 15px; }
+.compare [hidden] { display: none !important; }

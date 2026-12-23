@@ -7,6 +7,9 @@ files:
   - dist/**
   - "!dist/test{,/**}"
   - "!dist/**/*.map"
+asarUnpack:
+  - dist/code-mode.cjs
+  - dist/variant-mcp.cjs
 npmRebuild: false
 publish: null
 artifactName: bicycle42-mac-${arch}.${ext}

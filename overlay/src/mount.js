@@ -1,3 +1,4 @@
+import { variantCommand } from "./variants.js";
 import { liftNote, pageEvent, watchFrames } from "./frames.js";
 import { listenForTyping } from "./canvas/mount.js";
 import { S, send, VERSION } from "./state.js";
@@ -15,6 +16,7 @@ import { block, blockIfActive, endPeek, hostPeek, isOurs, keptFromPage, LEFT_FOR
 import { active, kick, moved } from "./render.js";
 import { setDevice } from "./device.js";
 import * as Hover from "./hover.js";
+import { interacting } from "./variant-compare.js";
 import "./tokens/host.js"; // the page's variables, for the host's view of them
 import STYLES from "./styles.css"; // its text: the build loads a stylesheet as a string
 
@@ -136,12 +138,12 @@ function mount() {
 
   cursorStyle = document.createElement("style");
   // Keep the recording guard neutral so Edit’s later cursor rule wins while comparing states.
-  cursorStyle.textContent = "html[data-b42-review]:where(:not([data-b42-using])), html[data-b42-review]:where(:not([data-b42-using])) * { cursor: crosshair !important; }";
+  cursorStyle.textContent = "html[data-b42-review]:where(:not([data-b42-using], [data-b42-comparing])), html[data-b42-review]:where(:not([data-b42-using], [data-b42-comparing])) * { cursor: crosshair !important; }";
   (document.head || document.documentElement).appendChild(cursorStyle);
 
   const opts = { capture: true, passive: false };
   const contextMenu = (e) => {
-    if (!e.isTrusted || !S.enabled || S.peek || S.pending || !Canvas.on() || !hosted("canvas") || Canvas.inEdit(e)) return;
+    if (!e.isTrusted || !S.enabled || S.peek || S.pending || interacting() || !Canvas.on() || !hosted("canvas") || Canvas.inEdit(e)) return;
     if (isOurs(e) && !Canvas.zoneOf(e)) return;
     const el = pick(e.clientX, e.clientY);
     if (!el) return;
@@ -201,6 +203,7 @@ function mount() {
 }
 
 window.__b42 = {
+  variantCommand,
   version: VERSION,
   framePrefix: (frame) => selectorFor(frame) + FRAME,
   liftNote: (frame, note) => liftNote(frame, note, selectorFor(frame) + FRAME, vp()),

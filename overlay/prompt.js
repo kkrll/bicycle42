@@ -14,9 +14,11 @@ export const TEMPLATES = [
     prompt:
       "Make 5 variants of the selected part, ordered from the tamest (1, a careful refinement) to the wildest (5, a bold rethink). " +
       "Use the review tool's variant convention, so the reviewer can flip between them on the page: render the current version and the 5 " +
-      'variants as siblings inside one wrapper element that has data-b42-variants="<short-kebab-id>". Give each sibling ' +
+      'variants as siblings inside one wrapper element that has data-b42-variants="<short-kebab-id>", an id no other group on the page has. Give each sibling ' +
       'data-b42-variant="0" (the current version, unchanged) to "5", and data-b42-label="<two or three words>". ' +
-      "Render all six; write no switching logic and no CSS to hide any: the review tool shows one at a time. This is temporary scaffolding: " +
+      "All six are in the document at once, and may be compared side by side: an element id may occur only once, so give each variant's ids " +
+      "a suffix of its own (and what points at them: for, aria-*, href, url(#…)), and scope CSS, radio group names and local interaction state to each variant. " +
+      "Render all six; write no switching logic and no CSS to hide any: the review tool handles switching and comparison. This is temporary scaffolding: " +
       "the reviewer will keep one with /keep and the rest is deleted then. Reply with one line per variant saying what it tries.",
   },
   {
@@ -611,8 +613,9 @@ export function notePrompt(note, n, opts = {}) {
   const t = template(note);
   if (t) lines.push(`Template /${t.name}: ${t.prompt}${note.text ? " The reviewer's note above says what they want from it." : ""} Don't touch unrelated code.`);
   else if (note.template === "variant-round") lines.push(
-    "Update the selected data-b42-variants group in place. Keep the original (0) and the numbered options named above unchanged. " +
-    "Replace only the other options with fresh alternatives, from subtle to bold. Preserve the wrapper and numbering 0–5, and update data-b42-label on each new option. Do not edit unrelated code."
+    "Update the selected data-b42-variants group in place. Keep the original (0) and the numbered options the note says to keep unchanged. " +
+    "Replace only the other options with fresh alternatives, from subtle to bold. Options the note calls discarded are ones the reviewer " +
+    "threw out: replace them too, and don't repeat their ideas. An element id may occur only once in the document, so give each new option's ids a suffix of its own. Preserve the wrapper and numbering 0–5, and update data-b42-label on each new option. Do not edit unrelated code."
   );
   else if (canvas) lines.push("Make the smallest change that makes these edits real. Don't touch unrelated code. Reply in one line.");
   else if (motion && note.motion.kind === "keyframes") lines.push("Make the smallest change that makes this motion real. Don't touch unrelated code. Reply in one line.");

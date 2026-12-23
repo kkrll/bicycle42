@@ -1,5 +1,7 @@
 // Builds the app into dist/:
 //   main.cjs      the Electron main process          (esbuild, src/main/index.ts)
+//   variant-mcp.cjs  local ACP agents' stdio server (Node)
+//   code-mode.cjs    QuickJS worker for one script (Node)
 //   preload.cjs   the bridge into the app window      (esbuild, src/preload.ts)
 //   board-preload.cjs  the board's panes' preload (src/board-preload.ts): their scroll only
 //   page-preload.cjs  the isolated bridge for the page under review (src/page-preload.ts)
@@ -55,6 +57,8 @@ const pageOverlay = {
 }
 
 const entries = [
+  { entryPoints: ["src/main/code-mode.ts"], outfile: "dist/code-mode.cjs", sourcemap: false },
+  { entryPoints: ["src/main/variant-mcp.ts"], outfile: "dist/variant-mcp.cjs", sourcemap: false },
   { entryPoints: ["src/main/index.ts"], outfile: "dist/main.cjs" },
   { entryPoints: ["src/preload.ts"], outfile: "dist/preload.cjs" },
   // Runs on another computer with its own node: no source map (it would be most of the file).

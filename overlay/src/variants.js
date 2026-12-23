@@ -1,9 +1,11 @@
 import { S } from "./state.js";
 import { icon, ICONS } from "./ui.js";
-import { rectOf } from "./page.js";
+import { describe, rectOf } from "./page.js";
 import { submit } from "./notes/submit.js";
 import * as Notes from "./notes/api.js";
-import { active, pool } from "./render.js";
+import { active, kick, pool } from "./render.js";
+import { drawCompare } from "./variant-compare.js";
+import * as Saved from "./variant-state.js";
 import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 
 // ── variants ────────────────────────────────────────────────────────────────────────────────
@@ -17,10 +19,14 @@ import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 // A group with data-b42-kind="states" (from /show-states) is one component in each of its states,
 // not options to choose from: its bar steps through states, and "Done" starts a /done note that
 // takes the scaffolding away. Nothing is kept.
-const V = { groups: [], choice: {}, version: -1, theme: "", css: "" };
-try {
-  V.choice = JSON.parse(sessionStorage.getItem("b42-variants") || "{}") || {};
-} catch {}
+// What the reviewer chose, starred and removed is in variant-state.js. The panel's buttons and the
+// host's commands do the same things through variantCommand().
+const V = {
+  groups: [], version: -1, theme: "", accent: "", css: "",
+  compare: "", // the id of the group whose options are all on show, side by side (variant-compare.js)
+  capturing: false,
+  keeping: null, // { id, sent }: the group a /keep note is open or on its way for
+};
 
 // The accent drawn on the page (selection outlines) has to show on the page's own background:
 // a dark olive on a light page, pale yellow on a dark one. The card and its chips are always dark.
@@ -52,19 +58,32 @@ function scanVariants() {
       hostEl.style.setProperty("--pat", accent === "#fffaa0" ? "#171717" : "#ffffff"); // words on the accent
     }
   }
-  if (V.version === treeVersion) return; // only when elements came or went: a text that changes is no new group
+  // Only when elements came or went (a text that changes is no new group), or when a label did:
+  // a hot reload may write a new round into the elements that are there.
+  if (V.version === treeVersion && !V.groups.some((g) => g.options.some((o) => (o.el.getAttribute("data-b42-label") || "") !== o.label))) return;
   V.version = treeVersion;
   V.groups = [...document.querySelectorAll("[data-b42-variants]")].slice(0, 12).map((el) => {
     const id = el.getAttribute("data-b42-variants") || "";
     const options = [...el.children]
       .filter((c) => c.hasAttribute("data-b42-variant"))
-      .map((c) => ({ k: c.getAttribute("data-b42-variant"), label: c.getAttribute("data-b42-label") || "", el: c }));
+      .map((c) => ({ k: c.getAttribute("data-b42-variant") || "", label: c.getAttribute("data-b42-label") || "", el: c }));
     return { id, el, options, states: el.getAttribute("data-b42-kind") === "states" };
   }).filter((g) => g.id && g.options.length > 1);
+  Saved.forgetGone(V.groups);
+  for (const g of V.groups) Saved.sync(g);
+  if (V.compare && !comparable(V.groups.find((g) => g.id === V.compare))) V.compare = "";
+}
+
+/** The rule that hides the options: all but the chosen one, and in the group being compared only
+ *  the removed ones. A capture is always of the one on show. */
+function writeRule() {
   let css = "";
   for (const g of V.groups) {
-    if (!g.options.some((o) => o.k === V.choice[g.id])) V.choice[g.id] = g.options[0].k;
-    css += `[data-b42-variants="${CSS.escape(g.id)}"] > [data-b42-variant]:not([data-b42-variant="${CSS.escape(V.choice[g.id])}"]) { display: none !important; }\n`;
+    const wrapper = `[data-b42-variants="${CSS.escape(g.id)}"]`;
+    const one = (k) => `[data-b42-variant="${CSS.escape(k)}"]`;
+    if (g.id === V.compare && !V.capturing) {
+      for (const o of g.options) if (Saved.isRemoved(g, o.k)) css += `${wrapper} > ${one(o.k)} { display: none !important; }\n`;
+    } else css += `${wrapper} > [data-b42-variant]:not(${one(Saved.stateOf(g.id).choice)}) { display: none !important; }\n`;
   }
   if (css !== V.css) {
     V.css = css;
@@ -72,19 +91,137 @@ function scanVariants() {
   }
 }
 
-function chooseVariant(g, step) {
-  const i = g.options.findIndex((o) => o.k === V.choice[g.id]);
-  V.choice[g.id] = g.options[(i + step + g.options.length) % g.options.length].k;
-  try {
-    sessionStorage.setItem("b42-variants", JSON.stringify(V.choice));
-  } catch {}
-  V.version = -1; // rebuild the style rule
+/** Shown now, and drawn on the next frame: with review off too, where active() asks for nothing. */
+function changed() {
+  writeRule();
   active();
+  kick();
+}
+
+// ── commands ────────────────────────────────────────────────────────────────────────────────
+/** Why a group cannot be compared, or "" when it can. */
+function whyNotCompare(g) {
+  if (!g) return "There is no such group";
+  if (g.states) return "States are looked through, not compared";
+  if (Saved.visibleOf(g).length < 2) return "Only one variant is left";
+  // (The rule goes by the id: the other copy would show all of its options too, in the page.)
+  if (V.groups.filter((x) => x.id === g.id).length > 1) return `Two groups on the page are called ${g.id}`;
+  return "";
+}
+const comparable = (g) => !whyNotCompare(g);
+const comparedGroup = () => (V.compare && V.groups.find((g) => g.id === V.compare && g.el.isConnected)) || null;
+
+const entry = (g, o) => ({
+  group: g.id,
+  key: o.k,
+  label: o.label,
+  starred: Saved.isStarred(g, o.k),
+  removed: Saved.isRemoved(g, o.k),
+  original: !g.states && o.k === "0",
+  selected: o.k === Saved.stateOf(g.id).choice,
+});
+
+/** One thing done with the page's variants, at once, by the panel, the comparison or the host.
+ *  Without a group it is the one in hand; without a key, the option on show. What comes back is
+ *  plain JSON: groups and list an array, compare { group, comparing }, the rest the option it was
+ *  done to. What cannot be done throws, with words for the reviewer.
+ *  @param {{ op: string, group?: string, key?: string, value?: boolean }} command
+ *  @returns {any} */
+export function variantCommand(command) {
+  const { op, group, key, value } = command || {};
+  if (value !== undefined && typeof value !== "boolean") throw new Error("value is true or false");
+  if (!hostEl) throw new Error("The page is not ready");
+  scanVariants();
+  const here = V.groups.filter((g) => g.el.isConnected);
+  const inHand = groupInHand(here);
+  if (op === "groups") {
+    return here.filter((g, i) => here.findIndex((x) => x.id === g.id) === i).map((g) => ({
+      group: g.id,
+      kind: g.states ? "states" : "variants",
+      current: g.id === inHand?.id,
+      selected: Saved.stateOf(g.id).choice,
+      comparing: g.id === V.compare,
+      count: Saved.visibleOf(g).length,
+      removed: g.options.length - Saved.visibleOf(g).length,
+    }));
+  }
+  if (!["list", "show", "star", "unstar", "remove", "restore", "undo", "inspect", "compare"].includes(op)) throw new Error(`Unknown variants command: ${String(op).slice(0, 40)}`);
+  const g = group === undefined ? inHand : inHand?.id === group ? inHand : here.find((x) => x.id === group);
+  if (!g) throw new Error(group === undefined ? "There are no variants on this page" : `No variants group is called ${String(group).slice(0, 80)}`);
+  if (op === "list") return g.options.map((o) => entry(g, o));
+
+  const pick = (k) => {
+    const o = g.options.find((x) => x.k === String(k));
+    if (!o) throw new Error(`${g.id} has no variant ${String(k).slice(0, 40)}`);
+    return o;
+  };
+  if (key === undefined && (op === "show" || op === "restore")) throw new Error(`${op} needs the variant's key`);
+  const o = op === "undo" || op === "compare" ? null : pick(key ?? Saved.stateOf(g.id).choice);
+  if (op === "inspect") return { ...entry(g, o), ...describe(o.el) };
+
+  if (g.states && op !== "show") throw new Error(op === "compare" ? whyNotCompare(g) : "These are states, not variants to choose from");
+  // The picture being taken, and an open note about this group, are of what is on show.
+  if (S.pending || V.capturing) throw new Error("Wait for the note being sent");
+  const on = value ?? true;
+  if (op !== "star" && op !== "unstar" && !(op === "compare" && !on) && S.enabled && S.card && S.sel.some((el) => g.el.contains(el))) throw new Error("Finish the open note first");
+
+  if (op === "compare") {
+    if (on) {
+      const why = whyNotCompare(g);
+      if (why) throw new Error(why);
+      V.compare = g.id;
+      current = g.el;
+      currentId = g.id;
+    } else if (V.compare === g.id) V.compare = "";
+    changed();
+    return { group: g.id, comparing: V.compare === g.id };
+  }
+  let done = o;
+  if (op === "show") {
+    if (Saved.isRemoved(g, o.k)) throw new Error(`Variant ${o.k} is removed: restore it first`);
+    Saved.stateOf(g.id).choice = o.k;
+    Saved.save();
+  } else if (op === "star" || op === "unstar") {
+    const star = op === "star" && on;
+    if (o.k === "0") throw new Error("The original is always kept");
+    if (Saved.isRemoved(g, o.k)) throw new Error(`Variant ${o.k} is removed: restore it first`);
+    if (star && !Saved.isStarred(g, o.k) && pinned(g).length >= 5) throw new Error("Five are starred already");
+    Saved.mark(g, o, "starred", star);
+  } else if (op === "remove") {
+    if (o.k === "0") throw new Error("The original cannot be removed");
+    if (!Saved.isRemoved(g, o.k) && Saved.visibleOf(g).length < 2) throw new Error("The last variant cannot be removed");
+    Saved.mark(g, o, "removed", true);
+  } else if (op === "restore") {
+    Saved.mark(g, o, "removed", false);
+  } else {
+    const step = Saved.undo(g);
+    if (!step) throw new Error("Nothing to undo");
+    done = pick(step.key);
+  }
+  if (V.compare && !comparable(comparedGroup())) V.compare = "";
+  changed();
+  return entry(g, done);
+}
+
+/** A button's command, for its own group. What cannot be done now is a disabled button already. */
+function press(g, op, more = {}) {
+  try {
+    variantCommand({ op, group: g.id, ...more });
+  } catch {
+    active(); // (the page changed under the pointer: the panel is drawn as things are)
+  }
+}
+
+function chooseVariant(g, step) {
+  const all = Saved.visibleOf(g);
+  const i = all.findIndex((o) => o.k === Saved.stateOf(g.id).choice);
+  press(g, "show", { key: all[(i + step + all.length) % all.length].k });
 }
 
 function keepVariant(g) {
-  const o = g.options.find((x) => x.k === V.choice[g.id]);
+  const o = g.options.find((x) => x.k === Saved.stateOf(g.id).choice);
   if (!o || S.pending || S.card || Notes.hasDraft()) return;
+  V.compare = ""; // the note's outline and picture are of the one that is kept
   S.sel = [g.el];
   S.area = null;
   S.strokes = [];
@@ -94,25 +231,28 @@ function keepVariant(g) {
     Notes.openCard();
     return;
   }
+  V.keeping = { id: g.id, sent: false };
   Notes.setTemplate(S.templates.some((t) => t.name === "keep") ? "keep" : null);
   Notes.textarea.value = `${S.template ? "" : "Keep "}variant ${o.k}${o.k !== "0" && o.label && o.label.length <= 48 ? ` (${o.label})` : ""} of ${g.id}${S.template ? "" : ", delete the others"}`;
   Notes.openCard();
 }
 
-// Shortlist only within this wrapper. A new group with the same name starts fresh.
-const favourites = new WeakMap();
-function pinned(g) {
-  return g.options.filter((o) => o.k !== "0" && favourites.get(g.el)?.has(o.k)).map((o) => o.k);
+/** After every draw while a /keep note is open or on its way: once it was sent, what was starred
+ *  and removed is forgotten as the group leaves the page. A note closed with Esc keeps it all. */
+function followKeep() {
+  const k = V.keeping;
+  if (!k) return;
+  if (S.pending) k.sent = true;
+  else if (S.card) k.sent = false; // (still being written, or refused and open again)
+  else {
+    V.keeping = null;
+    if (k.sent) Saved.kept(k.id);
+  }
 }
 
-function togglePin(g) {
-  const key = V.choice[g.id];
-  if (key === "0") return;
-  const keys = new Set(pinned(g));
-  if (keys.has(key)) keys.delete(key);
-  else keys.add(key);
-  favourites.set(g.el, keys);
-  active();
+/** The shortlist: starred, not removed, and not the original, which every round keeps. */
+function pinned(g) {
+  return g.options.filter((o) => o.k !== "0" && Saved.isStarred(g, o.k)).map((o) => o.k);
 }
 
 function moreVariants(g) {
@@ -124,8 +264,12 @@ function moreVariants(g) {
   Notes.setTemplate(null);
   // Keep the history entry short. The app supplies the detailed instructions.
   const group = /^[\w-]{1,80}$/.test(g.id) ? ` for ${g.id}` : "";
-  const kept = pins.filter(k => /^[1-5]$/.test(k)).map(k => "#" + k);
-  Notes.textarea.value = `Keep the original${kept.length ? " and " + kept.join(", ") : ""}. Make ${count} new variant${count === 1 ? "" : "s"}${group}.`;
+  // (Keys are the page's words: only numbers go in the note.)
+  const numbers = (keys) => keys.filter((k) => /^\d{1,2}$/.test(k)).map((k) => "#" + k).join(", ");
+  const kept = numbers(pins);
+  const discarded = numbers(g.options.filter((o) => Saved.isRemoved(g, o.k)).map((o) => o.k));
+  Notes.textarea.value = `Keep the original${kept ? " and " + kept : ""}. Make ${count} new variant${count === 1 ? "" : "s"}${group}.${discarded ? ` Discarded: ${discarded}.` : ""}`;
+  Saved.asked(g); // a removed one stays out of sight until another design is in its place
   submit(false, "variant-round");
 }
 
@@ -135,6 +279,23 @@ function moreVariants(g) {
 let current = null; // the group in hand: its wrapper element
 let currentId = "";
 
+// Icons of this panel only, drawn as ui.js draws the layer's.
+const GLYPHS = {
+  compare: '<rect x="2.2" y="3" width="4.6" height="10" rx="1"/><rect x="9.2" y="3" width="4.6" height="10" rx="1"/>',
+  trash: '<path d="M2.8 4.5h10.4M6.2 4.5V3h3.6v1.5M4.2 4.5l.6 8.5h6.4l.6-8.5M6.8 7v3.6M9.2 7v3.6"/>',
+};
+const glyph = (name) => icon("x").replace(ICONS.x, GLYPHS[name]);
+
+/** The group in hand among these: the one last stepped to, else the first in view, else the first. */
+function groupInHand(groups) {
+  return groups.find((g) => g.el === current) ??
+    groups.find((g) => g.id === currentId) ?? // the page drew its wrapper anew
+    groups.find((g) => {
+      const r = rectOf(g.el);
+      return r.y + r.h > 0 && r.y < window.innerHeight && r.x + r.w > 0 && r.x < window.innerWidth;
+    }) ?? groups[0];
+}
+
 function makeVariantBar() {
   const bar = /** @type {any} */ (document.createElement("div")); // (it carries its groups, as _groups and _group)
   bar.className = "vbar";
@@ -143,7 +304,8 @@ function makeVariantBar() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = cls;
-    if (ICONS[text]) b.innerHTML = icon(text);
+    if (GLYPHS[text]) b.innerHTML = glyph(text);
+    else if (ICONS[text]) b.innerHTML = icon(text);
     else b.textContent = text;
     b.title = title;
     b.setAttribute("aria-label", title);
@@ -166,7 +328,10 @@ function makeVariantBar() {
   const main = span("vmain");
   const name = span("vname");
   name.setAttribute("aria-live", "polite");
-  bar._pin = button("vpin", "☆", "Pin this variant for the next round", togglePin);
+  bar._compare = button("vcompare", "compare", "Compare the variants side by side", (g) => press(g, "compare"));
+  bar._undo = button("vundo", "undo", "Nothing to undo", (g) => press(g, "undo"));
+  bar._remove = button("vremove", "trash", "Remove this variant", (g) => press(g, "remove"));
+  bar._pin = button("vpin", "☆", "Pin this variant for the next round", (g) => press(g, "star", { value: !Saved.isStarred(g, Saved.stateOf(g.id).choice) }));
   bar._more = button("vmore", "+5", "Ask for five more variants", moreVariants);
   main.append(button("vprev", "chevron-left", "Previous variant", (g) => chooseVariant(g, -1)),
     button("vnext", "chevron-right", "Next variant", (g) => chooseVariant(g, 1)), name,
@@ -179,11 +344,11 @@ function makeVariantBar() {
 function nameBar(bar, states) {
   if (bar._states === states) return;
   bar._states = states;
+  bar.classList.toggle("vstates", states);
   const keep = bar.querySelector(".vkeep");
-  if (states) {
-    bar._pin.remove();
-    bar._more.remove();
-  } else keep.before(bar._pin, bar._more);
+  const own = [bar._compare, bar._undo, bar._remove, bar._pin, bar._more];
+  if (states) for (const b of own) b.remove();
+  else keep.before(...own);
   const thing = states ? "state" : "variant";
   for (const [cls, title] of [[".vprev", `Previous ${thing}`], [".vnext", `Next ${thing}`]]) {
     const b = bar.querySelector(cls);
@@ -195,32 +360,37 @@ function nameBar(bar, states) {
 
 export function drawVariants(capturing) {
   scanVariants();
-  // Not while a note's card is open: the card is the one thing to answer then.
-  const shown = S.enabled && !capturing && !S.card ? V.groups.filter((g) => g.el.isConnected) : [];
+  V.capturing = capturing;
+  followKeep();
+  writeRule();
+  const side = capturing ? null : comparedGroup();
+  const choice = side && Saved.stateOf(side.id).choice;
+  drawCompare(side && {
+    id: side.id,
+    el: side.el,
+    options: Saved.visibleOf(side).map((o) => ({ ...o, starred: Saved.isStarred(side, o.k), selected: o.k === choice })),
+  }, variantCommand);
+  // Compare has its own controls, including when review is off.
+  const shown = S.enabled && !capturing && !S.card && !side ? V.groups.filter((g) => g.el.isConnected) : [];
   if (!V.groups.length) { current = null; currentId = ""; }
   const [bar] = pool(variantsEl, shown.length ? 1 : 0, makeVariantBar);
   if (!bar) return;
-  let gi = shown.findIndex((g) => g.el === current);
-  if (gi < 0) gi = shown.findIndex((g) => g.id === currentId); // the page drew its wrapper anew
-  if (gi < 0) {
-    // The first one in view, else the first.
-    gi = Math.max(0, shown.findIndex((g) => {
-      const r = rectOf(g.el);
-      return r.y + r.h > 0 && r.y < window.innerHeight && r.x + r.w > 0 && r.x < window.innerWidth;
-    }));
-  }
+  const gi = shown.indexOf(groupInHand(shown));
   const g = shown[gi];
   current = g.el;
   currentId = g.id;
   bar._groups = shown;
   bar._group = g;
   nameBar(bar, g.states);
-  const at = g.options.findIndex((o) => o.k === V.choice[g.id]);
+  const at = g.options.findIndex((o) => o.k === Saved.stateOf(g.id).choice);
   const o = g.options[at];
   const pins = g.states ? [] : pinned(g);
   const pending = !!S.pending;
   const busy = pending || Notes.hasDraft();
-  const drawn = `${g.id}|${gi}|${shown.length}|${at}|${g.options.length}|${o?.k}|${o?.label}|${pins.join(",")}|${pending}|${busy}|${g.states}`;
+  const step = g.states ? undefined : Saved.lastStep(g);
+  const noCompare = whyNotCompare(g);
+  const left = Saved.visibleOf(g).length;
+  const drawn = `${step?.op}${step?.key}|${noCompare}|${left}|${g.id}|${gi}|${shown.length}|${at}|${g.options.length}|${o?.k}|${o?.label}|${pins.join(",")}|${pending}|${busy}|${g.states}`;
   if (bar._drawn === drawn) return;
   bar._drawn = drawn;
   const thing = g.states ? "state" : "variant";
@@ -250,6 +420,13 @@ export function drawVariants(capturing) {
   bar._pin.setAttribute("aria-pressed", String(pin));
   bar._pin.disabled = o?.k === "0" || (!pin && pins.length >= 5);
   label(bar._pin, o?.k === "0" ? "The original is always kept" : !pin && pins.length >= 5 ? "Five are pinned already" : `${pin ? "Unpin" : "Pin"} variant ${o?.k} for the next round`);
+  const original = o?.k === "0";
+  bar._compare.disabled = !!noCompare;
+  label(bar._compare, noCompare || "Compare the variants side by side");
+  bar._undo.disabled = !step;
+  label(bar._undo, step ? `Undo: ${{ star: "pin", unstar: "unpin", remove: "remove", restore: "restore" }[step.op]} variant ${step.key}` : "Nothing to undo");
+  bar._remove.disabled = original || left < 2;
+  label(bar._remove, original ? "The original cannot be removed" : left < 2 ? "The last variant cannot be removed" : `Remove variant ${o?.k} (undo brings it back)`);
   const n = Math.max(0, 5 - pins.length);
   bar._more.textContent = `+${n}`;
   bar._more.disabled = busy || !n;

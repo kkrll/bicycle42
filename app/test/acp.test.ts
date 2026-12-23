@@ -1161,3 +1161,25 @@ test("pictures not seen: an agent that takes no pictures at all, and a model tha
   assert.equal(user("m1").unseen, undefined)
   assert.deepEqual(user("m2").unseen, { by: "Alpha" })
 })
+
+test("ACP offers the project's Code Mode server on creation, fork and load and releases it on disconnect", async () => {
+  let closed = false
+  const servers = [{ name: "bicycle42", command: "node", args: ["variant-mcp.cjs", "/repo/socket"], env: [] }]
+  const { backend, fake, stop } = setup(fakeAgent(), undefined, undefined, {
+    variants: {
+      async forProject(directory) {
+        assert.equal(directory, "/repo")
+        return servers
+      },
+      close() { closed = true },
+    },
+  })
+  const original = await backend.createSession({ directory: "/repo", title: "Design" })
+  const copy = await backend.fork(original.id)
+  await backend.setAgent(copy.id, "plan")
+  for (const method of ["session/new", "session/fork", "session/load"]) {
+    assert.deepEqual(fake.calls.find(c => c.method === method)?.params.mcpServers, servers, method)
+  }
+  stop()
+  assert.equal(closed, true)
+})

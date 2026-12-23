@@ -6,6 +6,7 @@ import { checkEdit, guardEdit } from "./text.js";
 import { drawBar, setPop } from "./bar.js";
 import { setMode } from "../mode.js";
 import { isOurs } from "../input.js";
+import { interacting } from "../variant-compare.js";
 import { root } from "../mount.js";
 
 // ── mount ───────────────────────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ export function listenForTyping(target, signal = undefined) {
   // must not see the typing. (keydown has its own path: keys.js.)
   for (const t of ["keyup", "keypress", "beforeinput", "input", "paste", "cut", "copy", "compositionstart", "compositionupdate", "compositionend"])
     target.addEventListener(t, (e) => {
-      if (!S.enabled || !C.on || isOurs(e)) return;
+      if (!S.enabled || !C.on || isOurs(e) || interacting()) return;
       // (text edited in place keeps the elements inside it: text.js)
       if (t === "beforeinput") guardEdit(e);
       else if (t === "input") checkEdit();

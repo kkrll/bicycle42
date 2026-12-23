@@ -617,7 +617,7 @@ async function main() {
   const visible = () => js(`[...document.querySelectorAll('#variants > *')].filter((x) => x.offsetParent !== null).map((x) => x.textContent).join()`)
   check("only the current variant shows", (await until(async () => ((await visible()) === "Start" ? true : false), 2000)) === true, String(await visible()))
   const barPoint = async (cls: string) => (await until(() => js(`(() => {
-    const b = ${shadow}.querySelector('.vbar .${cls}')
+    const b = ${shadow}.querySelector('.${cls}')
     if (!b || !b.checkVisibility()) return null
     const r = b.getBoundingClientRect()
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
@@ -694,6 +694,67 @@ async function main() {
   await barButton("vgprev")
   await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")
   await sleep(100)
+
+  // Drive the same API as Code Mode, then interact through the page, including a
+  // menu outside the variant subtree. A clone would lose these event listeners.
+  {
+    const command = page.variantCommand!
+    await js(`(() => {
+      const group = document.createElement('div')
+      group.dataset.b42Variants = 'forms'
+      group.id = 'forms'
+      for (const n of [0,1,2]) {
+        const card = document.createElement('div')
+        card.dataset.b42Variant = String(n)
+        card.style.cssText = 'width:220px;padding:4px'
+        card.innerHTML = '<input id="field'+n+'"><button id="open'+n+'">Open</button>'
+        card.querySelector('button').addEventListener('click', () => {
+          const menu = document.createElement('button')
+          menu.id = 'floating-menu'
+          menu.textContent = 'Choose'
+          menu.style.cssText = 'position:fixed;left:8px;top:320px;z-index:50000'
+          menu.onclick = () => { card.dataset.picked = 'yes'; menu.remove() }
+          document.body.append(menu)
+        })
+        group.append(card)
+      }
+      document.body.prepend(group)
+      window.scrollTo({top:0,behavior:'instant'})
+    })()`)
+    await until(() => js(`!!${shadow}.querySelector('.vbar')`))
+    const action = (op: string, key?: string, value?: boolean) => command({ op, group: "forms", key, value })
+    const press = async (id: string) => {
+      const [x, y] = await js(`(() => { const r = document.getElementById('${id}').getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      await mouse("mouseMoved", x, y, { button: "none" })
+      await mouse("mousePressed", x, y)
+      await mouse("mouseReleased", x, y)
+    }
+    await barButton("vcompare")
+    const shown = () => js(`Array.from(document.querySelectorAll('#forms > *')).filter(x => x.checkVisibility()).map(x => x.dataset.b42Variant).join()`)
+    check("Compare shows all real variants", !!await until(async () => await shown() === "0,1,2"))
+    await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
+    for (const n of [1, 2]) {
+      await press("field" + n)
+      await key("x", "KeyX", 88, "x")
+      check("Compare accepts typing in option " + n, await js(`document.getElementById('field${n}').value === 'x'`) === true)
+      await press("open" + n)
+      if (await js("!!document.getElementById('floating-menu')")) await press("floating-menu")
+      check("Compare passes input and portalled menu clicks to option " + n,
+        await js(`document.getElementById('field${n}').parentElement.dataset.picked === 'yes'`) === true)
+    }
+    await action("star", "1", true)
+    await action("remove", "2")
+    check("discard hides only the requested option", !!await until(async () => await shown() === "0,1"))
+    await barButton("cp-undo")
+    check("undo restores the same live inputs", !!await until(async () => await shown() === "0,1,2") &&
+      await js("document.getElementById('field1').value === 'x' && document.getElementById('field2').value === 'x'") === true)
+    await action("show", "1")
+    await barButton("cp-done")
+    check("exiting Compare returns to the chosen option", !!await until(async () => await shown() === "1"))
+    await js("document.getElementById('forms').remove()")
+    await sleep(100)
+  }
 
   // A states group (/show-states): the same bar steps through states, and Done takes them away.
   await js(`(() => {

@@ -280,11 +280,42 @@ Select an element in Annotate and type `/variants` in its note. The agent adds f
 alongside the original. The panel stays at the bottom of the viewport as you switch
 options. When several groups are present, use the upper row to move between them.
 
+- **Compare** shows the live options together. Smaller components sit side by side and
+  wider ones stack at their usual width. Use the components as you would on the page,
+  including inputs and menus. Actions such as submitting a form still have their usual effect.
+  Click an option’s label to select it, then **Done** to see it alone.
+- **Remove** hides an option immediately. **Undo** brings it back. Neither sends a note
+  or edits the project. The next round replaces discarded options and Keep removes the
+  temporary alternatives from the source.
 - **+5** immediately requests five fresh options and keeps the original.
 - **☆** pins an option for the next round. Pin options 2 and 4 and click **+3** to
   replace the other three. There’s no annotation to fill in or send.
 - **Keep** opens a short `/keep` note for the option on screen, including Original.
-  You can edit it or cancel before sending. Pins only affect new rounds.
+  You can edit it or cancel before sending. Pins do not affect which option Keep chooses.
+
+Use **★ Favourites** in Compare to narrow the view to the options you starred.
+
+#### Code Mode for variants
+
+Local ACP agents that support stdio MCP get a Bicycle42 tool called `execute`.
+You can ask the agent to “show my starred options and discard the others”.
+The agent can run a short script like this against the current group.
+
+```js
+const v = b42.variants
+const options = await v.list()
+for (const option of options) {
+  if (!option.original && !option.starred && !option.removed)
+    await v.remove(option.key, option.group)
+}
+return await v.list()
+```
+
+The same API supports `groups`, `show`, `inspect`, `star`, `restore`, `undo` and `compare`.
+Scripts run in a separate QuickJS sandbox. They can read variant metadata and change
+the preview through these commands. Generating new designs and keeping one still use
+the agent's normal project edits. The toolbar also works with SSH agents and agents
+without MCP support.
 
 ### Knobs to tune a change by hand
 

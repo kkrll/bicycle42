@@ -16,7 +16,7 @@ export function syncUi() {
   }
   if (!C.ui) {
     C.ui = new CSSStyleSheet();
-    C.ui.replaceSync("html[data-b42-review], html[data-b42-review] * { cursor: default !important; }");
+    C.ui.replaceSync("html[data-b42-review]:where(:not([data-b42-comparing])), html[data-b42-review]:where(:not([data-b42-comparing])) * { cursor: default !important; }");
   }
   adopt(C.ui, true);
 }

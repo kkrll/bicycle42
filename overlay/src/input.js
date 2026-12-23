@@ -7,6 +7,7 @@ import { current, setBrush, setMode } from "./mode.js";
 import { active, kick } from "./render.js";
 import { docHost, hostEl, pinsEl } from "./mount.js";
 import * as Hover from "./hover.js";
+import { compareEscape, dropHover, interacting } from "./variant-compare.js";
 
 // ── input ───────────────────────────────────────────────────────────────────────────────────
 export const isOurs = (e) => !!hostEl && e.composedPath().includes(hostEl);
@@ -105,9 +106,14 @@ export function leftForUs(e) {
 // What every mode shares is here: the keys that switch review and canvas mode, what is ours, what
 // is kept from the page. The rest goes to the handlers of the mode that is on (mode.js).
 
+/** While variants are compared (variant-compare.js) the page's pointer and keys are the page's, in
+ *  every mode. (A drag of ours begun before that is still ended by its release.) */
+const pageUsed = () => interacting() && !S.drag && !Canvas.dragging();
+
 export function onPointerDown(e) {
   if (!S.enabled) return;
   if (S.peek) return block(e);
+  if (pageUsed()) return;
   const mode = /** @type {any} */ (current()); // (only canvas mode has a zoneOf)
   const zone = mode.zoneOf ? mode.zoneOf(e) : null; // a handle, an edge or a gap of the canvas selection: ours, but a page gesture
   if (isOurs(e) && !zone) return;
@@ -135,26 +141,28 @@ export function pagePress(e) {
 
 export function onPointerMove(e) {
   if (!S.enabled || S.peek) return; // the page's own hover, while the layer is out of sight
+  if (pageUsed()) return dropHover();
   current().pointerMove(e);
 }
 
 export function onPointerUp(e) {
   if (!S.enabled) return;
   if (S.peek) return block(e);
+  if (pageUsed()) return;
   current().pointerUp(e);
 }
 
 /** The browser took the pointer away (a system gesture, the window losing it): a canvas drag
  *  is undone, as Escape does, and a note's stroke, area or press is dropped. */
 export function onPointerCancel(e) {
-  if (!S.enabled) return;
+  if (!S.enabled || pageUsed()) return;
   const mode = /** @type {any} */ (current()); // (motion mode has none: its release only blocks)
   if (mode.pointerCancel) mode.pointerCancel();
   else mode.pointerUp(e);
 }
 
 export function blockIfActive(e) {
-  if (!S.enabled || isOurs(e) || Motion.recording()) return;
+  if (!S.enabled || isOurs(e) || Motion.recording() || (interacting() && !S.peek)) return;
   // While text is edited in place, the mouse works inside it (caret, selection); the page's own
   // handlers still see nothing, and a click still does nothing (no link is followed).
   if (Canvas.inEdit(e) && /^(mousedown|mouseup|selectstart|dblclick)$/.test(e.type)) e.stopImmediatePropagation();
@@ -211,7 +219,7 @@ export function hostPeek(on) {
 }
 
 export function onKeyUp(e) {
-  if (S.enabled && !S.peek && Canvas.on()) Canvas.keyUp(e); // (the mod key let go: its hover goes)
+  if (S.enabled && !S.peek && Canvas.on() && !interacting()) Canvas.keyUp(e); // (the mod key let go: its hover goes)
   if (S.enabled && !S.peek && e.key === "Shift") Notes.drawShift(false);
   if (!S.peek || (e.code !== "KeyA" && e.key !== "Alt")) return;
   block(e); // (an alt let go alone would otherwise show the window's menu bar on Linux and Windows)
@@ -235,6 +243,12 @@ export function onKeyDown(e) {
     return send({ type: "toggle", enabled: true });
   }
   if (takeKey(e)) return;
+  if (interacting()) {
+    // (The labels' and the panel's Enter and Space are the browser's: a button's click.)
+    if (!isOurs(e) || e.key !== "Escape") return;
+    block(e);
+    return compareEscape();
+  }
   if (!S.enabled) return;
   // H: the hover of what the pointer is over is held, or let go (hover.js). By the key's place;
   // not in a field, where it is a letter.

@@ -99,7 +99,7 @@
 /* The variants panel (variants.js): one for every group, fixed to the foot of the viewport and of
    one width, so its arrows never move while the variant on show changes size, place or label. The
    label takes what room is left and is cut short. The head row (several groups) grows upwards. */
-.vbar { left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(420px, calc(100vw - 16px)); padding: 6px; --vh: 32px; }
+.vbar { left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(500px, calc(100vw - 16px)); padding: 6px; --vh: 32px; }
 /* Above the edits count and the "Hover held" chip, which have the same foot. */
 .variants:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .vbar { bottom: max(56px, env(safe-area-inset-bottom)); }
 .vhead, .vmain { display: flex; align-items: center; gap: 6px; height: var(--vh); }
@@ -117,14 +117,24 @@
 .vbar .vmore { min-width: 34px; }
 .vbar .vkeep { padding: 0 16px; }
 @media (pointer: coarse) { .vbar { --vh: 36px; } }
+/* No room for the name beside the keys: it has a line of its own over them. */
+@media (max-width: 500px) {
+  .vbar:not(.vstates) .vmain { flex-wrap: wrap; height: auto; }
+  .vbar:not(.vstates) .vname { order: -1; flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 0 10px; background: none; }
+  .vbar:not(.vstates) .vkeep { flex: 1; }
+}
 /* The knobs panel (knobs.js): at the foot on the left, where the variants panel is not; in a
    narrow viewport, above it. Its head drags it (its `translate` is the reviewer's). A row is a
    tile with the knob's name in it on the left and its value on the right. */
 .knpanel { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(256px, calc(100vw - 16px));
   max-height: calc(100vh - 28px); padding: 8px; --kh: 32px; }
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
   .variants:has(.vbar) + .knobs .knpanel, .knobs:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .knpanel { bottom: max(66px, env(safe-area-inset-bottom)); }
   .variants:has(.vbar):has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) + .knobs .knpanel { bottom: max(108px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 500px) {
+  .variants:has(.vbar:not(.vstates)) + .knobs .knpanel { bottom: max(104px, env(safe-area-inset-bottom)); }
+  .variants:has(.vbar:not(.vstates)):has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) + .knobs .knpanel { bottom: max(146px, env(safe-area-inset-bottom)); }
 }
 .knhead { flex: none; display: flex; align-items: center; gap: 2px; height: 26px; padding-left: 10px; font-family: var(--mono); cursor: grab; touch-action: none; }
 .knhead:active { cursor: grabbing; }
