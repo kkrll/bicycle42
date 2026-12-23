@@ -33,7 +33,7 @@ import { hosted, onAct, sendView } from "../panel.js";
 import { draftChanged } from "../draft.js";
 import { setMode } from "../mode.js";
 import { kick } from "../render.js";
-import { apply, clamp, COUNT, DIRECTION, EASINGS, editKf, FILL, frames, HOW, M, name, openDirty, openKf, openUse, pathOf, PROPS, r1, RATE_TEXT, RATES, readOnly, staged } from "./model.js";
+import { apply, clamp, COUNT, DIRECTION, EASINGS, editKf, FILL, frames, HOW, M, name, openDirty, openKf, openUse, PROPS, r1, RATE_TEXT, RATES, readOnly, staged } from "./model.js";
 import { addTrigger, animOf, applyScript, flip, group, knownNames, newAnimation, position, removeTrigger, reveal, running, seek, selectEl, setState, still, toggle, useKf, waiting } from "./open.js";
 import { addKey, addLane, commit, cssText, detach, discard, keyInfo, laneOrder, moveKey, playTogether, removeKey, removeLane, rowNow, rows, score, segEase, setCss, setKey, setName, setStagger, setTiming, sharedBy, timing, travel } from "./edit.js";
 import { submit } from "./send.js";

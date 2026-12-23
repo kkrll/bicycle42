@@ -8,7 +8,7 @@
 //   · the settings dialog is open
 //   · the panel is being resized (the native view would swallow the drag)
 import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
-import { PHONES, phoneOf, type CaptureKind, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
+import { PHONES, phoneOf, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
 import { isKey } from "../shared/keys"
 import { sizeOf } from "../shared/wire"
 import { zedButton, openSelectionInZed, choosingSource, ZedPicker } from "./zed"

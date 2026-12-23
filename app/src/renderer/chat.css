@@ -507,21 +507,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ask-target {
-  min-width: 0;
-  display: inline-flex;
-  align-items: baseline;
-  max-width: 100%;
-}
-
-.ask-file {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--weight-normal);
-}
-
 /* ── the "Latest" button ──────────────────────────────────────────────────────────────────── */
 
 /* It sits on the transcript's bottom edge, and while it shows the transcript's foot fades out

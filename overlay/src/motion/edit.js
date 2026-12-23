@@ -6,7 +6,7 @@ import { kick } from "../render.js";
 import { treeVersion } from "../mount.js";
 import { draftChanged } from "../draft.js";
 import { apiName, apply, DIRECTION, editKf, FILL, frames, HOW, kfDirty, M, MAX_KF, mq, name, openKf, openScr, openUse, parseKf, pathOf, playsDirty, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, trCss, trDirty, useDirty } from "./model.js";
-import { animOf, applyScript, layout, relayout, openCss, openScript, openTransition, resetScript, seek, syncTransition, useKf, useOf } from "./open.js";
+import { animOf, applyScript, relayout, openCss, openScript, openTransition, resetScript, seek, syncTransition, useKf, useOf } from "./open.js";
 import { draw, drawList, flash } from "./draw.js";
 import { near, nearAgain, nearDue } from "./near.js";
 import { openFrames } from "./frames.js";

@@ -1024,7 +1024,6 @@ function TName(props: { long: string; short?: string }) {
 function Header(props: { open: MotionOpen; view: MotionView; steps: number }) {
   const pop = usePop()
   const t = () => props.open.timing
-  const ro = () => props.open.readOnly
   let more!: HTMLButtonElement
   const nextRate = () => {
     const rates = props.view.choices.rates.map(([r]) => r)

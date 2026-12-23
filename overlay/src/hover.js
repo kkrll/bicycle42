@@ -1,4 +1,4 @@
-import { S, send } from "./state.js";
+import { send } from "./state.js";
 import { hostEl, root } from "./mount.js";
 
 // ── hover, held ─────────────────────────────────────────────────────────────────────────────

@@ -375,46 +375,6 @@ function User(props: { item: ChatUser }) {
   )
 }
 
-function Assistant(props: { item: ChatAssistant }) {
-  const words = () =>
-    props.item.parts
-      .filter((p) => p.kind === "text")
-      .map((p) => p.text.trim())
-      .filter(Boolean)
-      .join("\n\n")
-  /** The reply has its row of tools (Copy) under it: the row's room is the reply's to say (chat.css, .tooled). */
-  const tools = () => !!(props.item.done && props.item.parts.at(-1)?.kind === "text" && words())
-  return (
-    <div class="msg assistant" classList={{ tooled: tools() }}>
-      <For each={props.item.parts}>
-        {(part, i) => (
-          <Switch>
-            <Match when={part.kind === "text" && part}>
-              {(p) => <Markdown text={p().text} streaming={!props.item.done} />}
-            </Match>
-            {/* A part has no end of its own: a thought is still going while nothing has come after it. */}
-            <Match when={part.kind === "reasoning" && part}>
-              {(p) => <Thinking text={p().text} live={!props.item.done && i() === props.item.parts.length - 1} />}
-            </Match>
-            <Match when={part.kind === "tool" && part}>{(p) => <Tool part={p()} quiet={!props.item.error} />}</Match>
-          </Switch>
-        )}
-      </For>
-      <Show when={props.item.error}>
-        <div class="msg-error">
-          <Icon name="alert" />
-          <span>{props.item.error}</span>
-        </div>
-      </Show>
-      <Show when={tools()}>
-        <div class="msg-tools">
-          <CopyButton text={words} label="Copy this reply" />
-        </div>
-      </Show>
-    </div>
-  )
-}
-
 /** "15s", "2m 5s", "1h 3m". */
 function took(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))

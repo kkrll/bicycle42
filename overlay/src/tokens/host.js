@@ -848,7 +848,7 @@ function instances(name, s, d, pri, ask) {
 /** Whether the elements a value is written for are no longer those it was written for: one of
  *  the tag came or went, or one's stylesheet was replaced. */
 function moved() {
-  for (const [name, ed] of T.edits) {
+  for (const ed of T.edits.values()) {
     for (const [k, s] of ed.slots) {
       if (k === ROOT || !s.place || !s.hosts) continue;
       let n = 0;

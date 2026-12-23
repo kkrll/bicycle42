@@ -444,10 +444,9 @@ summary.tool-row,
 
 /* One focus look for every place text is typed: the field's own edge in the accent, doubled
    inside-out by a shadow, instead of the ring around it. It is drawn on the box, so a scroll box
-   around the field never cuts it. (.field-focus is the same look for any other field.) */
+   around the field never cuts it. */
 .input:focus-visible,
 .url:focus-visible,
-.field-focus:focus-visible,
 .composer-box:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -4072,19 +4071,6 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
-/* Another computer's address and password, opened under its row, in the row's smaller type. */
-.agent-remote-form .form-help {
-  font-size: var(--text-control);
-}
-
-.agent-remote-form {
-  grid-column: 2 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 10px;
-}
-
 .form-help {
   color: var(--muted);
 }
@@ -4092,10 +4078,6 @@ details[open] > summary > .caret {
 .form-help code {
   color: var(--foreground);
   white-space: nowrap;
-}
-
-.form-help-more {
-  margin-top: 6px;
 }
 
 /* Settings while connected: the connection, then changing it one quiet step away. */

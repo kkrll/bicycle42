@@ -426,9 +426,6 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
       child.stdin.end(input ?? "")
     })
   }
-  /** A command on the other computer, over the shared connection. */
-  const remote = (command: string, input?: Buffer | string, ms?: number) => sshRun([...common, "-o", "ControlMaster=no", "-T", "--", host, command], input, ms)
-
   /** The shared connection, made when there is none. Its own process (ssh -fN): it lives on
    *  after this call (ControlPersist), its output to a file so nothing waits for its pipes. One
    *  at a time: calls meanwhile wait for the same one. */

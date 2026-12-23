@@ -74,7 +74,7 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { BOARD_DESKTOP, BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, boardShowOf, pageWays, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
+import { BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, boardShowOf, pageWays, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
 import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"

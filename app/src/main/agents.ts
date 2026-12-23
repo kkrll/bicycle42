@@ -209,9 +209,6 @@ export const KNOWN_AGENTS: readonly Known[] = [
   },
 ]
 
-/** A command typed by hand, as the connect screen's "Other" field takes it. */
-export const CUSTOM = "custom"
-
 /** This computer's environment with its login shell's PATH: what a started agent is given. */
 export const agentEnv = () => thisMachine().agentEnv()
 
@@ -381,6 +378,3 @@ export function splitCommand(line: string): string[] {
 /** A short name for a custom command: its program's name ("my-agent" for /opt/my-agent --acp). */
 export const customName = (command: string[]) => path.basename(command[0] ?? "agent") || "agent"
 
-/** The folder an agent is started in: the person's home (on this computer unless said). Its
- *  conversations each say their own. */
-export const agentHome = (m: Machine = thisMachine()) => m.home

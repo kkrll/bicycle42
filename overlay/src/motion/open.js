@@ -624,8 +624,7 @@ export function flip() {
   kick();
 }
 export function position() {
-  const o = M.open, el = openEl();
-  if (!el) return null;
+  if (!openEl()) return null;
   const a = animOf();
   if (!a) return null;
   const p = a.effect.getComputedTiming().progress;
