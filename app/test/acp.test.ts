@@ -951,6 +951,33 @@ test("local: folders, files for @, and the repository's branch and changes are t
   ])
 })
 
+test("local: @ gives the 20 best in order, as sorting every match would: whole name, start of it, in it, in the path; then the shorter path", async () => {
+  const dir = tmp()
+  const { backend } = setup()
+  const files: string[] = []
+  // Written worst first, so the best are met last.
+  for (let i = 30; i > 0; i--) files.push(`src/Button/deep/group${i % 7}/item${i}.ts`, `src/lib${i % 5}/myButton${i}.ts`, `src/lib${i % 3}/button${i}.ts`)
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
+    fs.writeFileSync(path.join(dir, f), "x\n")
+  }
+  const folders = [...new Set(files.flatMap((f) => f.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"))))]
+  const all = [...folders, ...files]
+  const rank = (p: string, q: string) => {
+    const base = p.split("/").at(-1)!.toLowerCase()
+    return !q ? 3 : base === q ? 0 : base.startsWith(q) ? 1 : base.includes(q) ? 2 : p.toLowerCase().includes(q) ? 3 : -1
+  }
+  for (const q of ["", "button", "BUTTON1", "lib2", "group3", "nothing"]) {
+    const low = q.toLowerCase()
+    const expected = all
+      .filter((p) => rank(p, low) >= 0)
+      .sort((a, b) => rank(a, low) - rank(b, low) || a.length - b.length || a.localeCompare(b))
+      .slice(0, 20)
+    assert.deepEqual((await backend.findFiles(dir, q)).map((o) => o.id), expected, q)
+  }
+  assert.deepEqual((await backend.findFiles(dir, "button"))[0], { kind: "folder", id: "src/Button", label: "Button", detail: "src" })
+})
+
 test("patch: an edit as a unified diff, with context and counts", () => {
   const before = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n") + "\n"
   const after = before.replace("line 10\n", "line ten\n").replace("line 20\n", "line 20\nline 21\n")

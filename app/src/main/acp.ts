@@ -56,7 +56,6 @@ import type {
   ModelInfo,
   ModelRef,
   PermissionAsk,
-  PermissionDecision,
   PromptFile,
   Question,
   QuestionField,
@@ -2149,13 +2148,16 @@ async function listFolders(m: Machine, dir: string): Promise<DirEntry[]> {
   return folders.sort((a, b) => Number(hidden(a)) - Number(hidden(b)) || a.name.localeCompare(b.name))
 }
 
+/** A file or folder a mention can name, with what a search looks at worked out once. */
+type Findable = { path: string; kind: "file" | "folder"; lower: string; base: string }
+
 /** Per machine: the same path on two computers is two folders. */
-const fileLists = new WeakMap<Machine, Map<string, { at: number; files: Promise<string[]> }>>()
+const fileLists = new WeakMap<Machine, Map<string, { at: number; files: Promise<Findable[]> }>>()
 const SKIPPED = new Set(["node_modules", ".git", "dist", "build", ".next", ".turbo", ".cache", "target", "vendor", ".venv"])
 
-/** The folder's files, relative: what git tracks or would (ignored ones left out), else a walk
+/** The folder's folders, then its files, relative: what git tracks or would (ignored ones left out), else a walk
  *  that skips what is never source. Kept a few seconds: a mention is typed a letter at a time. */
-function filesOf(m: Machine, dir: string): Promise<string[]> {
+function filesOf(m: Machine, dir: string): Promise<Findable[]> {
   let lists = fileLists.get(m)
   if (!lists) fileLists.set(m, (lists = new Map()))
   const known = lists.get(dir)
@@ -2184,33 +2186,47 @@ function filesOf(m: Machine, dir: string): Promise<string[]> {
       await walk("")
       return out
     })
+    .then(findables)
   lists.set(dir, { at: Date.now(), files })
   if (lists.size > 8) lists.delete(lists.keys().next().value!)
   return files
 }
 
-async function findFiles(m: Machine, dir: string, query: string): Promise<MentionOption[]> {
-  const files = await filesOf(m, dir)
-  const q = query.trim().toLowerCase()
+function findables(files: string[]): Findable[] {
   const folders = new Set<string>()
   for (const f of files) for (let at = f.indexOf("/"); at > 0; at = f.indexOf("/", at + 1)) folders.add(f.slice(0, at))
-  const score = (p: string) => {
-    const lower = p.toLowerCase()
-    const base = lower.slice(lower.lastIndexOf("/") + 1)
+  const of = (path: string, kind: Findable["kind"]): Findable => {
+    const lower = path.toLowerCase()
+    return { path, kind, lower, base: lower.slice(lower.lastIndexOf("/") + 1) }
+  }
+  return [...Array.from(folders, (p) => of(p, "folder")), ...files.map((p) => of(p, "file"))]
+}
+
+async function findFiles(m: Machine, dir: string, query: string): Promise<MentionOption[]> {
+  const q = query.trim().toLowerCase()
+  const score = (e: Findable) => {
     if (!q) return 3
-    if (base === q) return 0
-    if (base.startsWith(q)) return 1
-    if (base.includes(q)) return 2
-    if (lower.includes(q)) return 3
+    if (e.base === q) return 0
+    if (e.base.startsWith(q)) return 1
+    if (e.base.includes(q)) return 2
+    if (e.lower.includes(q)) return 3
     return -1
   }
-  const ranked = [...[...folders].map((p) => ({ p, kind: "folder" as const })), ...files.map((p) => ({ p, kind: "file" as const }))]
-    .map((e) => ({ ...e, s: score(e.p) }))
-    .filter((e) => e.s >= 0)
-    .sort((a, b) => a.s - b.s || a.p.length - b.p.length || a.p.localeCompare(b.p))
-    .slice(0, FIND_LIMIT)
-  return ranked.map(({ p, kind }) => {
-    const cut = p.lastIndexOf("/")
-    return defined({ kind, id: p, label: p.slice(cut + 1), detail: cut > 0 ? p.slice(0, cut) : undefined })
+  // Only the best few are kept, in order, as the list is read: sorting every match to show
+  // FIND_LIMIT of them held the main process for 100 ms a letter in a repo of 50,000 files.
+  const best: Array<{ e: Findable; s: number }> = []
+  for (const e of await filesOf(m, dir)) {
+    const s = score(e)
+    if (s < 0) continue
+    const before = (b: { e: Findable; s: number }) => (s - b.s || e.path.length - b.e.path.length || e.path.localeCompare(b.e.path)) < 0
+    if (best.length === FIND_LIMIT && !before(best[FIND_LIMIT - 1]!)) continue
+    let at = best.length
+    while (at > 0 && before(best[at - 1]!)) at--
+    best.splice(at, 0, { e, s })
+    if (best.length > FIND_LIMIT) best.pop()
+  }
+  return best.map(({ e: { path, kind } }) => {
+    const cut = path.lastIndexOf("/")
+    return defined({ kind, id: path, label: path.slice(cut + 1), detail: cut > 0 ? path.slice(0, cut) : undefined })
   })
 }
