@@ -278,7 +278,7 @@ Delete on the new div or moved element removes that preview and restores the ori
 
 Select an element in Annotate and type `/variants` in its note. Bicycle42 asks the agent
 to save the original and the first working option together, then add the other four.
-On a site with hot reload, you can try the first option in Compare while the agent
+On a site with hot reload, you can try the first option in place while the agent
 works on the rest. If your agent saves everything at once, all five appear together.
 Stars and your selection survive reloads. If your framework recreates a component,
 it can reset local state such as text you typed into a preview.
@@ -289,7 +289,7 @@ To see when the first option appeared, when all five were available and when the
 agent finished checking them, run `bun run timings` from the `app` directory on the
 computer displaying the page. See [local timing logs](app/README.md#how-long-variants-takes).
 
-- **Compare** shows the live options together. Smaller components sit side by side and
+- **Compare** opens only when requested and shows the live options together. Smaller components sit side by side and
   wider ones stack at their usual width. Use the components as you would on the page,
   including inputs and menus. Actions such as submitting a form still have their usual effect.
   Click an option’s label to select it, then **Done** to see it alone.
@@ -319,8 +319,8 @@ For an SSH agent, the existing helper carries requests and replies over the same
 connection. There’s no additional sign-in, plugin or network port to configure.
 
 With this tool, `/variants` asks for a quick check of the live options after the
-last save and a brief reply. If you close Compare during generation, the check
-leaves it closed. On `/keep`, the agent removes temporary alternatives and checks
+last save and a brief reply. Only visible options can be measured. Open Compare
+to see all the options together. On `/keep`, the agent removes temporary alternatives and checks
 the chosen version for layout and interaction issues.
 `/show-states` and `/knobs` ask it to check the states and controls it creates
 and restore your previous choices. `/layout` asks for checks at 320, 390, 768

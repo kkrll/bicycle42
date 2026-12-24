@@ -142,9 +142,10 @@ async function main() {
   check("the overlay restored the session", await until(() => ready > previous))
   started("three")
   write("offer", 1, "three")
-  check("the first option opens alongside the original before validation", await until(() => js(
+  check("the first option appears in place before validation", await until(() => js(
     `document.querySelectorAll('[data-b42-round="three"] > [data-b42-variant]').length === 2 &&
-     [...document.querySelectorAll('[data-b42-round="three"] > *')].every(el => el.checkVisibility())`
+     document.querySelector('[data-b42-round="three"] > [data-b42-variant="1"]').checkVisibility() &&
+     !document.querySelector('[data-b42-round="three"] > [data-b42-variant="0"]').checkVisibility()`
   )))
   await sleep(400)
   await execute('await b42.variants.star("1", true, "offer")')
@@ -153,11 +154,12 @@ async function main() {
   await sleep(300)
   const options = await page.variantCommand!({ op: "list", group: "offer" }) as { key: string; starred: boolean }[]
   check("the first star survived the second save", options.some(o => o.key === "1" && o.starred))
-  await execute(CHECK.replaceAll("ID", "offer"))
+  await execute('for (const v of await b42.variants.list("offer")) await b42.variants.inspect(v.key, "offer")')
+  check("the final check leaves the selected option alone", await js(`document.querySelector('[data-b42-variant="1"]').checkVisibility() && !document.documentElement.hasAttribute("data-b42-comparing")`))
   note.status = "done"
   await until(() => lines().length === 3)
   const three = lines()[2]
-  check("automatic Compare was timed before all five arrived", three && three.firstVisible! < three.allAvailable! && three.allAvailable! < three.validated! && !three.flags.length, three)
+  check("the first option was timed and hidden options were not counted as validated", three && three.firstVisible! < three.allAvailable! && three.validated === undefined && !three.flags.length, three)
 
   await client.close()
   bridge.close()

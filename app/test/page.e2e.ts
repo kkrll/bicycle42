@@ -179,7 +179,7 @@ async function main() {
       }
       // The one reply the overlay can't do without.
       if (msg.type === "ready") {
-        page.send({ type: "state", enabled: true, draft, pins: review.pins(), templates: [{ name: "variants", hint: "5 options" }, { name: "keep", hint: "keep the one shown" }, { name: "grade", hint: "a score" }, { name: "done", hint: "remove the states" }] })
+        page.send({ type: "state", enabled: true, draft, pins: review.pins(), templates: [{ name: "variants", hint: "5 options" }, { name: "keep", hint: "keep the one shown" }, { name: "bake", hint: "write the knob values" }, { name: "grade", hint: "a score" }, { name: "done", hint: "remove the states" }] })
         if (docks.length) page.send({ type: "docks", hosted: docks })
       }
     },
@@ -595,7 +595,7 @@ async function main() {
   await click("#cta")
   await dbg.sendCommand("Input.insertText", { text: "/" })
   await until(async () => (await js(`${shadow}.querySelectorAll('.menu:not([hidden]) .opt').length`)) === 4, 2000)
-  check('"/" lists the templates', (await js(`${shadow}.querySelectorAll('.menu:not([hidden]) .opt').length`)) === 4)
+  check('"/" omits Keep and Bake from the templates', (await js(`[...${shadow}.querySelectorAll('.menu:not([hidden]) .opt-name')].map((x) => x.textContent).join()`)) === "/variants,/grade,/done")
   await snap("overlay-templates")
   await dbg.sendCommand("Input.insertText", { text: "gr" })
   await until(async () => (await js(`[...${shadow}.querySelectorAll('.menu .opt-name')].map((x) => x.textContent).join()`)) === "/grade", 2000)
@@ -700,7 +700,8 @@ async function main() {
   const activeRound = pageNote(messages.filter((m) => m.type === "note").at(-1)?.note)!
   page.send({ type: "pins", pins: [{ id: activeRound.id, n: 10, status: "working", note: "/variants" }] })
   await js(`document.querySelector('#variants').dataset.b42Round = ${JSON.stringify(activeRound.id)}`)
-  await barButton("cp-done")
+  await until(() => js(`document.querySelector('#variants [data-b42-variant="1"]').checkVisibility()`))
+  check("a fresh round shows the first new option alone", (await visible()) === "START NOW")
   const beforeDecision = count("note")
   await barButton("vkeep")
   check("opening Keep while a round runs leaves the agent alone", count("note") === beforeDecision)
@@ -708,7 +709,7 @@ async function main() {
   await until(() => count("note") > beforeDecision)
   const decision = pageNote(messages.filter((m) => m.type === "note")[beforeDecision]?.note)
   check("sending Keep identifies exactly the running round to replace", decision?.template === "keep" &&
-    decision.supersedesVariant === activeRound.id && decision.text === "variant 4 of hero-cta")
+    decision.supersedesVariant === activeRound.id && decision.text === "variant 1 (bold) of hero-cta")
   if (decision) page.send({ type: "captured", id: decision.id })
   page.send({ type: "pins", pins: review.pins() })
   await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")

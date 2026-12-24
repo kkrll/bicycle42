@@ -43,7 +43,8 @@ Times are in ms from the moment the app gets the note, by this computer's clock:
 - `firstVisible`: a new variant was drawn inside the window. `firstRendered` counts one out of view.
 - `allAvailable`: all five new variants were on the page in one document.
 - `validated`: the agent's last complete check ended: a list with all five, then each one inspected
-  while it was drawn.
+  while it was drawn. In single preview, hidden options cannot be measured, so this
+  field will normally be empty.
 - `done`: the agent's turn ended. A page without hot reload is reloaded after this, so
   `firstVisible` can come later (it is waited for up to 10 s).
 

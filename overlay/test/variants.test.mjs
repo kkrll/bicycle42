@@ -289,7 +289,7 @@ const checkOf = (more) => promptOf(more).split("\n").find((l) => l.startsWith("L
 
 test("the live check: which notes ask for it, what each may call, and what to do without the tool", () => {
   const variants = checkOf({ template: "variants" });
-  assert.match(variants, /one execute script.*await b42\.variants\.compare\(true, group\).*b42\.variants\.list\(group\)/);
+  assert.match(variants, /one execute script.*Never call compare or show.*b42\.variants\.list\(group\)/);
   assert.match(variants, /never call star, remove, restore, undo/i);
   assert.match(variants, /b42\.variants\.inspect\(key, group\)/);
   assert.equal(checkOf({ template: "variant-round" }), variants);

@@ -25,9 +25,7 @@ import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 // takes the scaffolding away. Nothing is kept.
 // What the reviewer chose, starred and removed is in variant-state.js. The panel's buttons and the
 // host's commands do the same things through variantCommand().
-// The options of a /variants note come a few at a time while the agent works. Compare opens on the
-// first of them by itself (variant-rounds.js knows which group that is) and takes in the others as
-// they come; closed by the reviewer, it stays closed.
+// A new round starts in place. Compare is opened from the panel and follows later saves.
 const V = {
   groups: [], version: -1, theme: "", accent: "", css: "",
   compare: "", // the id of the group whose options are all on show, side by side (variant-compare.js)
@@ -137,17 +135,25 @@ function openCompare(g) {
   currentId = g.id;
 }
 
-/** Before every draw: Compare opens on the options that were asked for as soon as the first is
- *  there, and again when a reload took it down while the agent works. */
+/** Show the first new option once. Later saves and reloads respect the reviewer's choice.
+ *  Restore Compare only if the reviewer opened it during this round. */
 function followRounds() {
   for (const g of V.groups) {
     const r = Rounds.roundOf(g);
     if (!r || r.state === "closed" || V.compare === g.id || !g.el.isConnected || !comparable(g)) continue;
-    if (r.state === "open" && !Rounds.isLive(r)) continue;
-    if (V.compare) Rounds.set(r, "closed", g.id); // (they look at another group: this one waits in the panel)
+    if (V.compare) Rounds.set(r, "closed", g.id);
     else if (!occupied()) {
-      Rounds.set(r, "open", g.id);
-      openCompare(g);
+      if (r.state === "open") {
+        if (Rounds.isLive(r)) openCompare(g);
+        continue;
+      }
+      const first = Saved.visibleOf(g).find((o) => o.k !== "0" && !Saved.isStarred(g, o.k));
+      if (!first) continue;
+      current = g.el;
+      currentId = g.id;
+      Saved.stateOf(g.id).choice = first.k;
+      Saved.save();
+      Rounds.set(r, "closed", g.id);
     }
   }
 }
@@ -222,6 +228,7 @@ export function variantCommand(command, reviewer = false) {
       if (round && V.compare !== g.id) {
         if (round.state === "closed" || V.compare) return { group: g.id, comparing: false, closed: true };
         if (occupied()) throw new Error("The reviewer is in the middle of something on the page");
+        if (round.state !== "open") return { group: g.id, comparing: false, closed: true };
       }
       if (reviewer) {
         const other = comparedGroup();

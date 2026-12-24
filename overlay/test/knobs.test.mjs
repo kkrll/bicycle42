@@ -162,6 +162,11 @@ test('"/" after a note\'s words lists the templates; picking one keeps the words
   const b = await f.locator("#mesh").boundingBox();
   await page.mouse.click(b.x + 20, b.y + 20);
   await f.locator("b42-review >> textarea").waitFor();
+  await page.keyboard.type("/");
+  const names = await ui(f, (r) => [...r.querySelectorAll(".menu .opt-name")].map((o) => o.textContent));
+  assert.ok(names.includes("/variants") && names.includes("/knobs"));
+  assert.ok(!names.includes("/keep") && !names.includes("/bake"));
+  await page.keyboard.press("Backspace");
   await page.keyboard.type("either/or, a mesh gradient here /kn");
   assert.deepEqual(await ui(f, (r) => [...r.querySelectorAll(".menu .opt-name")].map((o) => o.textContent)), ["/knobs"]);
   await page.keyboard.press("Enter");

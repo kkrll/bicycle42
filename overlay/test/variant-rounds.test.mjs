@@ -1,5 +1,5 @@
-// /variants and +N answered in steps (src/variant-rounds.js): Compare opens on the first option by
-// itself and takes in the rest. CHROMIUM=/path/to/chrome overrides the browser.
+// /variants and +N answered in steps: one option in place until the reviewer opens Compare.
+// CHROMIUM=/path/to/chrome overrides the browser.
 // Run: node --test test/variant-rounds.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -96,13 +96,17 @@ const agent = (f, command) => f.evaluate((c) => {
 const tag = (f, k) => f.locator("b42-review >> .cp-tag").filter({ hasText: `look ${k}` });
 const done = (f) => f.locator("b42-review >> .cp-done").click();
 
-test("Compare opens on the first option by itself; what the reviewer does goes on as others come", async () => {
+test("the first option shows in place; Compare follows subsequent saves when requested", async () => {
   const { page, f } = await open();
   await save(f, ["0", "1"], "", "older");
   const id = await ask(page, f);
   await save(f, ["0", "1", "2"], "n_of_another_session", "other");
   assert.equal(await comparing(f), "", "no other group opens");
   await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1");
+  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, false);
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   assert.equal(await shown(f), "0,1");
 
@@ -132,6 +136,9 @@ test("closed by the reviewer it stays closed: for later options, a reload and th
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1");
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   await done(f);
   await save(f, ["2", "3"]);
@@ -156,6 +163,9 @@ test("a reload or a wrapper drawn anew while the agent works brings Compare back
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1");
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   await f.evaluate(() => document.getElementById("hero").remove());
   assert.equal(await comparing(f), "");
@@ -179,7 +189,8 @@ test("nothing opens over a note being written, or in place of another comparison
   assert.match((await agent(f, { op: "compare", value: true, group: "hero" })).error, /middle of something/);
   assert.equal(await f.locator("b42-review >> .card textarea").inputValue(), "half a");
   await f.locator("b42-review >> .card textarea").press("Escape");
-  assert.equal(await comparing(f), "hero", "once it is closed");
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1", "once the note is closed");
   await page.close();
 
   const two = await open();
@@ -195,13 +206,13 @@ test("nothing opens over a note being written, or in place of another comparison
   await two.page.close();
 });
 
-test("an agent that writes no mark: its check opens Compare, once", async () => {
+test("an agent that writes no mark cannot open Compare during generation", async () => {
   const { page, f } = await open();
   await ask(page, f);
   await save(f, ["0", "1", "2", "3", "4", "5"]);
   assert.equal(await comparing(f), "");
-  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, true);
-  await frames(f);
+  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, false);
+  await bar(f, "vcompare").click();
   await done(f);
   assert.deepEqual(await agent(f, { op: "compare", value: true, group: "hero" }), { group: "hero", comparing: false, closed: true });
   await page.close();
@@ -211,6 +222,9 @@ test("cut short, what is there is compared, kept, or asked to be completed; +N o
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1", "2"], id);
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1");
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   await finish(page, "stopped");
   assert.equal(await comparing(f), "hero");
@@ -232,6 +246,9 @@ test("cut short, what is there is compared, kept, or asked to be completed; +N o
     o.dataset.b42Label = "look 2 anew";
     o.style.width = "420px";
   }, note.id);
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "2");
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   assert.equal(await shown(f), "0,1,2", "a discarded number is back with its new design");
   await save(f, ["3", "4", "5"]);
@@ -252,6 +269,9 @@ test("an option is measured again when its styles come after it, or it is writte
     o.dataset.b42Variant = "1";
     document.getElementById("hero").append(o);
   });
+  assert.equal(await comparing(f), "");
+  assert.equal(await shown(f), "1");
+  await bar(f, "vcompare").click();
   assert.equal(await comparing(f), "hero");
   const width = () => f.evaluate(() => Math.round(document.querySelector('#hero [data-b42-variant="1"]').getBoundingClientRect().width));
   assert.ok((await width()) > 600);
@@ -278,8 +298,8 @@ test("+N and Keep name the generation they replace, also before the new one has 
   const { page, f } = await open();
   const one = await ask(page, f);
   await save(f, ["0", "1", "2"], one);
-  assert.equal(await comparing(f), "hero");
-  await done(f);
+  assert.equal(await comparing(f), "");
+
   await bar(f, "vmore").click(); // the agent is at work on the first, with three of six saved
   const two = await sent(page, 2);
   assert.deepEqual([two.template, two.supersedesVariant], ["variant-round", one]);
@@ -306,8 +326,8 @@ test("a Keep card opened and closed says nothing; the wrapper drawn anew under i
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1"], id);
-  assert.equal(await comparing(f), "hero");
-  await done(f);
+  assert.equal(await comparing(f), "");
+
   await show(f, "0");
   await bar(f, "vkeep").click();
   await card(f).press("Escape");
@@ -329,8 +349,8 @@ test("Keep does not go for another design under the same number", async () => {
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1", "2"], id);
-  assert.equal(await comparing(f), "hero");
-  await done(f);
+  assert.equal(await comparing(f), "");
+
   await show(f, "2");
   await bar(f, "vkeep").click();
   await f.evaluate(() => (document.getElementById("hero").dataset.b42Variants = "footer"));
@@ -349,8 +369,8 @@ test("nothing is named that is not certain: another group, a mark not ours, no m
   await save(f, ["0", "1"], "n_of_another_session", "older");
   const id = await ask(page, f);
   await save(f, ["0", "1"]); // no mark: the agent's check only takes it for the round's group
-  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, true);
-  await done(f);
+  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, false);
+
   const more = async (group) => {
     await agent(f, { op: "groups" });
     while ((await agent(f, { op: "groups" })).find((g) => g.current).group !== group) {
@@ -370,8 +390,8 @@ test("nothing is named that is not certain: another group, a mark not ours, no m
   const two = await open();
   const first = await ask(two.page, two.f);
   await save(two.f, ["0", "1"], first);
-  assert.equal(await comparing(two.f), "hero");
-  await done(two.f);
+  assert.equal(await comparing(two.f), "");
+
   await two.page.evaluate(() => (window.__harness.refuse = "no agent"));
   await bar(two.f, "vmore").click();
   await two.f.locator("b42-review >> .card .hint").waitFor();
@@ -387,8 +407,8 @@ test("a Keep card whose selection was moved to another group stops neither", asy
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1"], id);
-  assert.equal(await comparing(f), "hero");
-  await done(f);
+  assert.equal(await comparing(f), "");
+
   await save(f, ["0", "1"], id, "other");
   await show(f, "1");
   await bar(f, "vkeep").click();
@@ -405,8 +425,8 @@ test("a plain note on a group being made does not name it", async () => {
   const { page, f } = await open();
   const id = await ask(page, f);
   await save(f, ["0", "1"], id);
-  assert.equal(await comparing(f), "hero");
-  await done(f);
+  assert.equal(await comparing(f), "");
+
   await f.evaluate(() => window.__b42.receive({ type: "state", enabled: true, pins: [], templates: [], draft: { text: "wider", targets: ["#hero"], area: null, strokes: [] } }));
   await card(f).press("Enter");
   assert.equal("supersedesVariant" in (await sent(page, 2)), false);
@@ -421,7 +441,7 @@ test("the prompts: saved in steps with the note's mark, and one script at the en
     assert.match(words, /data-b42-round="n_abc"/);
     assert.match(words, /Never rewrite, reorder, relabel or remount an option you have saved/);
     assert.match(words, /Once all six options are saved, use one execute script/);
-    assert.match(words, /If comparing is false, the reviewer closed it/);
+    assert.match(words, /Never call compare or show/);
     assert.doesNotMatch(promptOf(template, 'x" onload="'), /data-b42-round/);
   }
   assert.match(promptOf("variants"), /save the wrapper with the original and variant 1/);

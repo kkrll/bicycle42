@@ -25,7 +25,7 @@ export function updateMenu() {
   // (After words, only with the caret at the end and a letter typed: "and/or" and a path are words.)
   const atEnd = textarea.selectionEnd === textarea.value.length;
   const m = !S.template && S.templates.length && atEnd ? SLASH.exec(textarea.value) : null;
-  const found = m && (m.index === 0 || m[2]) ? S.templates.filter((t) => t.name.startsWith(m[2])) : [];
+  const found = m && (m.index === 0 || m[2]) ? S.templates.filter((t) => t.name !== "keep" && t.name !== "bake" && t.name.startsWith(m[2])) : [];
   S.menu = found.length ? found : null;
   S.menuAt = Math.min(S.menuAt, Math.max(0, found.length - 1));
   drawMenu();

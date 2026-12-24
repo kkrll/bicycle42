@@ -3,12 +3,10 @@ import { S } from "./state.js";
 // ── the rounds of variants asked for ────────────────────────────────────────────────────────
 // A /variants or +N note is answered in steps: the agent saves the first option at once and the
 // others after it, and writes the note's id on the wrapper (data-b42-round). So the group that was
-// asked for is known the moment it is on the page, whatever its name, and Compare opens on it by
-// itself (variants.js), with no word from the agent. No other group has such an id, one left in
-// the code by an earlier session neither.
+// requested can show its first option in place, without a call from the agent.
 //   waiting  not seen yet
 //   open     Compare was opened for it: a reload while the agent works brings it back
-//   closed   the reviewer closed it, or was comparing something else: only they open it again
+//   closed   single preview, superseded or another comparison active
 // For the browser session, as the reviewer's marks are (variant-state.js).
 const KEY = "b42-variant-rounds";
 const MAX = 8;

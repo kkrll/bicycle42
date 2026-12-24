@@ -19,9 +19,8 @@ const INSPECT =
 
 // (Its calls also date the end of a round: app/src/main/variant-timing.ts.)
 const VARIANTS_CHECK = liveCheck(
-  "Once all six options are saved, use one execute script for the whole check. Do not call execute between saves: the first options open in Compare by themselves. " +
-  "First const { comparing } = await b42.variants.compare(true, group). If comparing is false, the reviewer closed it: leave it closed and don't call show. " +
-  "Then verify keys 0–5 and their labels with b42.variants.list(group), and call b42.variants.inspect(key, group) for each option that is not removed. " +
+  "Once all six options are saved, use one execute script for the whole check. Do not call execute between saves. " +
+  "Leave the preview in place. Never call compare or show. Verify keys 0–5 and their labels with b42.variants.list(group), and call b42.variants.inspect(key, group) for each option that is not removed. Hidden options are expected. " +
   `If a key is missing the page may still be updating, so run the script again. ${INSPECT} ` +
   "Fix only what is broken or overflows in your new variants, in source, then run the script once more. That is the whole check: take no screenshots, try no other widths and don't polish further. " +
   "Report issues in the original or kept options without editing them. Leave Compare as it is and preserve the reviewer's choice. Never call star, remove, restore, undo or send /keep for them.",
