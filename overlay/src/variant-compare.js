@@ -17,8 +17,11 @@ import STYLES from "./variant-compare.css";
 // variants.js decides what is on show (drawCompare is told each frame) and must not hide those
 // options itself meanwhile. While this layout is up the page has its pointer and keys (input.js
 // asks `interacting`), whatever mode is on.
-const GAP = 24; // between options in a row
-const ROW = 44; // over each row: its labels
+// Leave air around each live component without changing its box or adding a wrapper.
+const FRAME = 10;
+const GAP = 44;
+const ROW = 88;
+const LABEL = FRAME + 10 + 28; // component top to label top, including the 28px label
 const TAG_W = 176; // a narrow option's cell is this wide, for its label
 const MARK = "data-b42-comparing"; // on the root: the layer's cursor rules step aside
 
@@ -102,7 +105,7 @@ ${wrapper(g.id)} > [data-b42-variant]:not(${option(o.k)}) { position: absolute !
   if (cs.position === "absolute" || cs.position === "fixed") css += "transform: none !important; translate: none !important; ";
   if (cs.position !== "static") css += "position: relative !important; inset: auto !important; ";
   if (cs.display === "contents") w = TAG_W;
-  return `${css}margin: 0 ${Math.max(0, Math.ceil(TAG_W - w))}px 0 0 !important;`;
+  return `${css}margin: 0 ${Math.max(0, Math.ceil(TAG_W - w))}px ${FRAME + 2}px 0 !important;`;
 }
 
 function layout(g, shown) {
@@ -115,7 +118,7 @@ function layout(g, shown) {
   for (const o of fresh) L.specs.set(o.el, measure(g, o));
   const at = wrapper(g.id);
   write(`${at} { display: flex !important; flex-flow: row wrap !important; place-content: flex-start !important; align-items: flex-start !important;
-  gap: ${ROW}px ${GAP}px !important; height: auto !important; max-height: none !important; overflow: visible !important; scroll-margin-top: 72px; }
+  gap: ${ROW - FRAME - 2}px ${GAP}px !important; height: auto !important; max-height: none !important; overflow: visible !important; scroll-margin-top: 72px; }
 ${at}::before { content: "" !important; display: block !important; position: static !important; flex: 0 0 100% !important; box-sizing: border-box !important;
   height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; pointer-events: none !important; }
 ${at} > [data-b42-variant]:not(${shown.map((o) => option(o.k)).join(", ")}) { display: none !important; }
@@ -259,7 +262,7 @@ function draw(g, shown) {
     cell._star.setAttribute("aria-pressed", String(!!o.starred));
     name(cell._star, full ? "Five are starred already" : `${o.starred ? "Unstar" : "Star"} ${title}`);
     name(cell._drop, `Discard ${title}`);
-    cell._ring.hidden = !o.selected;
+    cell._ring.classList.toggle("chosen", !!o.selected);
   });
   ui.bar.hidden = false;
   ui.only.disabled = !stars;
@@ -274,7 +277,7 @@ function draw(g, shown) {
     return r;
   });
   const widths = cells.map((c) => c._tag.offsetWidth);
-  const hidden = places.map((r, i) => covered(g, shown[i].el, r.x, r.y - 36, widths[i]));
+  const hidden = places.map((r, i) => covered(g, shown[i].el, r.x, r.y - LABEL, widths[i]));
   const put = (el, x, y, w = 0, h = 0) => {
     const k = `${x}|${y}|${w}|${h}`;
     if (el._at === k) return;
@@ -287,8 +290,8 @@ function draw(g, shown) {
   };
   places.forEach((r, i) => {
     const c = cells[i];
-    put(c._tag, r.x, r.y - 36);
-    if (shown[i].selected) put(c._ring, r.x - 5, r.y - 5, r.w + 10, r.h + 10);
+    put(c._tag, r.x, r.y - LABEL);
+    put(c._ring, r.x - FRAME, r.y - FRAME, r.w + FRAME * 2, r.h + FRAME * 2);
     show(c, !hidden[i]);
   });
 }

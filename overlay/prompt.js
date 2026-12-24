@@ -18,7 +18,7 @@ const INSPECT =
   "Allow intentional scrolling and truncation.";
 
 const VARIANTS_CHECK = liveCheck(
-  "After reload, verify keys 0–5 and their labels with b42.variants.list(group). Open the interactive comparison with b42.variants.compare(true, group). " +
+  "As soon as the group renders, use one execute script. First await b42.variants.compare(true, group) to show the live options. Then verify keys 0–5 and their labels with b42.variants.list(group). " +
   `Call b42.variants.inspect(key, group) for each remaining option. ${INSPECT} Fix verified overflow in your new variants in source and check them again. ` +
   "Report issues in the original or kept options without editing them. Leave Compare open and preserve the reviewer's choice. Never call star, remove, restore, undo or send /keep for them.",
 );

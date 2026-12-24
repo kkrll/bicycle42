@@ -284,7 +284,8 @@ options. When several groups are present, use the upper row to move between them
   wider ones stack at their usual width. Use the components as you would on the page,
   including inputs and menus. Actions such as submitting a form still have their usual effect.
   Click an option’s label to select it, then **Done** to see it alone.
-- **Remove** hides an option immediately. **Undo** brings it back. Neither sends a note
+- **Remove** hides an option immediately. Press `⌘Z` on Mac or `Ctrl+Z` elsewhere to
+  bring it back. Touch users can tap **Undo**. Neither sends a note
   or edits the project. The next round replaces discarded options and Keep removes the
   temporary alternatives from the source.
 - **+5** immediately requests five fresh options and keeps the original.

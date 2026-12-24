@@ -99,7 +99,7 @@
 /* The variants panel (variants.js): one for every group, fixed to the foot of the viewport and of
    one width, so its arrows never move while the variant on show changes size, place or label. The
    label takes what room is left and is cut short. The head row (several groups) grows upwards. */
-.vbar { left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(500px, calc(100vw - 16px)); padding: 6px; --vh: 32px; }
+.vbar { left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100vw - 16px)); padding: 6px; --vh: 32px; }
 /* Above the edits count and the "Hover held" chip, which have the same foot. */
 .variants:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .vbar { bottom: max(56px, env(safe-area-inset-bottom)); }
 .vhead, .vmain { display: flex; align-items: center; gap: 6px; height: var(--vh); }
@@ -116,6 +116,7 @@
 .vbar .vmain .vpin[aria-pressed="true"] { background-color: rgba(255, 250, 160, 0.13); color: var(--lit); }
 .vbar .vmore { min-width: 34px; }
 .vbar .vkeep { padding: 0 16px; }
+@media (pointer: fine) { .vbar .vundo { display: none; } }
 @media (pointer: coarse) { .vbar { --vh: 36px; } }
 /* No room for the name beside the keys: it has a line of its own over them. */
 @media (max-width: 500px) {
@@ -128,7 +129,7 @@
    tile with the knob's name in it on the left and its value on the right. */
 .knpanel { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(256px, calc(100vw - 16px));
   max-height: calc(100vh - 28px); padding: 8px; --kh: 32px; }
-@media (max-width: 1040px) {
+@media (max-width: 1120px) {
   .variants:has(.vbar) + .knobs .knpanel, .knobs:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .knpanel { bottom: max(66px, env(safe-area-inset-bottom)); }
   .variants:has(.vbar):has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) + .knobs .knpanel { bottom: max(108px, env(safe-area-inset-bottom)); }
 }

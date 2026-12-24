@@ -7,6 +7,7 @@ import { current, setBrush, setMode } from "./mode.js";
 import { active, kick } from "./render.js";
 import { docHost, hostEl, pinsEl } from "./mount.js";
 import * as Hover from "./hover.js";
+import { undoVariant } from "./variants.js";
 import { compareEscape, dropHover, interacting } from "./variant-compare.js";
 
 // ── input ───────────────────────────────────────────────────────────────────────────────────
@@ -243,6 +244,13 @@ export function onKeyDown(e) {
     return send({ type: "toggle", enabled: true });
   }
   if (takeKey(e)) return;
+  // Leave native text undo, a cancelled note and the editors' own histories alone.
+  if (mod(e) && !e.shiftKey && !e.altKey && !e.isComposing && e.key.toLowerCase() === "z" && !inField()) {
+    const target = e.composedPath()[0];
+    const panel = isOurs(e) && target.closest?.(".vbar, .compare");
+    const idle = target === document.body || target === document.documentElement;
+    if ((panel || (idle && (interacting() || (!Canvas.on() && !Motion.on() && !S.undo)))) && undoVariant()) return block(e);
+  }
   if (interacting()) {
     // (The labels' and the panel's Enter and Space are the browser's: a button's click.)
     if (!isOurs(e) || e.key !== "Escape") return;

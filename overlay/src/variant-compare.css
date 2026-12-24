@@ -1,4 +1,4 @@
-/* Compare (variant-compare.js): a label over each option on show, a ring around the chosen one,
+/* Compare (variant-compare.js): a label over each option on show, a frame around each one,
    and a bar at the foot of the window. The page's options are the page's own: nothing here
    covers them, and only the labels take the pointer. */
 .compare { --card: #101011; --edge: rgba(255, 255, 255, 0.13); --tile: rgba(255, 255, 255, 0.12); --ink: #ededed; --ink2: #a3a3a3; --lit: #fffaa0;
@@ -10,7 +10,9 @@
 .compare:has(~ .bar:not([hidden], .idle), ~ .hold:not([hidden])) .cp-bar { bottom: max(56px, env(safe-area-inset-bottom)); }
 .cp-say { min-width: 0; padding: 0 4px 0 8px; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
 .cp-say:empty { display: none; }
-.cp-ring { position: fixed; left: 0; top: 0; box-sizing: border-box; border: 2px solid var(--pa); border-radius: 6px; pointer-events: none; }
+.cp-ring { position: fixed; left: 0; top: 0; box-sizing: border-box; border: 1px solid rgba(128, 128, 128, .55);
+  border-radius: 14px; corner-shape: superellipse(1.333); pointer-events: none; }
+.cp-ring.chosen { border: 2px solid var(--pa); }
 .compare button { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 5px;
   border-radius: 9px; corner-shape: superellipse(1.333); color: var(--ink2); cursor: pointer; font: inherit; }
 .compare .cp-pick { flex: 0 1 auto; min-width: 0; padding: 0 8px; }
@@ -25,3 +27,4 @@
 .compare .cp-bar .cp-done, .compare .cp-bar .cp-done:hover { padding: 0 16px; background: var(--lit); color: #171717; font-weight: 600; }
 .compare .cp-star { font-size: 15px; }
 .compare [hidden] { display: none !important; }
+@media (pointer: fine) { .compare .cp-bar .cp-undo { display: none; } }

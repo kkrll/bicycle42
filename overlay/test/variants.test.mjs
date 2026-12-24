@@ -52,8 +52,8 @@ const addGroup = (f, id = "hero", labels = ["now", "one", "two", "three", "four"
   });
   document.body.prepend(w);
 }, [id, labels, kind]);
-async function open() {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+async function open(hasTouch = false) {
+  const page = await browser.newPage({ hasTouch, viewport: { width: 1400, height: 900 } });
   await page.goto(`${base}/?delay=150`);
   const f = await ready(page);
   await addGroup(f);
@@ -146,13 +146,24 @@ test("the panel removes at once, steps past what is removed, and undoes", async 
   const { page, f } = await open();
   const disabled = (cls) => f.locator(`b42-review >> .vbar .${cls}`).isDisabled();
   assert.equal(await disabled("vremove"), true, "not the original");
-  assert.equal(await disabled("vundo"), true);
+  assert.equal(await f.locator("b42-review >> .vundo").isVisible(), false);
+  assert.equal(await f.locator("b42-review >> .vbar").evaluate(el => el.offsetWidth), 560);
   await press(f, "vnext");
   await press(f, "vremove");
   assert.equal(await shown(f), "2");
   await press(f, "vprev");
   assert.equal(await shown(f), "0");
   await press(f, "vnext");
+  assert.equal(await shown(f), "2");
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal(await shown(f), "1");
+  await page.close();
+});
+
+test("touch users can still undo a removal without a keyboard", async () => {
+  const { page, f } = await open(true);
+  await press(f, "vnext");
+  await press(f, "vremove");
   assert.equal(await shown(f), "2");
   await press(f, "vundo");
   assert.equal(await shown(f), "1");
@@ -257,7 +268,7 @@ test("in a narrow page the panel fits, its name over its keys", async () => {
   const fits = await f.evaluate(() => {
     const bar = document.querySelector("b42-review").shadowRoot.querySelector(".vbar");
     const box = bar.getBoundingClientRect();
-    return [...bar.querySelectorAll("button")].every((b) => {
+    return [...bar.querySelectorAll("button")].filter(b => b.checkVisibility()).every((b) => {
       const r = b.getBoundingClientRect();
       return r.left >= box.left && r.right <= box.right && r.bottom <= box.bottom;
     }) && bar.querySelector(".vname").getBoundingClientRect().bottom <= bar.querySelector(".vprev").getBoundingClientRect().top;
@@ -278,7 +289,7 @@ const checkOf = (more) => promptOf(more).split("\n").find((l) => l.startsWith("L
 
 test("the live check: which notes ask for it, what each may call, and what to do without the tool", () => {
   const variants = checkOf({ template: "variants" });
-  assert.match(variants, /b42\.variants\.compare\(true, group\)/);
+  assert.match(variants, /one execute script.*await b42\.variants\.compare\(true, group\).*b42\.variants\.list\(group\)/);
   assert.match(variants, /never call star, remove, restore, undo/i);
   assert.match(variants, /b42\.variants\.inspect\(key, group\)/);
   assert.equal(checkOf({ template: "variant-round" }), variants);

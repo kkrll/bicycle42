@@ -1,4 +1,4 @@
-import { S } from "./state.js";
+import { isMac, S } from "./state.js";
 import { icon, ICONS } from "./ui.js";
 import { describe, rectOf } from "./page.js";
 import { submit } from "./notes/submit.js";
@@ -228,6 +228,14 @@ function press(g, op, more = {}) {
   }
 }
 
+/** Undo only in the group being compared or shown in the panel. */
+export function undoVariant() {
+  const g = comparedGroup() || (S.enabled && variantsEl?.querySelector(".vbar") && groupInHand(V.groups));
+  if (!g || g.states || S.pending || S.card || V.capturing || !Saved.lastStep(g)) return false;
+  press(g, "undo");
+  return true;
+}
+
 function chooseVariant(g, step) {
   const all = Saved.visibleOf(g);
   const i = all.findIndex((o) => o.k === Saved.stateOf(g.id).choice);
@@ -442,7 +450,7 @@ export function drawVariants(capturing) {
   bar._undo.disabled = !step;
   label(bar._undo, step ? `Undo: ${{ star: "pin", unstar: "unpin", remove: "remove", restore: "restore" }[step.op]} variant ${step.key}` : "Nothing to undo");
   bar._remove.disabled = original || left < 2;
-  label(bar._remove, original ? "The original cannot be removed" : left < 2 ? "The last variant cannot be removed" : `Remove variant ${o?.k} (undo brings it back)`);
+  label(bar._remove, original ? "The original cannot be removed" : left < 2 ? "The last variant cannot be removed" : `Remove variant ${o?.k} (undo with ${isMac ? "⌘Z" : "Ctrl+Z"})`);
   const n = Math.max(0, 5 - pins.length);
   bar._more.textContent = `+${n}`;
   bar._more.disabled = busy || !n;

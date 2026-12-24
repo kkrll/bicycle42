@@ -832,7 +832,9 @@ async function main() {
     await action("star", "1", true)
     await action("remove", "2")
     check("discard hides only the requested option", !!await until(async () => await shown() === "0,1"))
-    await barButton("cp-undo")
+    await inOverlay(`document.querySelector("b42-review").shadowRoot.querySelector(".cp-pick").focus()`)
+    wc.sendInputEvent({ type: "keyDown", keyCode: "Z", modifiers: [mod] })
+    wc.sendInputEvent({ type: "keyUp", keyCode: "Z", modifiers: [mod] })
     check("undo restores the same live inputs", !!await until(async () => await shown() === "0,1,2") &&
       await js("document.getElementById('field1').value === 'x' && document.getElementById('field2').value === 'x'") === true)
     await action("show", "1")

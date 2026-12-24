@@ -79,11 +79,18 @@ test("what fits stands side by side at its own width, what is wide goes one unde
     const alone = (await rects(f))[0].w;
     await compare(f);
     const now = await rects(f);
+    const frames = await f.locator("b42-review >> .cp-ring").evaluateAll(els => els.map(el => {
+      const r = el.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), active: el.classList.contains("chosen") };
+    }));
+    assert.equal(frames.length, 4);
+    assert.equal(frames.filter(r => r.active).length, 1);
+    assert.ok(frames.every((r, i) => r.w >= now[i].w + 16 && r.h >= now[i].h + 16), "frames sit outside live content");
     assert.deepEqual(now.map((r) => r.w), Array(4).fill(alone), css);
     if (width) assert.equal(alone, width);
     assert.equal(new Set(now.map((r) => r.y)).size, rows, `${css}: rows`);
     for (const [i, a] of now.entries()) for (const b of now.slice(i + 1))
-      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${css}: two options overlap`);
+      assert.ok(a.x + a.w + 40 <= b.x || b.x + b.w + 40 <= a.x || a.y + a.h + 80 <= b.y || b.y + b.h + 80 <= a.y, `${css}: two options overlap`);
     await f.locator("b42-review >> .cp-done").click();
     await f.waitForFunction(() => !document.documentElement.hasAttribute("data-b42-comparing"));
     assert.deepEqual(await snapshot(f), was, `${css}: as it was`);
@@ -141,7 +148,14 @@ test("labels choose, star and discard; favourites alone; undo brings one back", 
   await f.locator("b42-review >> .cp-only").click();
   await f.waitForFunction(() => document.getElementById("o0").checkVisibility());
   assert.equal(await on(), "o0,o1,o2");
-  await f.locator("b42-review >> .cp-undo").click();
+  assert.equal(await f.locator("b42-review >> .cp-undo").isVisible(), false);
+  await f.locator("#o1 input").click();
+  await page.keyboard.type("abc");
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal(await f.locator("#o1 input").inputValue(), "");
+  assert.equal(await on(), "o0,o1,o2", "typing has its own undo");
+  await tag(1).locator(".cp-pick").focus();
+  await page.keyboard.press("ControlOrMeta+z");
   await f.waitForFunction(() => document.getElementById("o3").checkVisibility());
   await f.locator("b42-review >> .cp-done").click();
   await f.waitForFunction(() => !document.getElementById("o0").checkVisibility());
@@ -162,7 +176,7 @@ test("typing goes on through a resize, and with review off the labels follow a s
   await f.evaluate(() => scrollTo(0, 120));
   await f.waitForFunction(() => {
     const t = document.querySelector("b42-review").shadowRoot.querySelectorAll(".cp-tag")[2].getBoundingClientRect();
-    return Math.abs(document.getElementById("o2").getBoundingClientRect().top - 36 - t.top) <= 1;
+    return Math.abs(document.getElementById("o2").getBoundingClientRect().top - 48 - t.top) <= 1;
   });
   await page.close();
 });
