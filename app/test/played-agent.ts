@@ -71,7 +71,8 @@ export function playedAgent() {
         ask: (params) => t.ask(params),
         elicit: (params) => t.elicit(params),
       }
-      void t.cancelled.then(() => (l.ended = true))
+      // (One that ignores a cancel works on, until the test ends it.)
+      void t.cancelled.then(() => fa.ignoreCancel || (l.ended = true))
       live.push(l)
       if (w.auto) void l.say("ok").then(() => l.end())
     })

@@ -868,6 +868,7 @@ export function createCore(host: Host): Core {
         void outboxFiles.drop(id)
       }
     }
+    carryOn()
     for (const s of now) {
       // A site of an agent that was left meanwhile: its file belongs to that agent, not this one.
       if (sites.get(s.origin) !== s) continue
@@ -919,6 +920,7 @@ export function createCore(host: Host): Core {
 
   function drop() {
     forgetBusy()
+    cut.clear()
     undelivered()
     clearTimeout(retryTimer)
     unlisten?.()
@@ -1648,6 +1650,8 @@ export function createCore(host: Host): Core {
       case "inbox":
       case "run": {
         if (e.type === "run") busy.set(e.session, e.status === "started")
+        // (Once the notes below have been told of it.)
+        if (e.type === "run" && e.status !== "started" && cut.has(e.session)) queueMicrotask(carryOn)
         if (e.type === "inbox" && e.status === "working") delivered(e.id)
         if (e.type === "inbox" && e.status === "cancelled") undelivered(e.session, e.id)
         if (e.type === "run" && session?.id === e.session) (session = { ...session, busy: e.status === "started" }), push()
@@ -2438,6 +2442,9 @@ export function createCore(host: Host): Core {
     const note = s.review.add({ ...pn, text: noteWords(pn) })
     // (No answer to the second: it has the id of the first, whose own answer is on its way.)
     if (!note) return log("warn", "the page sent a note twice; the second is ignored", pn.id)
+    // At once, before its pictures: the agent stops writing now, and not after another round.
+    const source = pn.supersedesVariant ? s.review.supersede(note.id, pn.supersedesVariant) : undefined
+    if (source) void stopSuperseded(s, source.id)
     if (pn.template === "variants")
       timings.submitted(note.id, { site: s.origin, url: pn.url, agent: machine.local ? "local" : "ssh", lane: note.lane, hmr: page?.state().hmr ?? false })
     changed(s)
@@ -2545,6 +2552,46 @@ export function createCore(host: Host): Core {
     })
   }
 
+  /** The conversations where a note was stopped to make room for another, by the source note: what
+   *  waits there goes on afterwards, as it does not after the reviewer's own Stop. */
+  const cut = new Map<string, { s: Site; id: string; lane: Lane }>()
+
+  /** Stops a note another one took the place of, and nothing else: the agent is asked by the
+   *  message, so a run that began meanwhile goes on. What it wrote so far stays. The other note is
+   *  sent once the agent says the run ended (`carryOn`), never before. */
+  async function stopSuperseded(s: Site, id: string) {
+    const note = s.review.note(id)
+    const b = backend
+    // Not sent (it was cancelled), or being sent: `deliver` comes back here once it is.
+    if (!b || !note?.session || !note.message || (note.status !== "queued" && note.status !== "working")) return
+    const session = note.session
+    cut.set(session, { s, id, lane: note.lane })
+    try {
+      if (await b.stop(session, note.message)) return
+      // It is not with the agent any more: its end is on its way here, or was missed.
+      forgetBusy(session)
+      await settle(s)
+    } catch (err) {
+      // The other note waits for the run's own end then, like any note.
+      log("warn", "can't stop the round of variants another note takes the place of", say(err))
+    }
+    carryOn()
+  }
+
+  /** The runs stopped for another note that are over: that note goes, and what waited behind it. */
+  function carryOn() {
+    for (const [session, { s, id, lane }] of cut) {
+      const status = s.review.note(id)?.status
+      if (busy.get(session) || status === "queued" || status === "working") continue
+      void pump(s, lane)
+      // Its message wakes the agent's own queue. Without one (cancelled, taken off the list, sent
+      // to a newer conversation) that queue is told to go on.
+      if (s.review.urgent(lane)) continue
+      cut.delete(session)
+      void backend?.resume(session).catch((err) => log("warn", "can't go on with what waited", say(err)))
+    }
+  }
+
   /** A note that is ready to go waits its turn, and goes at once when its lane is free. */
   async function enqueue(s: Site, id: string, lane: Lane) {
     s.review.hold(id)
@@ -2622,7 +2669,10 @@ export function createCore(host: Host): Core {
           changed(s)
           continue
         }
-        if (sites.get(s.origin) !== s || !s.review.release(next.id)) return
+        // The agent ended while this was asked, or another note took the lane: looked at again.
+        if (connection.status !== "online" || sites.get(s.origin) !== s) return
+        if (s.review.next(lane) !== next) continue
+        if (!s.review.release(next.id)) return
         changed(s)
         await deliver(s, next.id, lane)
         // It could not be sent: the lane is still free for the one after it.
@@ -2649,10 +2699,17 @@ export function createCore(host: Host): Core {
       // On disk with the id it goes by before it goes: after a restart it is retried under the
       // same id, which the agent does not queue twice.
       await outboxFiles.save(id, payload)
+      // Another note took its place while it was made ready: it does not go.
+      if (s.review.giveUp(id)) return changed(s)
       const b = backend!
+      const first = s.review.note(id)?.first
       timings.sending(id)
-      const sent = await telling(target, payload.text, (text, mid) => b.prompt(target, { ...(mid ? { id: mid } : {}), text, files: payload.files }), payload.id)
+      const sent = await telling(target, payload.text, (text, mid) => b.prompt(target, { ...(mid ? { id: mid } : {}), text, files: payload.files, ...(first ? { first } : {}) }), payload.id)
       s.review.sent(id, sent.id, target)
+      // Its message wakes the queue there, and a run of its own that fails is not one cut short.
+      if (first) cut.delete(target)
+      // …or while it was on its way.
+      if (s.review.note(id)?.superseded) void stopSuperseded(s, id)
       void autoName(target, s.review.rows().find((r) => r.id === id)?.text ?? "")
     } catch (err) {
       s.review.failed(id, say(err))
@@ -3714,6 +3771,7 @@ export function createCore(host: Host): Core {
       // At every address of the project: a note waiting at another one would go by itself when
       // the page is back there.
       const of = laneOf(id)
+      cut.delete(id) // (this Stop is the reviewer's: nothing goes on after it)
       for (const s of sites.values()) if (of && placeEntry(s.origin)?.directory === of.directory && s.review.cancelHeld(of.lane)) changed(s)
       // Then the run: interrupting first leaves the agent's queue parked, so nothing in it is
       // delivered while it is emptied.

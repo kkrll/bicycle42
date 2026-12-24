@@ -4,6 +4,7 @@ import { draftTimer, serializeDraft } from "./draft.js";
 import * as Notes from "./notes/api.js";
 import * as Canvas from "./canvas/api.js";
 import * as Motion from "./motion/api.js";
+import * as Rounds from "./variant-rounds.js";
 import { modeOn } from "./mode.js";
 import { kick, render } from "./render.js";
 import { tip } from "./mount.js";
@@ -71,6 +72,7 @@ export function refuseCapture(id, why) {
   if (!S.pending || S.pending !== id) return;
   S.pending = null;
   S.buffered = null;
+  Rounds.forget(id);
   const say = `Not sent: ${typeof why === "string" && why.trim() ? line(why).slice(0, 80) : "the app did not take the note"}`;
   if (S.quiet === id) {
     S.quiet = null;

@@ -323,8 +323,21 @@ test("the live check: which notes ask for it, what each may call, and what to do
   for (const check of [variants, states]) assert.match(check, /null means not measured, and content clipped deeper inside is not counted/);
   assert.match(knobs, /b42\.canvas\.measure\(\) gives overflow only when/); // (knobs have no inspect)
 
+  // One script and no more: what comes after the options are up keeps the reviewer waiting.
+  const keep = checkOf({ template: "keep" });
+  for (const check of [variants, keep]) {
+    assert.match(check, /one execute script/);
+    assert.match(check, /[Tt]ake no screenshots/);
+    assert.match(check, /make sure it builds and finish the task all the same/);
+    assert.doesNotMatch(check, /usual checks/);
+  }
+  assert.match(keep, /b42\.variants\.groups\(\).*await b42\.audit\.run\(\)/);
+  const kept = promptOf({ template: "keep" });
+  for (const words of [/Keep exactly that one/, /Number 0 is the original/, /stopped midway/, /half-written/, /no redesign/, /remove every data-b42-\* attribute/]) assert.match(kept, words);
+  for (const template of ["variants", "variant-round"]) assert.match(promptOf({ template }), /one short sentence.*Skip the list of variants/);
+
   // Nothing is made to look at by these, or by a plain note. The check is the last line, after the reviewer's words.
-  for (const template of ["keep", "bake", "done", "grade", "explain", undefined]) assert.equal(checkOf({ template }), "");
+  for (const template of ["bake", "done", "grade", "explain", undefined]) assert.equal(checkOf({ template }), "");
   assert.match(promptOf({ template: "variants" }).split("\n").at(-1), /^Live check: /);
 });
 

@@ -1194,3 +1194,66 @@ test("later notes distinguish inserted and moved nodes and nested destinations",
   assert.match(prompt, /"Offer" moved by an earlier note/)
   assert.match(prompt, /into "Card" inside the div an earlier note added to "Plans"/)
 })
+
+test("supersedesVariant is read only from /keep and +N, and only as a note's id", () => {
+  const read = (over: Record<string, unknown>) => pageNote({ ...pn({ id: "k" }), ...over })?.supersedesVariant
+  assert.equal(read({ template: "keep", supersedesVariant: "n_v1" }), "n_v1")
+  assert.equal(read({ template: "variant-round", supersedesVariant: "n_v1" }), "n_v1")
+  for (const over of [{ template: "variants" }, { template: "grade" }, {}, { template: "keep", supersedesVariant: "k" }, { template: "keep", supersedesVariant: "a b" }, { template: "keep", supersedesVariant: 1 }, { template: "keep", supersedesVariant: "x".repeat(65) }])
+    assert.equal(read({ supersedesVariant: "n_v1", ...over }), undefined, JSON.stringify(over))
+})
+
+test("supersede: only an unfinished round gives way; the note goes first in its lane, which is kept for it, and Retry waits its turn", () => {
+  const r = createReview()
+  const held = (over: Partial<PageNote> = {}) => {
+    const id = r.add(pn(over))!.id
+    r.sending(id)
+    r.hold(id)
+    return id
+  }
+  const v = r.add(pn({ template: "variants" }))!.id
+  r.sending(v)
+  r.sent(v, "m_v", A)
+  r.inbox(A, "m_v", "working")
+  const plain = held()
+  const keep = r.add(pn({ template: "keep", lane: "bg" }))!.id
+  assert.equal(r.supersede(keep, plain), undefined, "not a round of variants")
+  assert.equal(r.supersede(keep, "nobody"), undefined)
+  assert.equal(r.supersede(keep, keep), undefined)
+  assert.equal(r.note(keep)!.lane, "bg", "nothing changed")
+
+  assert.equal(r.supersede(keep, v)?.id, v)
+  assert.equal(status(r, v), "working", "with the agent: it is stopped there")
+  assert.equal(r.note(keep)!.lane, "main")
+  r.run(A, "interrupted")
+  assert.equal(r.next("main"), undefined, "the lane is kept while its pictures are taken")
+  r.sending(keep)
+  r.hold(keep)
+  assert.equal(r.next("main")?.id, keep, "before the one that waited longer")
+  assert.equal(createReview(JSON.parse(JSON.stringify(r.toJSON()))).next("main")?.id, keep, "after a restart too")
+  assert.equal(r.urgent("main"), true)
+  r.release(keep)
+  r.sent(keep, "m_k", A)
+  assert.equal(r.urgent("main"), false)
+  r.run(A, "succeeded")
+
+  const late = r.add(pn({ template: "keep" }))!.id
+  assert.equal(r.supersede(late, v), undefined, "over already")
+  // A round that waits in the app never goes; one on its way is given up before it is sent.
+  const [w, x] = [held({ template: "variant-round" }), held({ template: "variants" })]
+  assert.equal(r.supersede(late, w)?.id, w)
+  assert.equal(status(r, w), "failed")
+  r.release(x)
+  assert.equal(r.giveUp(x), false)
+  const last = r.add(pn({ template: "variant-round" }))!.id
+  r.supersede(last, x)
+  assert.equal(status(r, x), "sending")
+  assert.equal(r.giveUp(x), true)
+  assert.equal(r.rows().find((n) => n.id === x)!.stopped, true)
+  r.failed(last, "boom")
+  r.retry(last)
+  r.hold(last)
+  assert.equal(r.next("main"), undefined, "the other one is still being captured")
+  r.remove(late)
+  assert.equal(r.next("main")?.id, plain, "a retried note waits its turn")
+})

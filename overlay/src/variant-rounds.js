@@ -14,7 +14,10 @@ const KEY = "b42-variant-rounds";
 const MAX = 8;
 const STATES = ["waiting", "open", "closed"];
 
-/** @typedef {{ note: string, group: string, state: "waiting" | "open" | "closed" }} Round */
+// `from`, of a +N only, is the generation it replaces (or the mark that was on the group, "" for
+// none, when that is of no note known here): the group keeps the old mark until the first save of
+// the new round, and a /keep sent meanwhile is about the new one.
+/** @typedef {{ note: string, group: string, state: "waiting" | "open" | "closed", from?: string }} Round */
 
 /** @type {Round[]} */
 let rounds = [];
@@ -30,8 +33,15 @@ function save() {
 }
 
 /** A note asking for variants was sent: another round of `group`, or a new group. */
-export function asked(note, group = "") {
-  rounds = [...rounds, { note, group, state: /** @type {const} */ ("waiting") }].slice(-MAX);
+export function asked(note, group = "", from = /** @type {string | undefined} */ (undefined)) {
+  rounds = [...rounds, { note, group, state: /** @type {const} */ ("waiting"), ...(from === undefined ? {} : { from }) }].slice(-MAX);
+  save();
+}
+
+/** The host did not take the note: there is no such round. */
+export function forget(note) {
+  if (!rounds.some((r) => r.note === note)) return;
+  rounds = rounds.filter((r) => r.note !== note);
   save();
 }
 
@@ -49,6 +59,28 @@ export const roundOf = (g) => (g.round ? rounds.find((r) => r.note === g.round) 
 const statusOf = (r) => S.pins.find((p) => p.id === r.note)?.status;
 /** The agent is not done with it: a stopped or failed one is over, as a done one is. */
 export const isLive = (r) => !["done", "failed", "stopped", undefined].includes(statusOf(r));
+
+/** The note that makes the options of the one group all these elements are in, or "" when that is
+ *  not certain. Read from the page now: a hot reload may have changed the mark since the last draw.
+ *  From the group's mark it goes on to the rounds asked for since, which have saved nothing yet. */
+export function sourceOf(els) {
+  const wrappers = new Set(els.map((el) => el.closest("[data-b42-variants]")));
+  const [w] = wrappers;
+  if (wrappers.size !== 1 || !w || w.getAttribute("data-b42-kind") === "states") return "";
+  const group = w.getAttribute("data-b42-variants");
+  let mark = w.getAttribute("data-b42-round") || "";
+  let found = rounds.find((r) => r.note === mark);
+  // (Walked once: a round is always after the one it is from. A /variants round has no `from`: its
+  // group may be one that workedOn() took it for, which is no proof.)
+  for (const r of rounds) if (r.group === group && r.from === mark) mark = (found = r).note;
+  return found?.note ?? "";
+}
+
+/** A /keep or +N of these options was sent: a last save on its way does not open Compare. */
+export function superseded(note) {
+  const r = rounds.find((x) => x.note === note);
+  if (r) set(r, "closed");
+}
 
 /** The round the agent is at work on in this group: by its mark, or, from an agent that wrote
  *  none, the one that asked for this group or for one that has not been seen. */

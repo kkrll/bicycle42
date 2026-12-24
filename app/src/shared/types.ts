@@ -1050,10 +1050,11 @@ export type Backend = {
   messageId(): string
   /** Queues a message as its own turn and returns its id at once, without waiting for the agent.
    *  With an `id` (from `messageId`), sending is safe to repeat: if the backend already has that
-   *  message, nothing is queued twice and the call resolves with the same id. */
+   *  message, nothing is queued twice and the call resolves with the same id. With `first` it goes
+   *  before what waits in the queue. */
   prompt(
     session: string,
-    input: { id?: string; text: string; files?: PromptFile[]; mentions?: Mention[]; delivery?: Delivery },
+    input: { id?: string; text: string; files?: PromptFile[]; mentions?: Mention[]; delivery?: Delivery; first?: true },
   ): Promise<{ id: string }>
   /** The agent's slash commands for a folder. */
   commands(directory: string): Promise<SlashCommand[]>
@@ -1085,8 +1086,12 @@ export type Backend = {
   /** Ids of sent messages the agent has not picked up yet, oldest first. */
   waiting(session: string): Promise<string[]>
   /** Ends the run under way. False when there was none running (the app's "busy" was out of
-   *  date). What is queued stays queued and goes with the next message sent. */
-  stop(session: string): Promise<boolean>
+   *  date). What is queued stays queued and goes with the next message sent.
+   *  With `message`, only that message is stopped: its run, or its place in the queue. False, and
+   *  nothing is touched, when the conversation is on another message or on none. */
+  stop(session: string, message?: string): Promise<boolean>
+  /** What waits after a stop goes on, with nothing new sent. */
+  resume(session: string): Promise<void>
   /** The whole conversation as it stands, including messages still waiting in the queue. With
    *  `gap`, only what came after the last messages read before may have changed (a gap in the
    *  events, not an undo or a summary): a backend may then read only those. */

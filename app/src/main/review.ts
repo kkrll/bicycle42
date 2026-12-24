@@ -42,6 +42,12 @@ export type Note = Omit<NoteRow, "edits" | "motion"> & {
   /** Where its picture was taken: the page, the marked area and the viewport then, so the same
    *  picture can be taken once the agent is done. */
   shot?: { url: string; bounds: Box | null; viewport: PageNote["viewport"] }
+  /** It asked for variants (/variants, +N): a later /keep or +N may take its place. */
+  round?: true
+  /** It took such a note's place: it goes before the other notes that wait, until it is sent. */
+  first?: true
+  /** Another note took its place while it was unfinished. */
+  superseded?: true
   /** For re-finding the pin after the page changes. */
   anchor: { selector?: string; tag?: string; text?: string; component?: string; at?: [number, number] }
 }
@@ -62,8 +68,8 @@ export type Review = {
   sending(id: string): void
   /** A note on its way out waits its turn in the app instead: "queued", with no conversation. */
   hold(id: string): void
-  /** The held note that may go now: the first of its lane, when no other note of the lane is on
-   *  its way to the agent or with it. */
+  /** The held note that may go now: the first of its lane (one that took another's place before
+   *  the rest), when no other note of the lane is on its way to the agent or with it. */
   next(lane: NoteRow["lane"]): Note | undefined
   /** Puts a held note on its way ("sending") and returns it. */
   release(id: string): Note | undefined
@@ -72,6 +78,15 @@ export type Review = {
   /** Every held note of a lane is taken out of the queue (Stop): stopped, with Retry. True when
    *  one was. */
   cancelHeld(lane: NoteRow["lane"]): boolean
+  /** Note `id` takes the place of `source`, a note that asked for variants and is not finished: it
+   *  goes first in the source's lane, where no other note goes meanwhile. A source not sent yet is
+   *  cancelled; one with the agent is returned as it is, for the caller to stop. Undefined, and
+   *  nothing changes, when `source` is not such a note. */
+  supersede(id: string, source: string): Note | undefined
+  /** A superseded note about to be sent is cancelled instead. True when it was. */
+  giveUp(id: string): boolean
+  /** A note that took another's place in this lane has still to be sent. */
+  urgent(lane: NoteRow["lane"]): boolean
   /** `session` accepted it; `message` is the id later inbox events carry. */
   sent(id: string, message: string, session: string): void
   failed(id: string, error: string): void
@@ -469,6 +484,10 @@ export function pageNote(raw: unknown): PageNote | undefined {
     ...(css ? { css } : {}),
     ...(motion ? { motion } : {}),
     ...(typeof raw.template === "string" && /^[a-z][a-z-]{0,23}$/.test(raw.template) ? { template: raw.template } : {}),
+    // Only these two take a round's place, and only one named by a note's id.
+    ...((raw.template === "keep" || raw.template === "variant-round") && typeof raw.supersedesVariant === "string" && /^[\w-]{1,64}$/.test(raw.supersedesVariant) && raw.supersedesVariant !== raw.id
+      ? { supersedesVariant: raw.supersedesVariant }
+      : {}),
     url: str(raw.url) ?? "",
     viewport: { w: v.w, h: v.h, dpr: num(v.dpr) ? v.dpr : 1, scrollX: num(v.scrollX) ? v.scrollX : 0, scrollY: num(v.scrollY) ? v.scrollY : 0 },
     targets,
@@ -510,6 +529,8 @@ function savedNote(raw: unknown): Note | undefined {
   if (raw.pictures === "before" || raw.pictures === "both") note.pictures = raw.pictures
   if (raw.compare === true) note.compare = true
   if (raw.held === true && raw.status === "queued") note.held = true
+  if (raw.round === true) note.round = true
+  if (raw.first === true && note.held) note.first = true
   // ("undone", by an OpenCode server's own undo, is no longer a way: such a note is shown as done.)
   if (raw.takenBack === "restored" || raw.takenBack === "asked") note.takenBack = raw.takenBack
   const shot = isObj(raw.shot) ? raw.shot : undefined
@@ -625,6 +646,7 @@ export function createReview(saved?: unknown): Review {
         ...(pn.edits?.length ? { edits: pn.edits } : {}),
         ...(pn.css ? { css: pn.css } : {}),
         ...(pn.motion ? { motion: pn.motion } : {}),
+        ...(pn.template === "variants" || pn.template === "variant-round" ? { round: true as const } : {}),
         shot: { url: pn.url, bounds: pn.bounds, viewport: pn.viewport },
       }
       notes.push(note)
@@ -646,13 +668,39 @@ export function createReview(saved?: unknown): Review {
 
     next(lane) {
       let first: Note | undefined
+      let urgent: Note | undefined
       for (const n of notes) {
         if (n.lane !== lane) continue
         if (n.status === "sending" || (open(n) && !n.held)) return undefined
-        if (n.held && n.status === "queued") first ??= n
+        // Its pictures are still being taken: the lane is kept for it.
+        if (n.first && n.status === "capturing") return undefined
+        if (!n.held || n.status !== "queued") continue
+        first ??= n
+        if (n.first) urgent ??= n
       }
-      return first
+      return urgent ?? first
     },
+
+    supersede(id, sourceId) {
+      const note = find(id)
+      const source = find(sourceId)
+      if (!note || !source || note === source || note.status !== "capturing" || !source.round || finished(source)) return
+      note.first = true
+      note.lane = source.lane
+      source.superseded = true
+      if (source.status === "capturing" || source.held) {
+        delete source.held
+        move(source, "failed", ERR.cancelled)
+      }
+      return source
+    },
+
+    giveUp(id) {
+      const note = find(id)
+      return note?.superseded && note.status === "sending" ? move(note, "failed", ERR.cancelled) : false
+    },
+
+    urgent: (lane) => notes.some((n) => n.lane === lane && n.first && !finished(n) && !(open(n) && !n.held)),
 
     release(id) {
       const note = find(id)
@@ -686,6 +734,7 @@ export function createReview(saved?: unknown): Review {
       if (note?.status !== "sending") return
       note.message = message
       note.session = session
+      delete note.first
       const i = early.findIndex((e) => e.session === session && e.message === message)
       const [was] = i < 0 ? [] : early.splice(i, 1)
       note.status = "queued"
@@ -708,6 +757,9 @@ export function createReview(saved?: unknown): Review {
       // are no longer about this note.
       delete note.message
       delete note.session
+      // It waits its turn like any other now, and is nobody's to stop.
+      delete note.first
+      delete note.superseded
       return note
     },
 

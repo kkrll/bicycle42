@@ -696,6 +696,21 @@ async function main() {
     await js(`${shadow}.querySelectorAll('.vbar').length === 1 && ${shadow}.querySelector('.vgname').textContent === 'footer-cta'`) === true &&
     await arrowPositions() === initialArrows)
   await barButton("vgprev")
+  // Pass the round through the real Electron input gate and the same parser as the controller.
+  const activeRound = pageNote(messages.filter((m) => m.type === "note").at(-1)?.note)!
+  page.send({ type: "pins", pins: [{ id: activeRound.id, n: 10, status: "working", note: "/variants" }] })
+  await js(`document.querySelector('#variants').dataset.b42Round = ${JSON.stringify(activeRound.id)}`)
+  await barButton("cp-done")
+  const beforeDecision = count("note")
+  await barButton("vkeep")
+  check("opening Keep while a round runs leaves the agent alone", count("note") === beforeDecision)
+  enter()
+  await until(() => count("note") > beforeDecision)
+  const decision = pageNote(messages.filter((m) => m.type === "note")[beforeDecision]?.note)
+  check("sending Keep identifies exactly the running round to replace", decision?.template === "keep" &&
+    decision.supersedesVariant === activeRound.id && decision.text === "variant 4 of hero-cta")
+  if (decision) page.send({ type: "captured", id: decision.id })
+  page.send({ type: "pins", pins: review.pins() })
   await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")
   await sleep(100)
 

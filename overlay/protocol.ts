@@ -219,6 +219,11 @@ export type PageNote = {
   lane?: "bg"
   /** A note template chosen with "/" in the note card ("variants", "grade", …). */
   template?: string
+  /** Of a "keep" or "variant-round" note: the id of the /variants or +N note whose options it
+   *  settles or replaces, known from the group's data-b42-round. If the agent is still making
+   *  those, the host stops that note, and no other, before it starts this one. The note may be
+   *  over already. Left out when the group is not known to be of a note sent from this page. */
+  supersedesVariant?: string
   /** Pictures the reviewer pasted into the note, as data URIs. Named here, not by the page. */
   images?: Array<{ name: string; uri: string }>
   /** Canvas mode: what the reviewer changed on the live page. Such a note may have no words. */

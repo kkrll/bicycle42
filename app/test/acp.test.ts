@@ -1210,3 +1210,78 @@ test("ACP offers the project's Code Mode server on creation, fork and load and r
   stop()
   assert.equal(closed, true)
 })
+
+test("stop of one message: only its own run or its place in the queue; what is sent first goes before what waited, and resume lets the queue go on", async () => {
+  const { backend, fake, events } = setup()
+  const ends: (() => void)[] = []
+  fake.onPrompt = (turn) => new Promise((r) => (ends.push(() => r()), void turn.cancelled.then(() => r("cancelled"))))
+  const cancels = () => fake.calls.filter((c) => c.method === "session/cancel").length
+  const s = await backend.createSession({ directory: "/repo" })
+  await backend.prompt(s.id, { id: "m1", text: "one" })
+  for (const id of ["m2", "m3"]) await backend.prompt(s.id, { id, text: id })
+  await until(() => ends.length === 1)
+  assert.equal(await backend.stop(s.id, "gone"), false)
+  assert.equal(await backend.stop(s.id, "m2"), true)
+  assert.deepEqual([await backend.waiting(s.id), cancels()], [["m3"], 0], "a waiting one is taken out, and the run goes on")
+  assert.equal(await backend.stop(s.id, "m1"), true)
+  assert.equal(await backend.stop(s.id, "m1"), true)
+  await until(() => of(events, "run").some((e) => e.status === "interrupted"))
+  assert.equal(cancels(), 1, "asked once")
+  assert.equal(await backend.stop(s.id, "m1"), false, "over")
+  await backend.prompt(s.id, { id: "m4", text: "four", first: true })
+  const working = () => of(events, "inbox").filter((e) => e.status === "working").map((e) => e.id)
+  await until(() => ends.length === 2)
+  assert.deepEqual(working(), ["m1", "m4"])
+  assert.equal(await backend.stop(s.id, "m4"), true)
+  await until(() => of(events, "run").filter((e) => e.status === "interrupted").length === 2)
+  await sleep(30)
+  assert.equal(ends.length, 2)
+  await backend.resume(s.id)
+  await until(() => ends.length === 3)
+  assert.deepEqual(working(), ["m1", "m4", "m3"])
+  ends[2]!()
+})
+
+test("stop of one message, with an agent that ignores it: its process is not ended while another conversation works in it; then it is, what waited is kept, and nothing is sent until it is gone", async () => {
+  const fake = fakeAgent()
+  fake.ignoreCancel = true
+  const ends = new Map<string, () => void>()
+  fake.onPrompt = (turn) => new Promise((r) => void ends.set(turn.text, () => r()))
+  const grace = timing.stopGrace
+  timing.stopGrace = 50
+  try {
+    const { backend, events } = setup(fake)
+    const [s, other] = [await backend.createSession({ directory: "/repo" }), await backend.createSession({ directory: "/repo" })]
+    await backend.prompt(s.id, { id: "m1", text: "long" })
+    await backend.prompt(s.id, { id: "m2", text: "typed" })
+    await backend.prompt(other.id, { id: "o1", text: "unrelated" })
+    await until(() => ends.size === 2)
+    assert.equal(await backend.stop(s.id, "m1"), true)
+    await sleep(250)
+    assert.equal(fake.starts, 1)
+    assert.ok(!of(events, "run").some((e) => e.status === "interrupted" || e.status === "failed"))
+    ends.get("unrelated")!()
+    await until(() => of(events, "run").some((e) => e.session === s.id && e.status === "interrupted"))
+    assert.ok(of(events, "run").some((e) => e.session === other.id && e.status === "succeeded"))
+    await backend.prompt(s.id, { id: "m3", text: "keep", first: true })
+    await until(() => ends.has("keep"))
+    assert.equal(fake.starts, 2, "to the new process")
+    assert.ok(!ends.has("typed"))
+    ends.get("keep")!()
+    await until(() => ends.has("typed"))
+    ends.get("typed")!()
+    // The same with nothing new sent: what waited goes on by itself, in the next process.
+    await until(() => of(events, "run").at(-1)!.status === "succeeded")
+    await backend.prompt(s.id, { id: "m4", text: "long again" })
+    await backend.prompt(s.id, { id: "m5", text: "typed after" })
+    await until(() => ends.has("long again"))
+    assert.equal(await backend.stop(s.id, "m4"), true)
+    await until(() => of(events, "run").at(-1)!.status === "interrupted")
+    await backend.resume(s.id)
+    await until(() => ends.has("typed after"))
+    assert.equal(fake.starts, 3)
+    ends.get("typed after")!()
+  } finally {
+    timing.stopGrace = grace
+  }
+})

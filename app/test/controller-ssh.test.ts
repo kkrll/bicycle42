@@ -761,3 +761,34 @@ test("a /variants note over ssh is timed by this computer's clock, its check thr
     await t.close()
   }
 })
+
+test("a /keep takes the place of a round under way on another computer; with the link down it waits, and goes once the round has ended there", async () => {
+  const t = boot()
+  const send = (id: string, text: string, template: string, supersedesVariant?: string) =>
+    t.shell().page.message({ type: "note", note: { id, text, template, ...(supersedesVariant ? { supersedesVariant } : {}), url: `${SITE}/`, viewport: { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: null } })
+  try {
+    await t.ready()
+    const file = path.join(t.repo, "page.txt")
+    fs.writeFileSync(file, "one")
+    send("v1", "HANG", "variants")
+    await until(() => t.notes() === "1:working")
+    send("k1", `EDIT ${file} one two`, "keep", "v1")
+    await until(() => t.notes() === "1:failed 2:done")
+    assert.equal(fs.readFileSync(file, "utf8"), "two")
+
+    send("v2", "HANG", "variant-round")
+    await until(() => t.notes() === "1:failed 2:done 3:working")
+    t.h.drop()
+    await until(() => t.snap().connection.status === "offline")
+    send("k2", `EDIT ${file} two three`, "keep", "v2")
+    await sleep(500)
+    assert.equal(t.notes(), "1:failed 2:done 3:working 4:queued")
+    assert.equal(fs.readFileSync(file, "utf8"), "two")
+    t.h.up()
+    await t.cmd("reconnect")
+    await until(() => t.notes() === "1:failed 2:done 3:failed 4:done")
+    assert.equal(fs.readFileSync(file, "utf8"), "three")
+  } finally {
+    await t.close()
+  }
+})

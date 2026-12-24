@@ -266,6 +266,153 @@ test("an option is measured again when its styles come after it, or it is writte
   await page.close();
 });
 
+const sent = async (page, n) => {
+  await page.waitForFunction((n) => window.__harness.notes.length === n, n);
+  return page.evaluate((n) => window.__harness.notes[n - 1], n);
+};
+const bar = (f, cls) => f.locator(`b42-review >> .vbar .${cls}`);
+const card = (f) => f.locator("b42-review >> .card textarea");
+const show = (f, key) => agent(f, { op: "show", key, group: "hero" });
+
+test("+N and Keep name the generation they replace, also before the new one has saved anything", async () => {
+  const { page, f } = await open();
+  const one = await ask(page, f);
+  await save(f, ["0", "1", "2"], one);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await bar(f, "vmore").click(); // the agent is at work on the first, with three of six saved
+  const two = await sent(page, 2);
+  assert.deepEqual([two.template, two.supersedesVariant], ["variant-round", one]);
+  await bar(f, "vmore").click(); // (the group still has the first one's mark)
+  const three = await sent(page, 3);
+  assert.equal(three.supersedesVariant, two.id);
+  await save(f, ["3"], two.id); // a last save of the second, on its way as it was stopped
+  assert.equal(await comparing(f), "", "it does not open Compare");
+  await page.evaluate(() => document.getElementById("page").contentWindow.location.reload());
+  await page.waitForTimeout(200);
+  const g = await ready(page);
+  await save(g, ["0", "1", "2", "3"], two.id);
+  await show(g, "2");
+  await bar(g, "vkeep").click();
+  await card(g).press("Enter");
+  const keep = await sent(page, 4);
+  assert.deepEqual([keep.template, keep.text, keep.supersedesVariant], ["keep", "variant 2 (look 2) of hero", three.id]);
+  await save(g, ["4"], three.id);
+  assert.equal(await comparing(g), "", "nor does one after Keep");
+  await page.close();
+});
+
+test("a Keep card opened and closed says nothing; the wrapper drawn anew under it is followed", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await show(f, "0");
+  await bar(f, "vkeep").click();
+  await card(f).press("Escape");
+  await frames(f);
+  assert.equal(await page.evaluate(() => window.__harness.notes.length), 1);
+  await bar(f, "vkeep").click();
+  await f.evaluate(() => document.getElementById("hero").remove());
+  await card(f).press("Enter");
+  assert.match(await f.locator("b42-review >> .card .hint").textContent(), /not on the page now/);
+  await save(f, ["1", "2", "0"], id); // (the original is no longer the first)
+  await card(f).press("Enter");
+  const keep = await sent(page, 2);
+  assert.deepEqual([keep.text, keep.supersedesVariant, keep.targets.length], ["variant 0 of hero", id, 1]);
+  assert.equal(await shown(f), "0", "the choice itself is on show");
+  await page.close();
+});
+
+test("Keep does not go for another design under the same number", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1", "2"], id);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await show(f, "2");
+  await bar(f, "vkeep").click();
+  await f.evaluate(() => (document.getElementById("hero").dataset.b42Variants = "footer"));
+  await card(f).press("Enter");
+  assert.match(await f.locator("b42-review >> .card .hint").textContent(), /group changed/);
+  await f.evaluate(() => (document.getElementById("hero").dataset.b42Variants = "hero"));
+  await f.evaluate(() => (document.querySelector('#hero [data-b42-variant="2"]').dataset.b42Label = "fresh"));
+  await card(f).press("Enter");
+  assert.match(await f.locator("b42-review >> .card .hint").textContent(), /was replaced/);
+  assert.equal(await page.evaluate(() => window.__harness.notes.length), 1);
+  await page.close();
+});
+
+test("nothing is named that is not certain: another group, a mark not ours, no mark, a refused round", async () => {
+  const { page, f } = await open();
+  await save(f, ["0", "1"], "n_of_another_session", "older");
+  const id = await ask(page, f);
+  await save(f, ["0", "1"]); // no mark: the agent's check only takes it for the round's group
+  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, true);
+  await done(f);
+  const more = async (group) => {
+    await agent(f, { op: "groups" });
+    while ((await agent(f, { op: "groups" })).find((g) => g.current).group !== group) {
+      await bar(f, "vgnext").click();
+      await frames(f);
+    }
+    const n = await page.evaluate(() => window.__harness.notes.length);
+    await bar(f, "vmore").click();
+    return sent(page, n + 1);
+  };
+  const older = await more("older");
+  assert.equal("supersedesVariant" in older, false);
+  assert.equal((await more("older")).supersedesVariant, older.id, "a +N from here is known all the same");
+  assert.equal("supersedesVariant" in (await more("hero")), false);
+  await page.close();
+
+  const two = await open();
+  const first = await ask(two.page, two.f);
+  await save(two.f, ["0", "1"], first);
+  assert.equal(await comparing(two.f), "hero");
+  await done(two.f);
+  await two.page.evaluate(() => (window.__harness.refuse = "no agent"));
+  await bar(two.f, "vmore").click();
+  await two.f.locator("b42-review >> .card .hint").waitFor();
+  await two.page.evaluate(() => (window.__harness.refuse = ""));
+  await card(two.f).press("Escape");
+  await bar(two.f, "vkeep").click();
+  await card(two.f).press("Enter");
+  assert.equal((await sent(two.page, 2)).supersedesVariant, first, "the refused round is no generation");
+  await two.page.close();
+});
+
+test("a Keep card whose selection was moved to another group stops neither", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await save(f, ["0", "1"], id, "other");
+  await show(f, "1");
+  await bar(f, "vkeep").click();
+  await f.locator("#other").click({ position: { x: 280, y: 100 } });
+  await frames(f);
+  await card(f).press("Enter");
+  const keep = await sent(page, 2);
+  assert.match(keep.targets[0].selector, /other/);
+  assert.deepEqual([keep.template, "supersedesVariant" in keep], ["keep", false]);
+  await page.close();
+});
+
+test("a plain note on a group being made does not name it", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await f.evaluate(() => window.__b42.receive({ type: "state", enabled: true, pins: [], templates: [], draft: { text: "wider", targets: ["#hero"], area: null, strokes: [] } }));
+  await card(f).press("Enter");
+  assert.equal("supersedesVariant" in (await sent(page, 2)), false);
+  await page.close();
+});
+
 test("the prompts: saved in steps with the note's mark, and one script at the end", () => {
   const promptOf = (template, id = "n_abc") => notePrompt({ id, text: "t", template, targets: [], strokes: [], viewport: { w: 1, h: 1 } }, 1, {});
   for (const template of ["variants", "variant-round"]) {
@@ -279,5 +426,6 @@ test("the prompts: saved in steps with the note's mark, and one script at the en
   }
   assert.match(promptOf("variants"), /save the wrapper with the original and variant 1/);
   assert.match(promptOf("variant-round"), /numbers are missing, add them/);
+  assert.match(promptOf("variant-round"), /may have been stopped midway/);
   assert.doesNotMatch(promptOf("show-states"), /data-b42-round|Save in steps/);
 });

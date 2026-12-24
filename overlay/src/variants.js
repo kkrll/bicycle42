@@ -32,7 +32,7 @@ const V = {
   groups: [], version: -1, theme: "", accent: "", css: "",
   compare: "", // the id of the group whose options are all on show, side by side (variant-compare.js)
   capturing: false,
-  keeping: null, // { id, sent }: the group a /keep note is open or on its way for
+  keeping: null, // { id, el, key, label, sent }: the choice a /keep note is open or on its way for
 };
 
 // The accent drawn on the page (selection outlines) has to show on the page's own background:
@@ -288,7 +288,16 @@ function chooseVariant(g, step) {
   press(g, "show", { key: all[(i + step + all.length) % all.length].k });
 }
 
-function keepVariant(g) {
+/** A button's group as the page has it now: a hot reload may have come since the panel was drawn. */
+function fresh(was) {
+  scanVariants();
+  const here = V.groups.filter((g) => g.el.isConnected);
+  return here.find((g) => g.el === was.el) ?? here.find((g) => g.id === was.id);
+}
+
+function keepVariant(was) {
+  const g = fresh(was);
+  if (!g) return active();
   const o = g.options.find((x) => x.k === Saved.stateOf(g.id).choice);
   if (!o || S.pending || S.card || Notes.hasDraft()) return;
   V.compare = ""; // the note's outline and picture are of the one that is kept
@@ -302,17 +311,52 @@ function keepVariant(g) {
     Notes.openCard();
     return;
   }
-  V.keeping = { id: g.id, sent: false };
+  V.keeping = { id: g.id, el: g.el, key: o.k, label: o.label, sent: false };
   Notes.setTemplate(S.templates.some((t) => t.name === "keep") ? "keep" : null);
   Notes.textarea.value = `${S.template ? "" : "Keep "}variant ${o.k}${o.k !== "0" && o.label && o.label.length <= 48 ? ` (${o.label})` : ""} of ${g.id}${S.template ? "" : ", delete the others"}`;
   Notes.openCard();
 }
+
+/** A /keep card stays open while the agent saves more options. The page may have drawn the group's
+ *  wrapper anew: the note is about the one that is there now. */
+function followWrapper(k) {
+  if (k.el.isConnected || !S.sel.includes(k.el)) return;
+  const g = V.groups.find((x) => x.id === k.id && x.el.isConnected);
+  if (!g) return;
+  S.sel = S.sel.map((el) => (el === k.el ? g.el : el));
+  k.el = g.el;
+}
+
+/** Just before a /keep note goes: why it cannot, or "" with the option it names on show, for the
+ *  picture. (One typed by hand, or moved to another element, names what the reviewer says.) */
+export function readyKeep() {
+  const k = V.keeping;
+  if (!k || !S.sel.includes(k.el)) return "";
+  scanVariants();
+  followWrapper(k);
+  // A framework may reuse the same node for a different group without a tree mutation.
+  if (k.el.getAttribute("data-b42-variants") !== k.id || k.el.getAttribute("data-b42-kind") === "states")
+    return "This group changed. Press Esc and choose again";
+  const g = V.groups.find((x) => x.el === k.el && x.el.isConnected);
+  const o = g?.options.find((x) => x.k === k.key);
+  if (!g || !o) return `Variant ${k.key} is not on the page now. Try again, or choose another`.slice(0, 80);
+  if (o.label !== k.label) return `Variant ${k.key} was replaced meanwhile. Press esc and choose again`.slice(0, 80);
+  if (Saved.stateOf(g.id).choice !== k.key) {
+    Saved.stateOf(g.id).choice = k.key;
+    Saved.save();
+  }
+  return "";
+}
+
+/** The Keep button's words are about one group, and what is selected now is not in it. */
+export const keepMoved = () => !!V.keeping && !S.sel.every((el) => V.keeping.el.contains(el));
 
 /** After every draw while a /keep note is open or on its way: once it was sent, what was starred
  *  and removed is forgotten as the group leaves the page. A note closed with Esc keeps it all. */
 function followKeep() {
   const k = V.keeping;
   if (!k) return;
+  followWrapper(k);
   if (S.pending) k.sent = true;
   else if (S.card) k.sent = false; // (still being written, or refused and open again)
   else {
@@ -326,8 +370,10 @@ function pinned(g) {
   return g.options.filter((o) => o.k !== "0" && Saved.isStarred(g, o.k)).map((o) => o.k);
 }
 
-function moreVariants(g) {
+function moreVariants(was) {
   if (S.pending || S.card || Notes.hasDraft()) return;
+  const g = fresh(was);
+  if (!g) return active();
   const pins = pinned(g);
   const count = 5 - pins.length;
   if (count < 1) return;

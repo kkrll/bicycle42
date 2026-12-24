@@ -305,6 +305,12 @@ computer displaying the page. See [local timing logs](app/README.md#how-long-var
 
 Use **★ Favourites** in Compare to narrow the view to the options you starred.
 
+You can decide while the agent is still working. Sending **Keep** or clicking **+N**
+asks Bicycle42 to stop the generation for that group and run your request next.
+The agent keeps the files already written so it can work from the option you saw.
+Opening or cancelling a Keep note, closing Compare, starring and removing options
+all leave generation running.
+
 ### Code Mode for local and SSH agents
 
 ACP agents that support stdio MCP get a Bicycle42 tool called `execute`. It runs
@@ -312,9 +318,10 @@ short JavaScript programs in a QuickJS sandbox on the computer displaying the pa
 For an SSH agent, the existing helper carries requests and replies over the same SSH
 connection. There’s no additional sign-in, plugin or network port to configure.
 
-With this tool, `/variants` asks the agent to check rendered options for
-overflow after the last save and fix problems in its new designs. If you close
-Compare during generation, the check leaves it closed.
+With this tool, `/variants` asks for a quick check of the live options after the
+last save and a brief reply. If you close Compare during generation, the check
+leaves it closed. On `/keep`, the agent removes temporary alternatives and checks
+the chosen version for layout and interaction issues.
 `/show-states` and `/knobs` ask it to check the states and controls it creates
 and restore your previous choices. `/layout` asks for checks at 320, 390, 768
 and 1440 CSS pixels. `/mobile` focuses on the two narrower widths. Agents

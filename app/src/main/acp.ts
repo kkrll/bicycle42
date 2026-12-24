@@ -81,8 +81,8 @@ export type Transport = {
   stream: Stream
   /** Resolves with why it ended, once it has. */
   exited: Promise<string>
-  /** Ends it, and whatever it started. */
-  kill(): void
+  /** Ends it, and whatever it started; a promise resolves once they are gone. */
+  kill(): void | Promise<void>
   /** Some of what it said was lost on its way (machine.Child.onGap). */
   onGap?(listener: () => void): void
 }
@@ -413,9 +413,12 @@ export function createAcp(opts: AcpOptions): Acp {
   /** `ended`: resolves with why the process ended, once it has. `ending`: the app ended it, and
    *  why (it would not stop a turn): not a crash, and that is its reason. `why`: once it has
    *  ended, the reason, for a message that was about to go to it. */
-  type Proc = { gen: number; agent: ClientContext; init: Raw; transport: Transport; started: number; ended: Promise<string>; ending?: string; why?: string }
+  type Proc = { gen: number; agent: ClientContext; init: Raw; transport: Transport; started: number; ended: Promise<string>; ending?: string; keepQueue?: true; why?: string }
   let proc: Proc | undefined
   let starting: Promise<Proc> | undefined
+  /** An agent that would not stop is being ended: until it is gone, with what it started, no
+   *  message goes to the next one, or two would write in the folder at once. */
+  let goingAway: Promise<unknown> | undefined
   let gen = 0
   /** The last lines the agent wrote to stderr: what it says when it fails to start. */
   let stderrTail: string[] = []
@@ -447,7 +450,7 @@ export function createAcp(opts: AcpOptions): Acp {
     const exited = child.exited.then((e) =>
       e.error ? (e.error.code === "ENOENT" ? `${program} was not found on ${machine.where}` : said(e.error)) : e.signal ? `it was ended (${e.signal})` : `it exited with code ${e.code}`,
     )
-    return { stream: ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>), exited, kill: () => void child.kill(), ...(child.onGap ? { onGap: child.onGap } : {}) }
+    return { stream: ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>), exited, kill: () => child.kill(), ...(child.onGap ? { onGap: child.onGap } : {}) }
   }
 
   /** Some of what the agent said was lost on its way here (its computer could not be reached for
@@ -580,7 +583,7 @@ export function createAcp(opts: AcpOptions): Acp {
       if (conv.attached !== p.gen && conv.running?.gen !== p.gen) continue
       if (conv.attached === p.gen) conv.attached = 0
       if (conv.running?.gen === p.gen) finish(conv, conv.running.id, { failed: why })
-      if (conv.queue.length) {
+      if (conv.queue.length && !p.keepQueue) {
         for (const q of conv.queue.splice(0)) {
           emit({ type: "inbox", session: conv.id, id: q.id, status: "cancelled" })
           drop(conv, q.id)
@@ -1777,6 +1780,7 @@ export function createAcp(opts: AcpOptions): Acp {
       const k = kept(id)
       if (!k) throw gone(id)
       const mid = input.id ?? backend.messageId()
+      if (goingAway) await goingAway
       // Sent before (a retry after a lost reply): it is not queued twice.
       if (c.running?.id === mid || c.queue.some((q) => q.id === mid)) return { id: mid }
       const q: Queued = { id: mid, text: input.text, files: input.files ?? [], mentions: input.mentions ?? [], time: Date.now() }
@@ -1799,7 +1803,8 @@ export function createAcp(opts: AcpOptions): Acp {
         save()
       }
       if (input.delivery === "steer" && steering && c.running && c.attached && (await steer(c, q))) return { id: mid }
-      c.queue.push(q)
+      if (input.first) c.queue.unshift(q)
+      else c.queue.push(q)
       queuedNow(c)
       // Something sent wakes what waited after a stop or a failure; it goes first.
       c.parked = false
@@ -1891,9 +1896,25 @@ export function createAcp(opts: AcpOptions): Acp {
       return convs.get(id)?.queue.map((q) => q.id) ?? []
     },
 
-    async stop(id) {
+    async resume(id) {
+      if (goingAway) await goingAway
       const c = convs.get(id)
+      if (!c || c.running) return
+      c.parked = false
+      void pump(c)
+    },
+
+    async stop(id, message) {
+      const c = convs.get(id)
+      if (message && c?.running?.id !== message) {
+        // Waiting still: it never goes. (Nothing is awaited between the look and the act, so a
+        // message that took its place in the meantime is never the one stopped.)
+        if (!c?.queue.some((q) => q.id === message)) return false
+        await backend.cancelQueued(id, message)
+        return true
+      }
       if (!c?.running) return false
+      if (message && c.running.cancelled) return true
       // What waits stays waiting (the controller takes it out with cancelQueued); nothing of it
       // starts while the run winds down.
       c.parked = true
@@ -1908,14 +1929,20 @@ export function createAcp(opts: AcpOptions): Acp {
       // so is the agent's process (nothing else stops what it is doing); it is started again.
       // The while counts only once its computer can be reached (the cancel waits there until it
       // is): an agent out of reach is not one that would not stop.
-      upTimer(timing.stopGrace, () => {
+      const giveUp = () => {
         if (c.running !== running || proc !== p) return
+        // Stopped to make room for another note, not by the reviewer: the other conversations of
+        // the process are not ended for it. It is ended once they are done.
+        if (message && (pumping.size || [...convs.values()].some((o) => o !== c && o.running?.gen === p.gen))) return void upTimer(timing.stopGrace, giveUp)
         const why = `${name} did not stop when asked, so it was ended and started again`
-        finish(c, running.id, { interrupted: true })
         log("warn", why)
         p.ending = why
-        p.transport.kill()
-      })
+        if (message) p.keepQueue = true
+        const gone = Promise.all([p.ended, p.transport.kill()]).finally(() => goingAway === gone && (goingAway = undefined))
+        goingAway = gone
+        finish(c, running.id, { interrupted: true })
+      }
+      upTimer(timing.stopGrace, giveUp)
       await (p.agent.notify as (m: string, params: unknown) => Promise<void>)("session/cancel", { sessionId: id }).catch((err) => warn("Could not cancel", said(err)))
       return true
     },
