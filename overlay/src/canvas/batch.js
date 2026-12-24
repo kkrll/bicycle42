@@ -1,5 +1,6 @@
 import { draftChanged } from "../draft.js";
 import { C, EMPTY, MAX_EDITS, newBatch } from "./state.js";
+import { ownDecl } from "./css.js";
 import { stampOf } from "./stamps.js";
 import { applyAll } from "./apply.js";
 import { flash, hush } from "./bar.js";
@@ -13,6 +14,11 @@ function prune(B) {
   for (const rs in B.els) {
     const e = B.els[rs];
     if (e.cls && e.cls.to === (e.cls.from ?? "")) delete e.cls;
+    // What a script set and the reviewer changed or deleted since is theirs now (script-edits.js).
+    if (e.code) {
+      for (const p in e.code) if (!ownDecl(e.css, p, e.code[p])) delete e.code[p];
+      if (!Object.keys(e.code).length) delete e.code;
+    }
     if (!e.css.trim() && !e.cls) delete B.els[rs];
   }
 }

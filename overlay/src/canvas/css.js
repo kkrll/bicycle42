@@ -128,3 +128,33 @@ export function setDecl(css, prop, value) {
   return `${t ? `${/[;}]$/.test(t) ? t : `${t};`}\n` : ""}${prop}: ${value};`;
 }
 
+// ── a script's own declarations (script-edits.js) ───────────────────────────────────────────
+/** Where `prop: value` is declared at the top level just so (the last one), or null. */
+export function ownDecl(css, prop, value) {
+  const decl = `${prop}: ${value}`;
+  let hit = null;
+  for (const g of scanCss(css).segs) {
+    if (g.depth || g.head || g.text !== decl) continue;
+    // (a comment before it is part of the segment, and the reviewer's)
+    const at = css.slice(g.s, g.e).lastIndexOf(decl);
+    if (at >= 0) hit = { s: g.s + at, e: g.s + at + decl.length };
+  }
+  return hit;
+}
+
+/** `css` with `prop: value` as its last declaration, whatever else declares it. Null when it
+ *  would not be one there: the text before it ends in an open comment, string or bracket. */
+export function addOwn(css, prop, value) {
+  const t = css.replace(/\s+$/, "");
+  if (t.endsWith("\\")) return null;
+  const out = `${t ? `${/[;}]$/.test(t) ? t : `${t};`}\n` : ""}${prop}: ${value};`;
+  return ownDecl(out, prop, value)?.e === out.length - 1 ? out : null;
+}
+
+/** `css` without its `prop: value`; as it is when it has none. */
+export function dropOwn(css, prop, value) {
+  const at = value === undefined ? null : ownDecl(css, prop, value);
+  if (!at) return css;
+  const head = css.slice(0, at.s).replace(/\s+$/, ""), rest = css.slice(at.e).replace(/^\s*;/, "");
+  return head ? head + rest : rest.replace(/^\s+/, "");
+}

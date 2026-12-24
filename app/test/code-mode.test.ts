@@ -170,12 +170,28 @@ test("one script can tune a knob, check the selection and switch a state", async
   ])
 })
 
+test("Canvas scripts preview, inspect and reset only the current selection", async () => {
+  const { result, commands } = await run(`
+    await b42.canvas.set("padding", "16px", "#other")
+    const changes = await b42.canvas.diff()
+    await b42.canvas.reset()
+    return changes
+  `, c => c.op === "canvas.diff" ? { changed: true } : null)
+  assert.deepEqual(result, { changed: true })
+  assert.deepEqual(commands, [
+    { op: "canvas.set", key: "padding", value: "16px" },
+    { op: "canvas.diff" }, { op: "canvas.reset" },
+  ])
+})
+
 test("bad control values and unsupported operations do not reach the overlay", async () => {
   const { result, commands } = await run(`
     const {knobs, canvas, states} = b42
     const bad = [
       () => knobs.set("x"), () => knobs.set("x", NaN), () => knobs.set("x", Infinity),
       () => knobs.set("x", {}), () => knobs.set("x", "a".repeat(201)), () => knobs.reset([]),
+      () => canvas.set("padding"), () => canvas.set("padding", 2), () => canvas.set("", "8px"),
+      () => canvas.set("padding", "x".repeat(201)), () => canvas.set("padding", {}),
       () => canvas.styles(null), () => canvas.styles(""), () => canvas.edit(),
       () => states.remove("1"), () => states.inspect(), () => states.show(1)
     ]

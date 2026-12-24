@@ -16,7 +16,7 @@ import { isMainThread, parentPort, Worker, workerData, type MessagePort } from "
 import { readCommand, type VariantCommand } from "./code-command"
 export type { VariantCommand } from "./code-command"
 
-export const CODE_MODE_HELP = `Run a short JavaScript script against the page open in Bicycle42. Inspect the selection or control existing previews. No files are edited. The code is the body of an async function: use await, and return a JSON value.
+export const CODE_MODE_HELP = `Run a short JavaScript script against the page open in Bicycle42. Inspect or style the selection and control existing previews. No files are edited. The code is the body of an async function: use await, and return a JSON value.
 
 b42.variants (all async; group may be left out when the page has one group):
   groups()                          the groups on the page
@@ -26,12 +26,15 @@ b42.variants (all async; group may be left out when the page has one group):
   remove(key, group?)               take it out of the choice
   restore(key, group?)              bring a removed one back
   undo(group?)                      undo the last change
-  inspect(key, group?)              details of one variant
+  inspect(key, group?)              details including rect, rendered and overflow
   compare(value = true, group?)     open the side-by-side view, or close it with false
 
 b42.states for /show-states: groups(), list(group?), show(key, group?), inspect(key, group?). Keys are strings. Show "0" for the live instance.
 b42.knobs for /knobs: groups(), list(group?), set(key, value, group?), reset(group?). List controls before setting them. Use a number for a range, boolean for a toggle, string for a choice or colour. Reset restores the whole group.
-b42.canvas (read only): selection() returns the reviewer's selection or null. measure() returns geometry and overflow. styles(property?) returns computed design styles. Each result has elements[], with rect.{x,y,w,h} for geometry or styles[property] for CSS. Requires a current selection in Edit or Annotate.
+For variants and states, inspect reports overflow.x and .y in CSS pixels beyond the root's client box, plus overflowX/Y policies. Hidden options and roots without a scroll box have overflow: null. Measure while shown or comparing. Scrolling can be intentional.
+b42.canvas: selection() returns the reviewer's selection or null. measure() returns geometry and overflow. styles(property?) returns computed design styles. Each result has elements[], with rect.{x,y,w,h} for geometry or styles[property] for CSS. Requires a current selection in Edit or Annotate.
+In Edit only (selection().mode is "canvas"), b42.canvas.set(property, value) previews one property on up to 20 selected elements, e.g. await b42.canvas.set("padding", "16px"). Use short CSS strings for sizing, spacing, flex/grid, type, color, borders, shadows or opacity. No URLs or selectors.
+b42.canvas.diff() returns elements[].changes[] with property, value and computed from/to. reset() reverts all Code Mode previews on the current selection. Both report elsewhere (number of other elements with previews). Check the selection before changing it. Leave sending edits to the reviewer.
 
 Example:
   const all = await b42.variants.list()
@@ -197,6 +200,9 @@ const PRELUDE = `(send) => {
   const canvas = Object.freeze({
     selection: () => call("canvas.selection"),
     measure: () => call("canvas.measure"),
+    set: (property, value) => call("canvas.set", property, value),
+    diff: () => call("canvas.diff"),
+    reset: () => call("canvas.reset"),
     styles: (property) => call("canvas.styles", property),
   })
   Object.defineProperty(globalThis, "b42", { value: Object.freeze({ variants, states, knobs, canvas }), enumerable: true })

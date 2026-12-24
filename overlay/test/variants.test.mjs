@@ -103,6 +103,25 @@ test("commands list, show, star, remove, restore and undo, at once", async () =>
   await page.close();
 });
 
+test("inspect distinguishes hidden options from rendered overflow without changing the choice", async () => {
+  const { page, f } = await open();
+  await f.evaluate(() => {
+    const el = document.querySelector('#hero [data-b42-variant="1"]');
+    el.style.cssText = "width: 100px; padding: 0; border: 0; overflow: hidden";
+    el.innerHTML = '<span style="display:block;width:140px">Too wide</span>';
+  });
+  const inspect = () => cmd(f, { op: "inspect", key: "1" });
+  assert.equal((await inspect()).overflow, null);
+  assert.equal(await shown(f), "0");
+  await cmd(f, { op: "compare" });
+  const result = await inspect();
+  assert.equal(result.rendered, true);
+  assert.equal(result.overflow.x, 40);
+  assert.equal(result.overflow.overflowX, "hidden");
+  assert.equal(result.selected, false);
+  await page.close();
+});
+
 test("what cannot be done throws", async () => {
   const { page, f } = await open();
   await cmd(f, { op: "remove", key: "3" });
@@ -252,6 +271,41 @@ test("the prompts ask for ids that occur once", () => {
   const round = notePrompt({ id: "x", text: "t", template: "variant-round", targets: [], strokes: [], viewport: { w: 1, h: 1 } }, 1, {});
   assert.match(round, /Replace only the other options/);
   assert.match(round, /element id may occur only once/);
+});
+
+const promptOf = (more) => notePrompt({ id: "x", text: "t", targets: [], strokes: [], viewport: { w: 1, h: 1 }, ...more }, 1, {});
+const checkOf = (more) => promptOf(more).split("\n").find((l) => l.startsWith("Live check: ")) ?? "";
+
+test("the live check: which notes ask for it, what each may call, and what to do without the tool", () => {
+  const variants = checkOf({ template: "variants" });
+  assert.match(variants, /b42\.variants\.compare\(true, group\)/);
+  assert.match(variants, /never call star, remove, restore, undo/i);
+  assert.match(variants, /b42\.variants\.inspect\(key, group\)/);
+  assert.equal(checkOf({ template: "variant-round" }), variants);
+
+  const states = checkOf({ template: "show-states" });
+  assert.match(states, /b42\.states\.list\(group\)/);
+  assert.doesNotMatch(states, /b42\.variants|compare\(/); // (the page refuses to compare states)
+
+  const knobs = checkOf({ template: "knobs" });
+  assert.match(knobs, /set every knob back to the value you noted\. Never call reset/);
+
+  for (const template of ["layout", "polish", "tidy"]) assert.match(checkOf({ template }), /only if selection\(\) said previewing: false and diff\(\) showed no changes/);
+  const edits = checkOf({ edits: [{ kind: "hide", selector: "#a", label: "A" }] });
+  assert.match(edits, /Never call b42\.canvas\.set or reset here/);
+
+  for (const check of [variants, states, knobs, edits]) {
+    assert.match(check, /if you have Bicycle42's execute tool/);
+    assert.match(check, /finish the task all the same/);
+    assert.match(check, /never report a check you did not make/);
+  }
+  // What inspect cannot see is not taken for a fit.
+  for (const check of [variants, states]) assert.match(check, /null means not measured, and content clipped deeper inside is not counted/);
+  assert.match(knobs, /b42\.canvas\.measure\(\) gives overflow only when/); // (knobs have no inspect)
+
+  // Nothing is made to look at by these, or by a plain note. The check is the last line, after the reviewer's words.
+  for (const template of ["keep", "bake", "done", "grade", "explain", undefined]) assert.equal(checkOf({ template }), "");
+  assert.match(promptOf({ template: "variants" }).split("\n").at(-1), /^Live check: /);
 });
 
 test("/show-states commands only address state groups alongside ordinary variants", async () => {

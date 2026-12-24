@@ -302,12 +302,24 @@ short JavaScript programs in a QuickJS sandbox on the computer displaying the pa
 For an SSH agent, the existing helper carries requests and replies over the same SSH
 connection. There’s no additional sign-in, plugin or network port to configure.
 
+With this tool, `/variants` asks the agent to check each rendered option for
+overflow, fix problems in its new designs and open the interactive comparison.
+`/show-states` and `/knobs` ask it to check the states and controls it creates
+and restore your previous choices. Agents without the tool can still use the
+same slash commands.
+
 | Ask the agent | What it can use |
 | --- | --- |
 | “Star the editorial variant and compare it with the original.” | `b42.variants` lists, inspects, selects, stars, discards, restores and compares options. |
 | “Show the empty state of the feed.” | `b42.states` lists and switches the instances created by `/show-states`. Key `"0"` returns to the live instance. |
 | “Set blur to 12 and turn off glow.” | `b42.knobs` lists, sets and resets existing controls from `/knobs`. Values update in the panel and on the page. |
 | “What’s clipping the selected card?” | `b42.canvas` reads the current selection in Edit or Annotate, its measurements and computed styles. |
+| “Try a little more space inside this card.” | In Edit, `b42.canvas.set("padding", "16px")` previews a change on the selection. `diff()` shows changes and `reset()` reverts the preview. |
+
+Canvas previews join your unsent edits. You can undo them in Edit and review them
+before sending. The agent can style up to 20 selected elements at once. Its
+`reset()` removes only Code Mode previews on the current selection and leaves
+your own edits in place.
 
 For example, after `/knobs` the agent can look for a control by name and preview a change.
 

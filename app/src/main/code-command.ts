@@ -3,7 +3,7 @@
 export type VariantCommand = { op: string; group?: string; key?: string; value?: boolean | string | number }
 
 const MAX_NAME = 200
-const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" }> = {
+const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "css" }> = {
   groups: {},
   list: {},
   show: { key: true },
@@ -23,6 +23,9 @@ const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" }> 
   "knobs.reset": {},
   "canvas.selection": {},
   "canvas.measure": {},
+  "canvas.set": { key: true, value: "css" },
+  "canvas.diff": {},
+  "canvas.reset": {},
   "canvas.styles": { key: "optional" },
 }
 
@@ -33,7 +36,7 @@ export function readCommand(body: string): VariantCommand {
   if (typeof op !== "string" || !Object.hasOwn(NEEDS, op)) throw new Error("There is no such command.")
   const needs = NEEDS[op]!
   const method = op.includes(".") ? op : `variants.${op}`
-  const name = (field: "key" | "group") => {
+  const name = (field: "key" | "group" | "value") => {
     const v = raw[field]
     if (typeof v !== "string" || !v || v.length > MAX_NAME)
       throw new Error(`b42.${method}: ${field} must be a text of 1 to ${MAX_NAME} characters.`)
@@ -41,7 +44,8 @@ export function readCommand(body: string): VariantCommand {
   }
   const command: VariantCommand = { op }
   if (needs.key === true || (needs.key === "optional" && raw.key !== undefined)) command.key = name("key")
-  if (needs.value === "knob") {
+  if (needs.value === "css") command.value = name("value")
+  else if (needs.value === "knob") {
     const v = raw.value
     if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= MAX_NAME))
       command.value = v

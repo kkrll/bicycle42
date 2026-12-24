@@ -1,4 +1,5 @@
-// b42.canvas (src/canvas/command.js): what a host's script may read of the reviewer's selection.
+// b42.canvas (src/canvas/command.js): what a host's script may read of the reviewer's selection,
+// and the styles it may preview on it (script-css.js, script-edits.js).
 // Asked as the host asks, through window.__b42.variantCommand, of a selection made with the pointer.
 // CHROMIUM=/path/to/chrome overrides the browser. Run: node --test test/canvas-command.test.mjs
 import { test, before, after } from "node:test";
@@ -58,13 +59,13 @@ async function click(page, f, sel, options) {
   await frames(f);
 }
 /** What the command gives, as the host gets it (JSON), or { error }. */
-const ask = async (f, op, key) => JSON.parse(await f.evaluate(([op, key]) => {
+const ask = async (f, op, key, value) => JSON.parse(await f.evaluate(([op, key, value]) => {
   try {
-    return JSON.stringify(window.__b42.variantCommand({ op: `canvas.${op}`, ...(key === null ? {} : { key }) }));
+    return JSON.stringify(window.__b42.variantCommand({ op: `canvas.${op}`, ...(key === null ? {} : { key }), ...(value === null ? {} : { value }) }));
   } catch (err) {
     return JSON.stringify({ error: err.message });
   }
-}, [op, key ?? null]));
+}, [op, key ?? null, value ?? null]));
 
 const ROW = `<div id="row" style="display:flex;gap:16px;padding:10px;width:400px">
   <div id="a" class="card one" style="width:100px;height:50px;padding:4px 8px;border:2px solid red">A</div>
@@ -209,4 +210,274 @@ test("an edit on show is said to be one, and the answers are bounded", async () 
   await click(many.page, many.f, "#p5");
   assert.equal((await ask(many.f, "selection")).previewing, true);
   await many.page.close();
+});
+
+// ── set, diff, reset ────────────────────────────────────────────────────────────────────────
+const style = (f, sel, prop) => f.evaluate(([s, p]) => getComputedStyle(document.querySelector(s)).getPropertyValue(p), [sel, prop]);
+const act = (page, a) => page.evaluate((x) => window.__harness.act("canvas", x), a);
+const view = (page) => page.evaluate(() => window.__harness.panel.filter((m) => m.panel === "canvas" && m.view).at(-1).view);
+const notes = (page) => page.evaluate(() => window.__harness.notes.length);
+/** The same page with its inline styles in a stylesheet: a preview, being one too, does not beat
+ *  an inline style (nor does the reviewer's own edit). */
+const styled = (html) => {
+  let css = "";
+  const out = html.replace(/id="(\w+)"([^>]*?) style="([^"]*)"/g, (_, id, rest, text) => ((css += `#${id} { ${text} }\n`), `id="${id}"${rest}`));
+  return `<style>${css}</style>${out}`;
+};
+/** The host draws the inspector: its acts are the reviewer's hands. */
+async function openHosted(html) {
+  const { page, f } = await open(styled(html));
+  await page.evaluate(() => window.__harness.hostDocks(["canvas"]));
+  await page.waitForFunction(() => window.__harness.panel.some((m) => m.panel === "canvas" && m.view));
+  return { page, f };
+}
+/** What the reviewer types in Element styles, up to its undo step. */
+async function type(page, f, css) {
+  await act(page, { type: "text", field: "css", text: css, id: (await view(page)).sel.id });
+  await act(page, { type: "commit" });
+  await frames(f);
+}
+
+test("set: the selection only, as an unsent edit in the inspector; undo and redo are the reviewer's", async () => {
+  const { page, f } = await openHosted(ROW);
+  assert.match((await ask(f, "set", "color", "red")).error, /Nothing is selected in Edit/);
+  assert.match((await ask(f, "diff")).error, /Nothing is selected in Edit/);
+  await click(page, f, "#b");
+  const inline = await f.evaluate(() => document.getElementById("test").innerHTML);
+  assert.deepEqual(await ask(f, "set", "paddingTop", " 12px "), {
+    mode: "canvas", count: 1, previewing: true, unsent: 1, elsewhere: 0, property: "padding-top", value: "12px", changed: true,
+    elements: [{ selector: "#b", tag: "div", from: "16px", to: "12px" }],
+  });
+  assert.equal((await ask(f, "set", "color", "rgb(1 2 3 / 50%)")).unsent, 1, "one element, one edit");
+  assert.equal(await style(f, "#a", "color"), await style(f, "#c", "color"), "the ones beside it are as they were");
+  assert.equal(await f.evaluate(() => document.getElementById("test").innerHTML), inline, "nothing is written on the page's elements");
+  await frames(f);
+  const v = await view(page);
+  assert.equal(v.css.text, "padding-top: 12px;\ncolor: rgb(1 2 3 / 50%);");
+  assert.deepEqual([v.css.error, v.batch.edits, v.batch.undo], ["", 1, true]);
+  assert.deepEqual((await ask(f, "diff")).elements, [{ selector: "#b", tag: "div", changes: [
+    { property: "padding-top", value: "12px", from: "16px", to: "12px" },
+    { property: "color", value: "rgb(1 2 3 / 50%)", from: "rgb(28, 28, 30)", to: "rgba(1, 2, 3, 0.5)" },
+  ] }]);
+  // the same again is no step
+  assert.equal((await ask(f, "set", "color", "rgb(1 2 3 / 50%)")).changed, false);
+  await act(page, { type: "undo" });
+  assert.equal(await style(f, "#b", "color"), "rgb(28, 28, 30)");
+  assert.deepEqual((await ask(f, "diff")).elements[0].changes.map((c) => c.property), ["padding-top"]);
+  await act(page, { type: "redo" });
+  assert.equal((await ask(f, "diff")).elements[0].changes.length, 2);
+  assert.equal(await notes(page), 0, "nothing is sent");
+  await page.close();
+});
+
+test("reset takes out what scripts set and leaves the reviewer's edits; it is an undo step too", async () => {
+  const { page, f } = await openHosted(ROW);
+  await click(page, f, "#b");
+  const theirs = "/* mine */ padding: 4px; color: blue";
+  await type(page, f, theirs);
+  await ask(f, "set", "padding", "20px");
+  await ask(f, "set", "padding", "24px");
+  const { elements: [el] } = await ask(f, "set", "width", "150px");
+  assert.deepEqual([el.from, el.to], ["100px", "150px"]);
+  const d = (await ask(f, "diff")).elements[0].changes;
+  assert.deepEqual(d.map((c) => [c.property, c.from, c.to]), [["padding", "4px", "24px"], ["width", "100px", "150px"]], "from: with the reviewer's edit on");
+  await frames(f);
+  assert.equal((await view(page)).css.text, `${theirs};\npadding: 24px;\nwidth: 150px;`, "added after what they wrote, once");
+
+  const r = await ask(f, "reset");
+  assert.deepEqual([r.changed, r.unsent, r.elements], [true, 1, [{ selector: "#b", tag: "div", removed: ["padding", "width"] }]]);
+  await frames(f);
+  assert.equal((await view(page)).css.text, `${theirs};`);
+  assert.equal(await style(f, "#b", "padding-top"), "4px");
+  const again = await ask(f, "reset");
+  assert.deepEqual([again.changed, again.elements[0].removed], [false, []]);
+  await act(page, { type: "undo" });
+  assert.deepEqual([await style(f, "#b", "padding-top"), await style(f, "#b", "width")], ["24px", "150px"]);
+  await page.close();
+});
+
+test("a declaration the reviewer changed after a script set it is theirs: reset leaves it", async () => {
+  const { page, f } = await openHosted(ROW);
+  await click(page, f, "#b");
+  await ask(f, "set", "width", "150px");
+  await ask(f, "set", "height", "70px");
+  await frames(f);
+  const id = (await view(page)).sel.id;
+  await act(page, { type: "value", id, prop: "width", value: "180px" });
+  assert.deepEqual((await ask(f, "diff")).elements[0].changes.map((c) => c.property), ["height"]);
+  await ask(f, "reset");
+  assert.deepEqual([await style(f, "#b", "width"), await style(f, "#b", "height")], ["180px", "50px"]);
+  await page.close();
+});
+
+test("diff and reset are of the selection: what was set on another element is counted, and stays", async () => {
+  const { page, f } = await openHosted(ROW);
+  await click(page, f, "#a");
+  await ask(f, "set", "opacity", "0.5");
+  await click(page, f, "#b");
+  const d = await ask(f, "diff");
+  assert.deepEqual([d.elsewhere, d.unsent, d.elements], [1, 1, [{ selector: "#b", tag: "div", changes: [] }]]);
+  assert.equal((await ask(f, "reset")).changed, false);
+  assert.equal(await style(f, "#a", "opacity"), "0.5");
+  // a range: every one of it, in one step
+  await click(page, f, "#c", { shift: true });
+  const s = await ask(f, "set", "width", "80px");
+  assert.deepEqual(s.elements.map((e) => [e.selector, e.from, e.to]), [["#b", "100px", "80px"], ["#c", "60px", "80px"]]);
+  await act(page, { type: "undo" });
+  assert.deepEqual([await style(f, "#b", "width"), await style(f, "#c", "width"), await style(f, "#a", "opacity")], ["100px", "60px", "0.5"]);
+  await page.close();
+});
+
+test("set takes one plain value of a property that loads nothing; a refused one changes nothing", async () => {
+  const { page, f } = await open(`<style>#t { width: 200px; height: 80px; --space-40000: 12px; --pic: url(https://example.com/x.png); }</style><div id="t">T</div>`);
+  const asked = [];
+  page.on("request", (r) => asked.push(r.url()));
+  await click(page, f, "#t");
+  for (const key of ["background", "background-image", "filter", "mask", "content", "cursor", "position", "z-index", "transform", "transition", "animation",
+    "font", "font-family", "all", "--space-40000", "color;x", "#t", "__proto__", "constructor", "", "x".repeat(300)])
+    assert.match((await ask(f, "set", key, "initial")).error, /^set: /, key.slice(0, 20));
+  for (const [key, v] of [
+    ["color", "red; background: url(https://example.com/x)"], ["color", "red } body { color: red"], ["color", "red !important"], ["color", "re\\64"],
+    ["color", "red /* x"], ["color", "red\n"+"blue"], ["color", "nope"], ["color", "12px"], ["color", ""], ["color", `rgb(${"1".repeat(300)})`],
+    ["background-color", "url(https://example.com/x)"], ["background-color", "image-set(x)"], ["background-color", "var(--pic)"], ["color", "attr(title)"],
+    ["width", "env(x)"], ["width", "var(--nope)"], ["width", "var(--nope, 10px)"], ["width", "10001px"], ["width", "1e9px"], ["width", "12"], ["width", 12],
+    ["grid-template-columns", "repeat(500, 1fr)"], ["display", "none"],
+  ]) assert.match((await ask(f, "set", key, v)).error, /^set: /, `${key}: ${String(v).slice(0, 40)}`);
+  assert.match((await ask(f, "diff", "color")).error, /takes no property/);
+  assert.match((await ask(f, "reset", undefined, "x")).error, /takes no value/);
+  const none = await ask(f, "diff");
+  assert.deepEqual([none.previewing, none.unsent], [false, 0]);
+
+  for (const [key, v, to] of [["padding-left", "var(--space-40000)", "12px"], ["width", "calc(100px + 2 * var(--space-40000))", "124px"], ["color", "#123456", "rgb(18, 52, 86)"],
+    ["background-color", "color-mix(in srgb, red, blue 50%)", null], ["border-radius", "8px / 4px", "8px / 4px"], ["box-shadow", "0 2px 8px rgba(0, 0, 0, 0.2)", null],
+    ["display", "grid", "grid"], ["grid-template-columns", "repeat(2, minmax(0, 1fr))", null], ["aspectRatio", "16 / 9", "16 / 9"]]) {
+    const s = await ask(f, "set", key, v);
+    assert.equal(s.error, undefined, `${key}: ${v}`);
+    if (to) assert.equal(s.elements[0].to, to, key);
+  }
+  assert.deepEqual(asked, []);
+  await page.close();
+});
+
+test("set and diff read where a value ends, not the start of the page's transition to it", async () => {
+  const { page, f } = await open(styled(`<div id="t" style="width:100px;height:60px;transition:width 5s"></div>`));
+  await click(page, f, "#t");
+  const s = await ask(f, "set", "width", "300px");
+  assert.deepEqual([s.elements[0].from, s.elements[0].to], ["100px", "300px"]);
+  const [c] = (await ask(f, "diff")).elements[0].changes;
+  assert.deepEqual([c.from, c.to], ["100px", "300px"]);
+  assert.equal(await style(f, "#t", "width"), "300px");
+  assert.match(await style(f, "#t", "transition"), /^width 5s/, "the page's transition is back");
+  await page.close();
+});
+
+test("diff leaves the page scrolled where it was", async () => {
+  const { page, f } = await open(styled(`<div id="t" style="width:100px;height:60px"></div>`));
+  await click(page, f, "#t");
+  await ask(f, "set", "height", "3000px");
+  await f.evaluate(() => window.scrollTo(0, 1500));
+  assert.equal(await f.evaluate(() => window.scrollY), 1500);
+  assert.equal((await ask(f, "diff")).elements[0].changes[0].from, "60px");
+  assert.equal(await f.evaluate(() => window.scrollY), 1500);
+  await page.close();
+});
+
+test("while the reviewer types, or has left a declaration unfinished, a script waits", async () => {
+  const { page, f } = await openHosted(ROW);
+  await click(page, f, "#b");
+  const id = (await view(page)).sel.id;
+  await act(page, { type: "text", field: "css", text: "color: gre", id, hold: true });
+  for (const [op, ...a] of [["set", "width", "10px"], ["diff"], ["reset"]]) assert.match((await ask(f, op, ...a)).error, /reviewer is editing/, op);
+  for (const css of ["color: red; /* open", "width: calc(10px", "&:hover { color: red", "color: 'x"]) {
+    await type(page, f, css);
+    assert.match((await ask(f, "set", "width", "10px")).error, /unfinished/, css);
+    assert.equal((await view(page)).css.text, css);
+  }
+  await type(page, f, "color: red");
+  assert.equal((await ask(f, "set", "width", "90px")).elements[0].to, "90px");
+  await page.close();
+});
+
+test("the limit of edits holds, and a refused set leaves the batch and its history alone", async () => {
+  const { page, f } = await openHosted(Array.from({ length: 45 }, (_, i) => `<p id="p${i}" style="margin:0;height:12px;width:300px"></p>`).join(""));
+  await click(page, f, "#p0");
+  await click(page, f, "#p24", { shift: true });
+  assert.match((await ask(f, "set", "width", "200px")).error, /20 selected elements/);
+  for (const [a, b] of [[0, 19], [20, 38]]) {
+    await page.keyboard.press("Escape");
+    await click(page, f, `#p${a}`);
+    await click(page, f, `#p${b}`, { shift: true });
+    assert.equal((await ask(f, "set", "width", "200px")).count, b - a + 1);
+  }
+  await page.keyboard.press("Escape");
+  await click(page, f, "#p39");
+  await click(page, f, "#p42", { shift: true }); // (not the one next to it: the selection's own handle is there)
+  const over = await ask(f, "set", "width", "200px");
+  assert.match(String(over.error), /40 edits is the limit/, JSON.stringify(over));
+  assert.deepEqual([await style(f, "#p39", "width"), (await ask(f, "diff")).unsent], ["300px", 39]);
+  await page.close();
+});
+
+test("what a script set is still its own after a reload, and goes with the batch only when the reviewer sends", async () => {
+  // (the harness's own page, not one put in by the test: that would be gone after the reload)
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.goto(`${base}/?delay=150&page=canvas`);
+  const ready = async () => {
+    await page.waitForFunction(() => document.getElementById("page").contentWindow?.__b42);
+    const f = page.frames().find((fr) => fr.url().endsWith("/harness/canvas.html"));
+    await f.waitForFunction(() => document.documentElement.hasAttribute("data-b42-review"));
+    return f;
+  };
+  let f = await ready();
+  await page.evaluate(() => window.__harness.hostDocks(["canvas"]));
+  await f.evaluate(() => window.__b42.receive({ type: "mode", mode: "canvas" }));
+  await frames(f);
+  const CARD = "#plans article:nth-of-type(2)";
+  await click(page, f, CARD);
+  await ask(f, "set", "padding", "30px");
+  await page.waitForFunction(() => Object.keys(window.__harness.draft?.edits?.els ?? {}).length === 1);
+  await f.evaluate(() => location.reload()).catch(() => {});
+  await page.waitForTimeout(300);
+  f = await ready();
+  await f.waitForFunction((s) => getComputedStyle(document.querySelector(s)).paddingTop === "30px", CARD);
+  await frames(f);
+  await click(page, f, CARD);
+  assert.deepEqual((await ask(f, "diff")).elements[0].changes.map((c) => [c.property, c.value]), [["padding", "30px"]]);
+  assert.equal(await notes(page), 0);
+  await act(page, { type: "send" });
+  await page.waitForFunction(() => window.__harness.notes.length === 1);
+  const [edit] = await page.evaluate(() => window.__harness.notes[0].edits);
+  assert.deepEqual([edit.kind, edit.css, "code" in edit], ["style", "padding: 30px;", false]);
+  assert.ok(edit.changes.some((c) => c.prop === "padding" && c.to === "30px"));
+  await page.close();
+});
+
+test("in a same-origin frame a style is previewed on the frame's element", async () => {
+  const { page, f } = await open(`<iframe id="fr" style="border:0;margin:30px;width:300px;height:200px" srcdoc="<style>body{margin:0}#in{margin:20px;width:100px;height:40px}</style><p id='in'></p>"></iframe>`);
+  await page.waitForFunction(() => document.getElementById("page").contentDocument.getElementById("fr").contentDocument?.getElementById("in"));
+  const b = await f.locator("#fr").boundingBox();
+  await page.mouse.click(b.x + 40, b.y + 40);
+  await frames(f);
+  const s = await ask(f, "set", "width", "150px");
+  assert.deepEqual(s.elements, [{ selector: "#fr >>> #in", tag: "p", from: "100px", to: "150px" }]);
+  assert.equal((await ask(f, "diff")).elements[0].changes[0].from, "100px");
+  assert.deepEqual((await ask(f, "reset")).elements[0].removed, ["width"]);
+  assert.equal(await f.evaluate(() => { const d = document.getElementById("fr").contentDocument; return d.defaultView.getComputedStyle(d.getElementById("in")).width; }), "100px");
+  await page.close();
+});
+
+test("a note in progress is read, not styled", async () => {
+  const { page, f } = await open(ROW, "notes");
+  await click(page, f, "#a");
+  assert.equal((await ask(f, "selection")).mode, "notes");
+  assert.match((await ask(f, "set", "color", "red")).error, /in Edit/);
+  await page.close();
+});
+
+test("a page's inline style wins, as over the reviewer's own edit: the answer says nothing moved", async () => {
+  const { page, f } = await open(ROW);
+  await click(page, f, "#b");
+  const [el] = (await ask(f, "set", "width", "150px")).elements;
+  assert.deepEqual([el.from, el.to], ["100px", "100px"]);
+  await page.close();
 });

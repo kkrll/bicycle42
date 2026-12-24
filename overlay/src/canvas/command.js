@@ -3,13 +3,17 @@ import { modeOn } from "../mode.js";
 import { bboxOf, component, docToViewRect, editSel, q, rectOf, vp } from "../page.js";
 import { S } from "../state.js";
 import { flow, SIDES } from "./select.js";
+import { writableProperty, writableValue } from "./script-css.js";
+import { assertIdle, diffOwn, ownElsewhere, resetOwn, setOwn, unsentEdits } from "./script-edits.js";
 import { C, EMPTY, num } from "./state.js";
 import { range } from "./structure.js";
 
-// ── what the host's scripts may read of the selection ───────────────────────────────────────
+// ── what the host's scripts may do with the selection ───────────────────────────────────────
 // Code Mode's b42.canvas: the element selected in edit mode, or what the note in progress is
-// about. Nothing is written, and no selector is taken: a script sees what the reviewer pointed
-// at. The page's words, its attributes' values and its addresses stay out of every answer.
+// about. No selector is taken: a script sees, and changes, what the reviewer pointed at. It can
+// only preview a style (set, diff, reset: script-edits.js), as one more unsent edit of the
+// reviewer's batch; nothing is sent from here. The page's words, its attributes' values and its
+// addresses stay out of every answer.
 const MAX_ELEMENTS = 20;
 const MAX_SELECTOR = 500;
 const MAX_VALUE = 200;
@@ -213,13 +217,40 @@ function propertyOf(key) {
   return prop;
 }
 
-/** One question about the reviewer's selection, answered at once in plain JSON.
- *  @param {{ op: string, key?: string }} command
+/** canvas.set, canvas.diff, canvas.reset: a style previewed on what is selected in Edit. */
+function preview(op, key, value) {
+  if (op !== "canvas.set" && value !== undefined) throw new Error(`${op} takes no value`);
+  const s = current();
+  if (!s || s.mode !== "canvas") throw new Error("Nothing is selected in Edit. Ask the reviewer to select an element there: a style can be previewed only on that.");
+  assertIdle();
+  const read = (el, prop) => valueOf(getComputedStyle(el), prop);
+  const answer = (more, elements) => ({
+    ...head(s), unsent: unsentEdits(), elsewhere: ownElsewhere(s.els), ...more, elements,
+  });
+  if (op === "canvas.diff") {
+    const shown = diffOwn(s.els.slice(0, MAX_ELEMENTS), read);
+    return answer({}, each(s, (el) => ({ ...who(el), changes: shown.get(el) || [] })));
+  }
+  if (op === "canvas.reset") {
+    const gone = resetOwn(s.els);
+    return answer({ changed: gone.size > 0 }, each(s, (el) => ({ ...who(el), removed: gone.get(el) || [] })));
+  }
+  if (s.els.length > MAX_ELEMENTS) throw new Error(`set: ${MAX_ELEMENTS} selected elements is the limit`);
+  const property = writableProperty(key), written = writableValue(property, value, s.els);
+  const { changed, values } = setOwn(s.els, property, written, read);
+  return answer({ property, value: written, changed }, values.map(({ el, from, to }) => ({ ...who(el), from, to })));
+}
+
+/** One question about the reviewer's selection, or one style previewed on it, answered at once in
+ *  plain JSON.
+ *  @param {{ op: string, key?: string, value?: unknown }} command
  *  @returns {any} */
 export function canvasCommand(command) {
-  const { op, key } = command || {};
-  if (!["canvas.selection", "canvas.measure", "canvas.styles"].includes(op)) throw new Error(`Unknown canvas command: ${String(op).slice(0, 40)}`);
-  if (key !== undefined && op !== "canvas.styles") throw new Error(`${op} takes no property`);
+  const { op, key, value } = command || {};
+  const writes = ["canvas.set", "canvas.diff", "canvas.reset"].includes(op);
+  if (!writes && !["canvas.selection", "canvas.measure", "canvas.styles"].includes(op)) throw new Error(`Unknown canvas command: ${String(op).slice(0, 40)}`);
+  if (key !== undefined && op !== "canvas.styles" && op !== "canvas.set") throw new Error(`${op} takes no property`);
+  if (writes) return preview(op, key, value);
   const props = key === undefined ? COMMON : [propertyOf(key)];
   return readPass(() => {
     const s = current();

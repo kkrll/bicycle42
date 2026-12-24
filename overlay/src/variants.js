@@ -163,7 +163,17 @@ export function variantCommand(command) {
   };
   if (key === undefined && (op === "show" || op === "restore")) throw new Error(`${op} needs the variant's key`);
   const o = op === "undo" || op === "compare" ? null : pick(key ?? Saved.stateOf(g.id).choice);
-  if (op === "inspect") return { ...entry(g, o), ...describe(o.el) };
+  if (op === "inspect") {
+    const el = o.el, cs = getComputedStyle(el);
+    // Hidden options have zero dimensions. Distinguish those from a measured fit.
+    const rendered = el.getClientRects().length > 0;
+    const overflow = rendered && cs.display !== "inline" ? {
+      x: Math.max(0, el.scrollWidth - el.clientWidth),
+      y: Math.max(0, el.scrollHeight - el.clientHeight),
+      overflowX: cs.overflowX, overflowY: cs.overflowY,
+    } : null;
+    return { ...entry(g, o), ...describe(el), rendered, overflow };
+  }
 
   if (g.states && op !== "show") throw new Error(op === "compare" ? whyNotCompare(g) : "These are states, not variants to choose from");
   // The picture being taken, and an open note about this group, are of what is on show.

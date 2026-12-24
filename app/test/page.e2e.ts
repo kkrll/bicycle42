@@ -698,7 +698,24 @@ async function main() {
   await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")
   await sleep(100)
 
-  // Drive the same API as Code Mode, then interact through the page, including a
+  // The local end of a remote connection runs the bundled server with Electron
+  // as Node. Check the real worker, IPC boundary and live page together.
+  const withCodeMode = async (test: (run: (code: string) => ReturnType<Client["callTool"]>) => Promise<void>) => {
+    const bridge = variantBridge(async (_cwd, command) => page.variantCommand!(command))
+    const client = new Client({ name: "page-test", version: "1" })
+    try {
+      const [mcp] = await bridge.forProject("/design")
+      await client.connect(new StdioClientTransport({
+        command: process.execPath, args: mcp!.args, env: { ELECTRON_RUN_AS_NODE: "1" },
+      }))
+      await test(code => client.callTool({ name: "execute", arguments: { code } }))
+    } finally {
+      await client.close()
+      bridge.close()
+    }
+  }
+
+  // Open Compare through Code Mode, then interact through the page, including a
   // menu outside the variant subtree. A clone would lose these event listeners.
   {
     const command = page.variantCommand!
@@ -733,7 +750,21 @@ async function main() {
       await mouse("mousePressed", x, y)
       await mouse("mouseReleased", x, y)
     }
-    await barButton("vcompare")
+    await withCodeMode(async run => {
+      const report = await run(`
+        const v = b42.variants
+        const options = await v.list("forms")
+        await v.compare(true, "forms")
+        const rendered = []
+        for (const o of options) {
+          const info = await v.inspect(o.key, o.group)
+          if (info.rendered && info.overflow) rendered.push(info.key)
+        }
+        return rendered
+      `)
+      check("the agent can inspect every rendered option in Compare",
+        !report.isError && JSON.stringify(report.content) === JSON.stringify([{ type: "text", text: '["0","1","2"]' }]), JSON.stringify(report.content))
+    })
     const shown = () => js(`Array.from(document.querySelectorAll('#forms > *')).filter(x => x.checkVisibility()).map(x => x.dataset.b42Variant).join()`)
     check("Compare shows all real variants", !!await until(async () => await shown() === "0,1,2"))
     await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
@@ -766,16 +797,8 @@ async function main() {
     document.body.prepend(w)
   })()`)
   check("a states group says Done and names states", (await until(() => js(`(() => { const b = ${shadow}.querySelectorAll('.vbar button'); return b.length === 3 && b[2].textContent === 'Done' && b[1].title === 'Next state' })()`), 2000)) === true)
-  // The local end of a remote connection runs the bundled server with Electron
-  // as Node. Check the real worker, IPC boundary and live page together.
-  {
-    const bridge = variantBridge(async (_cwd, command) => page.variantCommand!(command))
-    const client = new Client({ name: "page-test", version: "1" })
+  await withCodeMode(async run => {
     try {
-      const [mcp] = await bridge.forProject("/design")
-      await client.connect(new StdioClientTransport({
-        command: process.execPath, args: mcp!.args, env: { ELECTRON_RUN_AS_NODE: "1" },
-      }))
       await js(`(() => {
         const panel = document.createElement('div')
         panel.id = 'mesh'
@@ -784,7 +807,6 @@ async function main() {
         panel.style.cssText = '--knob-blur: 5px; --knob-glow: 1'
         document.body.append(panel)
       })()`)
-      const run = (code: string) => client.callTool({ name: "execute", arguments: { code } })
       const answer = await run(`
         const {states, knobs, canvas} = b42
         const empty = (await states.list("billing-card")).find(s => s.label.includes("empty"))
@@ -802,11 +824,9 @@ async function main() {
       await run('await b42.knobs.reset(); await b42.states.show("0")')
       check("reset and live restore the starting page", await js(`document.querySelector('#states > :first-child').checkVisibility() && getComputedStyle(document.getElementById('mesh')).getPropertyValue('--knob-blur').trim() === '5px'`) === true)
     } finally {
-      await client.close()
-      bridge.close()
       await js("document.getElementById('mesh')?.remove()")
     }
-  }
+  })
   await barButton("vkeep")
   check("Done starts a /done note naming the group", (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/done|the states of billing-card")
   await key("Escape", "Escape", 27)
@@ -942,6 +962,18 @@ async function main() {
     check("Code Mode reads the selected button's live width and type size",
       selection?.elements[0]?.id === "cta" && Math.abs(measurement.elements[0]!.rect.w - (await pageBox("#cta")).width) < 0.1 &&
       styles.elements[0]?.styles["font-size"] === await css("#cta", "font-size"))
+    await withCodeMode(async run => {
+      const before = await css("#cta", "padding-top")
+      const notes = count("note")
+      const preview = await run('await b42.canvas.set("padding", "23px"); return await b42.canvas.diff()')
+      check("the MCP script previews padding in the page and reports the change",
+        !preview.isError && JSON.stringify(preview.content).includes("23px") && await css("#cta", "padding-top") === "23px",
+        JSON.stringify(preview.content))
+      const reset = await run("await b42.canvas.reset()")
+      check("reset restores the button and clears its draft without sending a note",
+        !reset.isError && await css("#cta", "padding-top") === before &&
+        !!(await until(() => view()?.batch.edits === 0, 2000)) && count("note") === notes, JSON.stringify(reset.content))
+    })
     await js(`(() => { const s = document.createElement('style'); s.id = 'test-states'; s.textContent = '.primary:hover { color: rgb(1, 2, 3) !important }'; document.head.append(s) })()`)
     await key("s", "KeyS", 83)
     const barButton = (selector: string) => js(`${shadow}?.querySelector('${selector}')?.click()`)
