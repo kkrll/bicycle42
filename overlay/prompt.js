@@ -129,7 +129,7 @@ export const TEMPLATES = [
   },
   {
     name: "tidy",
-    hint: "align, equalise, use the tokens",
+    hint: "Align with your design system",
     prompt:
       "Tidy the selected part without changing its design: put it on the spacing scale and grid the rest of the page uses, make equal things " +
       "equal (gaps, radii, sizes), and replace hard-coded values with the project's tokens where one matches. Reply with one line per change.",
@@ -175,7 +175,7 @@ export const TEMPLATES = [
   },
   {
     name: "polish",
-    hint: "radii, optical alignment, shadows, icons",
+    hint: "Refine the visual details",
     prompt:
       "Polish the selected part's surfaces and icons without changing its layout or its words. Keep the project's components, tokens and " +
       "density: a convention used everywhere on purpose (no shadows, say) is not a problem, the same detail done two ways is. Check and fix: " +
