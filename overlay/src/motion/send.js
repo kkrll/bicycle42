@@ -296,8 +296,8 @@ export function dropFinished() {
 /** What is unsent, for the host to keep across a reload: the edited keyframes and uses only. */
 export function draft() {
   const kf = [...M.kf].filter(([, k]) => kfDirty(k));
-  const use = [...M.use].filter(([, u]) => useDirty(u) || playsDirty(u));
-  const tr = [...M.tr].filter(([, t]) => trDirty(t));
+  const use = [...M.use].filter(([, u]) => useDirty(u) || playsDirty(u) || u.code);
+  const tr = [...M.tr].filter(([, t]) => trDirty(t) || t.code); // (code: what a script's value took the place of, to be put back)
   const words = M.note, trig = [...M.trig], sv = [...M.sv];
   if (!kf.length && !use.length && !tr.length && !sv.length && !trig.length && !words) return null;
   return { kf, use, ...(tr.length ? { tr } : {}), ...(sv.length ? { sv } : {}), ...(trig.length ? { trig } : {}), ...(words ? { note: words } : {}) };

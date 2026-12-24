@@ -204,3 +204,64 @@ test("bad control values and unsupported operations do not reach the overlay", a
   assert.equal(result, true)
   assert.deepEqual(commands, [])
 })
+
+test("the documented audit checks each viewport and restores it even on failure", async () => {
+  const example = CODE_MODE_HELP.split("Example:\n")[1]!.split("\n\n")[0]!
+  let width = 1024
+  const answer = (c: VariantCommand) => {
+    if (c.op === "viewport.set") width = Number(c.key)
+    if (c.op === "viewport.reset") width = 1024
+    if (c.op === "audit.run") return { width }
+  }
+  const { result } = await run(example, answer)
+  assert.deepEqual(result, [320, 390, 768, 1440].map(width => ({ width })))
+  assert.equal(width, 1024)
+  await assert.rejects(run(example, c => {
+    if (width === 390 && c.op === "audit.run") throw new Error("Page closed")
+    return answer(c)
+  }), /Page closed/)
+  assert.equal(width, 1024)
+})
+
+test("viewport, audit, token and motion arguments cross the sandbox in order", async () => {
+  const { commands } = await run(`
+    const { viewport, audit, tokens, motion } = b42
+    await viewport.current(); await viewport.set(390, 844); await audit.run("selection")
+    await viewport.reset(); await viewport.compare(); await viewport.compare(false)
+    await tokens.list(); await tokens.set("--accent", "#f80"); await tokens.diff()
+    await tokens.reset("--accent"); await tokens.reset()
+    await motion.list(); await motion.set("a", "duration", 250); await motion.set("a", "delay", 0)
+    await motion.set("a", "easing", "ease-in"); await motion.play("a"); await motion.diff()
+    await motion.reset("a"); await motion.play(); await motion.reset()
+  `)
+  assert.deepEqual(commands, [
+    { op: "viewport.current" }, { op: "viewport.set", key: "390", value: 844 }, { op: "audit.run", key: "selection" },
+    { op: "viewport.reset" }, { op: "viewport.compare", value: true }, { op: "viewport.compare", value: false },
+    { op: "tokens.list" }, { op: "tokens.set", key: "--accent", value: "#f80" }, { op: "tokens.diff" },
+    { op: "tokens.reset", key: "--accent" }, { op: "tokens.reset" },
+    { op: "motion.list" }, { op: "motion.set", key: "a", group: "duration", value: 250 },
+    { op: "motion.set", key: "a", group: "delay", value: 0 }, { op: "motion.set", key: "a", group: "easing", value: "ease-in" },
+    { op: "motion.play", key: "a" }, { op: "motion.diff" }, { op: "motion.reset", key: "a" },
+    { op: "motion.play" }, { op: "motion.reset" },
+  ])
+})
+
+test("invalid dimensions, scopes, token and motion arguments never reach the host", async () => {
+  const { commands, result } = await run(`
+    const { viewport, audit, tokens, motion } = b42
+    for (const bad of [
+      () => viewport.set(239), () => viewport.set(3841), () => viewport.set(320.1),
+      () => viewport.set("320"), () => viewport.set(320, null), () => viewport.set(320, 5000),
+      () => viewport.compare("true"), () => audit.run("#selector"), () => tokens.set("", "red"),
+      () => tokens.set("--brand", {}), () => tokens.reset(null), () => motion.play(1),
+      () => motion.set("a", "duration", "10s"), () => motion.set("a", "easing", 5),
+      () => motion.set("a", "duration", Infinity), () => motion.set("a", "script", 1)
+    ]) {
+      try { await bad() } catch { continue }
+      return false
+    }
+    return true
+  `)
+  assert.equal(result, true)
+  assert.deepEqual(commands, [])
+})

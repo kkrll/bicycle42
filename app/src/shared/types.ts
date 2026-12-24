@@ -523,6 +523,10 @@ export type AppState = {
      *  "#rrggbb": what a phone's browser gives its bar for this page (its theme-color, else a bar
      *  fixed across its top, else its background; main/page.ts TINT_PROBE). Absent until known. */
     tint?: string
+    /** An agent's responsive check has the page laid out at this size (b42.viewport.set), drawn
+     *  whole inside its pane, whatever `device` says. Never kept: it ends with the page's
+     *  document, or by `resetViewport`. */
+    viewport?: PageSize
     /** Kept between starts; the window sizes the page's box by it. */
     device: Device
     /** Which phone a phone's page is (an id in PHONES); kept while the page is a desktop's. */
@@ -588,7 +592,7 @@ export type AppState = {
   /** The board is open (`openBoard`): its panes, in order. The page under review is hidden
    *  meanwhile; the window lays the panes out and says where (`setBoardBounds`). `id`: this
    *  board's, new each time one opens (the window keys its canvas on it). */
-  board?: { id: string; panes: BoardPaneState[]; show: BoardShow }
+  board?: { id: string; panes: BoardPaneState[]; show: BoardShow; compare?: true }
   /** Variations as isolated takes (main/takes.ts): absent when there are none. */
   takes?: TakesState
 }
@@ -629,6 +633,8 @@ export function takePanes(t: TakesState | undefined): TakePane[] {
 export type UpdateInfo = { version: string; status: "downloading" | "ready" | "manual" | "failed" }
 
 export type Rect = { x: number; y: number; width: number; height: number }
+/** A page's layout viewport, in CSS pixels. */
+export type PageSize = { width: number; height: number }
 
 /** One frame of the board (Commands.openBoard): a live page at `address`, laid out `width` CSS
  *  pixels wide (a phone's when it is PHONE_WIDEST or narrower; absent: a desktop's,
@@ -666,6 +672,9 @@ export const BOARD_WIDTHS: ReadonlyArray<{ name: string; width: number }> = [
   { name: "Desktop", width: BOARD_DESKTOP },
   { name: "Wide", width: BOARD_WIDE },
 ]
+/** The widths an agent's comparison shows the open page at (b42.viewport.compare), all live. */
+export const COMPARE_WIDTHS = [320, 390, 768, 1440] as const
+export const compareWays = (url: string): BoardPane[] => COMPARE_WIDTHS.map((width) => ({ label: `${width} px`, address: url, width, row: BOARD_ROWS.page }))
 /** What the board shows of the open page (its row "This page"): one frame for each of these
  *  sizes (BOARD_WIDTHS' names) in each of these themes. Chosen on the board, kept in settings. */
 export type BoardShow = { themes: Array<"light" | "dark">; sizes: string[] }
@@ -741,6 +750,8 @@ export type Commands = {
   pageStill(): { url: string; width: number; height: number } | null
   /** The page as a desktop's or as a phone's: how it is laid out, and how wide its box is. */
   setDevice(device: Device): void
+  /** Ends an agent's responsive check (AppState.page.viewport): the page as its device has it. */
+  resetViewport(): void
   /** The download the page asked for (`AppState.page.download`, by its id) is saved: the system's
    *  Save dialog asks where, and cancelling it is `dropDownload`. */
   saveDownload(id: string): void

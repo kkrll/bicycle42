@@ -19,7 +19,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { createStore } from "solid-js/store"
 import { keyOf } from "../shared/keys"
 import { BOARD_DESKTOP, BOARD_LIVE, BOARD_SHOW, BOARD_THEMES, BOARD_WIDTHS, frameSize, type BoardPaneState, type BoardShow, type Rect, type Shortcut } from "../shared/types"
-import { ROW_HEAD, canvasLayout, fitCamera, liveRects, onScreen, zoomAt, type Camera } from "./board-layout"
+import { ROW_HEAD, ZOOM_MIN, canvasLayout, fitCamera, liveRects, onScreen, zoomAt, type Camera } from "./board-layout"
 import { Icon, Kbd } from "./icons"
 import { act, b42, mac } from "./store"
 import "./board.css"
@@ -42,11 +42,12 @@ function where(url: string, hosts: boolean) {
 
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
 
-/** `id`: the board's (app.tsx keys this on it: a board opened over another is a new canvas). */
+/** `id`: the board's (app.tsx keys this on it: a board opened over another is a new canvas).
+ *  `compare`: an agent's comparison of widths, whose few frames are live however small they are. */
 /** "Show" stays open over a choice made in it: the board, keyed by its id, is drawn anew then. */
 let stayOpen = false
 
-export function Board(props: { id: string; panes: BoardPaneState[]; show?: BoardShow; hidden: boolean }) {
+export function Board(props: { id: string; panes: BoardPaneState[]; show?: BoardShow; compare?: boolean; hidden: boolean }) {
   let room!: HTMLDivElement
   const [size, setSize] = createSignal({ width: 0, height: 0 })
   const [cam, setCam] = createSignal<Camera>({ x: 0, y: 0, zoom: 0.3 })
@@ -177,7 +178,7 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
     let live: Array<Rect | null> = []
     if (!hold) {
       const at = room.getBoundingClientRect()
-      live = liveRects(layout().frames, cam(), size(), BOARD_LIVE).map((r) =>
+      live = liveRects(layout().frames, cam(), size(), BOARD_LIVE, props.compare ? ZOOM_MIN : undefined).map((r) =>
         r ? { x: Math.round(at.x + r.x), y: Math.round(at.y + r.y), width: Math.round(r.width), height: Math.round(r.height) } : null,
       )
     }

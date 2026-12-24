@@ -38,6 +38,7 @@ import type {
   Backend,
   BoardPane,
   BoardTakes,
+  PageSize,
   BackendEvent,
   CommandResult,
   ChatEvent,
@@ -74,7 +75,7 @@ import type {
   TakeBackWay,
   UpdateInfo,
 } from "../shared/types"
-import { BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, boardShowOf, pageWays, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
+import { BOARD_FRAMES, BOARD_ROWS, CAPTURE_KINDS, COMPARE_WIDTHS, HOSTED_PANES, PHONE, PHONE_WIDEST, ZOOMS, boardShowOf, compareWays, frameSize, pageWays, phoneOf, takePanes, viewportOf, zoomStep } from "../shared/types"
 import type { Board } from "./board"
 import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
@@ -221,6 +222,17 @@ export function boardPanes(raw: unknown): BoardPane[] {
     const label = typeof p.label === "string" && p.label.trim() ? p.label.trim().slice(0, 60) : `Pane ${i + 1}`
     return { label, address, ...(width ? { width } : {}), ...(theme ? { theme } : {}) }
   })
+}
+
+/** The size `b42.viewport.set` asked for, checked: the width as text, the height left out for a
+ *  usual one at that width (frameSize). Exported for the tests. */
+export function viewportSize(width: unknown, height: unknown): PageSize {
+  const side = (n: unknown, name: string) => {
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 240 || n > 3840) throw new Error(`b42.viewport.set: ${name} must be a whole number from 240 to 3840.`)
+    return n
+  }
+  const w = side(typeof width === "string" && /^\d{3,4}$/.test(width) ? Number(width) : undefined, "width")
+  return { width: w, height: height === undefined ? frameSize({ width: w }).height : side(height, "height") }
 }
 
 /** The board's frames, row by row: what was asked for first (`{ takes: true }`: the ready takes,
@@ -519,6 +531,8 @@ export function createCore(host: Host): Core {
   let board: Board | undefined
   let boardId = ""
   let boards = 0
+  /** The id of the board an agent opened to compare widths (b42.viewport.compare), if any. */
+  let comparing: string | undefined
   /** What the window draws around a phone's screen (setPhoneSurround): the page's overlay paints it
    *  in the screen's bottom corners. Kept for a page made again. */
   let surround: PhoneSurround | undefined
@@ -751,7 +765,7 @@ export function createCore(host: Host): Core {
       ...(backend ? { can: { ...backend.can } } : {}),
       ...(contextShown() ? { context: contextShown() } : {}),
       ...(update ? { update } : {}),
-      ...(board ? { board: { id: boardId, panes: board.panes(), show: boardShowOf(store.settings().boardShow) } } : {}),
+      ...(board ? { board: { id: boardId, panes: board.panes(), show: boardShowOf(store.settings().boardShow), ...(boardId === comparing ? { compare: true as const } : {}) } } : {}),
       ...(takes.state() ? { takes: takes.state() } : {}),
     }
   }
@@ -1010,7 +1024,10 @@ export function createCore(host: Host): Core {
     const runCommand: Parameters<typeof variantBridge>[0] = async (directory, command) => {
       if (backend !== next || !page?.variantCommand || !site || siteSettings(site.origin)?.directory !== directory)
         throw new Error("Open this project's page in Bicycle42 first.")
-      return page.variantCommand(command)
+      if (!command.op.startsWith("viewport.")) return page.variantCommand(command)
+      const at = page
+      const from = site
+      return viewportCommand(at, command, () => backend === next && page === at && site === from && siteSettings(from.origin)?.directory === directory)
     }
     const options: AcpOptions = {
       // One ledger per agent and computer.
@@ -1831,13 +1848,53 @@ export function createCore(host: Host): Core {
     return pageWays(url, { name: phone().name, ...viewportOf(phone()) }, boardShowOf(store.settings().boardShow))
   }
 
-  /** The board made, or made again, of these frames; `discover`: look for the site's other pages. */
-  function showBoard(list: BoardPane[], discover: boolean) {
+  /** `b42.viewport` (Code Mode), for the project whose page is open, checked by the caller;
+   *  `still` says whether it is yet, after a wait. Nothing here is written to the settings. */
+  async function viewportCommand(p: Page, command: { op: string; key?: string; value?: unknown }, still: () => boolean): Promise<unknown> {
+    // Keep an open note anchored to the layout it was written against. Reset and
+    // closing the comparison must still work when the reviewer starts a note.
+    if (command.op === "viewport.set" || (command.op === "viewport.compare" && command.value === true)) {
+      const url = p.state().url
+      if (await p.busy("resize")) throw new Error("Wait for the reviewer to finish the open note or edit before resizing.")
+      if (!still() || p.state().url !== url) throw new Error("The page changed before the size check.")
+    }
+    switch (command.op) {
+      case "viewport.current":
+        return p.viewport()
+      case "viewport.reset":
+        return p.setViewport(null)
+      case "viewport.set":
+        return p.setViewport(viewportSize(command.key, command.value))
+      case "viewport.compare": {
+        if (typeof command.value !== "boolean") throw new Error("b42.viewport.compare: value must be true or false.")
+        const mine = !!board && boardId === comparing
+        // (The reviewer's own board is theirs: neither closed nor replaced.)
+        if (!command.value) {
+          if (mine) (closeBoardNow(), push())
+          return { open: false }
+        }
+        if (board && !mine) throw new Error("The reviewer has the board open. Ask them to close it first.")
+        const url = p.state().url
+        if (!mine || board!.panes()[0]?.address !== url) {
+          if (!/^https?:/i.test(url) || p.state().error) throw new Error("No page is ready.")
+          await showBoard(compareWays(url), false, () => still() && p.state().url === url && !board)
+          comparing = boardId
+        }
+        return { open: true, widths: [...COMPARE_WIDTHS] }
+      }
+    }
+    throw new Error("There is no such command.")
+  }
+
+  /** The board made, or made again, of these frames; `discover`: look for the site's other pages.
+   *  `still`: whether it is to be opened yet, once the page has said where it is scrolled. */
+  function showBoard(list: BoardPane[], discover: boolean, still?: () => boolean) {
       if (!host.board) throw new Error("This window can't show the board.")
       if (!list.length) throw new Error("Open a page first: the board shows it side by side.")
       const at = page
       closeBoardNow()
       const open = (scroll?: number) => {
+        if (still && !still()) throw new Error("The page changed before the comparison opened. Try again.")
         // (Asked twice meanwhile: the later one stands.)
         closeBoardNow()
         boardId = `b${++boards}`
@@ -3030,6 +3087,7 @@ export function createCore(host: Host): Core {
       // A take's pane: that take is shown, as its number would.
       const take = takes.which(chosen.url)
       if (take !== undefined) return void commands.showTake(take)
+      void commands.resetViewport()
       // The pane chosen is the page under review: where it is, scrolled as it is, laid out as a
       // phone's or a desktop's as it was. (Its colour scheme is the system's again.)
       if (chosen.width) commands.setDevice(chosen.width <= PHONE_WIDEST ? "phone" : "desktop")
@@ -3084,6 +3142,11 @@ export function createCore(host: Host): Core {
       store.update((s) => void (to === "desktop" ? delete s.device : (s.device = to)))
       page?.setDevice(layout(to), phone())
       push()
+    },
+
+    async resetViewport() {
+      // (It is over at once; what is waited for after, the page laid out again, is not the reviewer's to hear of.)
+      if (page?.state().viewport) await page.setViewport(null).catch(() => undefined)
     },
 
     setPhoneSurround(around) {

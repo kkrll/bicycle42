@@ -17,7 +17,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import type { HostMessage, PageMessage } from "../../../overlay/protocol"
-import { PHONE, phoneEdge, viewportOf, type Device, type Phone, type PhoneSurround, type Rect } from "../shared/types"
+import { PHONE, PHONE_WIDEST, phoneEdge, viewportOf, type Device, type PageSize, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import { isKey } from "../shared/keys"
 import { WORLD } from "../shared/page-world"
 import type { Frame } from "./images"
@@ -41,6 +41,8 @@ export type PageState = {
   hmr: boolean
   /** A phone's page: the colour of the status bar above it (AppState's page.tint). */
   tint?: string
+  /** The size the page is laid out at for a check (Page.setViewport), while it is. */
+  viewport?: PageSize
 }
 
 /** overlay → host, as the overlay's protocol has it. What arrives is only known to have one of
@@ -62,6 +64,13 @@ export type Page = {
   /** The page laid out as a phone's browser lays it out, or as it is (Device in shared/types.ts).
    *  How wide the view is stays the window's to say (setBounds). */
   setDevice(device: Device, phone: Phone): void
+  /** The page laid out at this size for a moment, whatever its device and pane (a responsive
+   *  check), or as it was again (null). Resolves with the size it has once it is laid out so;
+   *  rejects with a sentence when it can't be. Nothing is saved, and it ends by itself: a new
+   *  document, another path within the page, a crash, another device or session. */
+  setViewport(size: PageSize | null): Promise<PageSize>
+  /** The size the page is laid out at now, in CSS pixels: what its media queries see. */
+  viewport(): Promise<PageSize>
   /** The mouse acts as a finger on the page, as on a phone: no hover, `:hover` only on a tap,
    *  `(hover: none)` and `(pointer: coarse)`, taps for clicks. For a phone's page in Preview;
    *  off, the mouse is a mouse again (what the overlay's modes need). The page is not reloaded
@@ -83,7 +92,7 @@ export type Page = {
   reloadWhenIdle(): void
   /** Whether the reviewer is mid-note there (the overlay's busy()). False when the page has no
    *  overlay, or is gone. While the page is loading it waits for the load to end. */
-  busy(): Promise<boolean>
+  busy(action?: "resize"): Promise<boolean>
   /** Where the page is scrolled: in CSS pixels, and as a fraction of how far its document can
    *  scroll down (0 at the top, 1 at the bottom). Undefined when it can't be read. */
   scrolled(): Promise<{ x: number; y: number; fraction: number } | undefined>
@@ -165,6 +174,8 @@ export const pageTiming = {
   busyRetry: 700,
   /** How long after a real Enter a note may arrive. The overlay sends it two frames after the key. */
   enterWindow: 1000,
+  /** How long a page may take to be laid out at a size it is given (setViewport). */
+  viewportWait: 2500,
 }
 
 // Signs that a page hot-reloads itself: Vite's client (also Astro, SvelteKit, Remix-Vite), React
@@ -247,6 +258,28 @@ export { WORLD }
 /** overlay → main, and main → overlay (page-preload.ts has the same two). */
 const FROM_OVERLAY = "b42:overlay-says"
 const TO_OVERLAY = "b42:host-says"
+
+/** Where a page laid out at `size` goes in its pane, whole: no larger than `most` times life, in
+ *  the middle. Exported for the tests. */
+export function fitViewport(size: PageSize, pane: Rect, most: number): { scale: number; bounds: Rect } {
+  const scale = Math.min(most, pane.width / size.width, pane.height / size.height)
+  const width = Math.max(1, Math.round(size.width * scale))
+  const height = Math.max(1, Math.round(size.height * scale))
+  return { scale, bounds: { x: Math.round(pane.x + (pane.width - width) / 2), y: Math.round(pane.y + (pane.height - height) / 2), width, height } }
+}
+
+/** The size media queries see. A phone's own innerWidth is what fits on its screen zoomed out,
+ *  more than its layout when the page is wider: there it is the document's. (A pinch makes
+ *  innerWidth smaller, and is undone.) */
+const viewportProbe = (mobile: boolean) => `(() => {
+  const d = document.documentElement, z = window.visualViewport?.scale || 1
+  return ${mobile} && document.compatMode === "CSS1Compat" ? [d.clientWidth, d.clientHeight] : [Math.round(innerWidth * z), Math.round(innerHeight * z)]
+})()`
+/** Whether the document is laid out at `size` (a media query: a pinch does not count). */
+const laidOutAt = (size: PageSize) => `matchMedia("(width: ${size.width}px) and (height: ${size.height}px)").matches`
+/** Two frames on (the page has heard of its size and drawn it), or a moment where none is drawn. */
+const TWO_FRAMES = `new Promise((done) => { setTimeout(done, 300); requestAnimationFrame(() => requestAnimationFrame(() => done())) }).then(() => true)`
+
 /** The preload's question at a document's start: is this page shown as a phone's? (Answered at once.) */
 const IS_PHONE = "b42:is-phone"
 
@@ -266,6 +299,13 @@ const frameOf = (image: NativeImage): Frame => ({
 
 /** The placeholder and the blank first page are ours, not the reviewer's: no overlay, no URL to show. */
 const internal = (url: string) => /^(data|about):/.test(url)
+const pathOf = (url: string) => {
+  try {
+    return new URL(url).pathname
+  } catch {
+    return ""
+  }
+}
 
 // ── what the page may do ─────────────────────────────────────────────────────────────────────────
 // The page is a site under review, and the site may be another computer's (an agent's over ssh,
@@ -531,18 +571,30 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     return w > 0 && w < phone.width * zoom ? w / phone.width : zoom
   }
   let fitted = 1
+  /** The size the page is laid out at for a check, over its device (setViewport). */
+  let override: PageSize | undefined
+  /** Counts the changes of `override`: one still being waited for is not the newest. */
+  let overrides = 0
+  /** Where the window put the page: with an override the view is a part of it (fitViewport). */
+  let pane: Rect | undefined
+  /** The page's width without its scrollbar, as a phone's: see setViewport. */
+  let bare: Promise<string> | undefined
   /** The view's corners: the pane's (inside its hairline), or a phone's, square: its top corners
    *  are under the status strip, which is as tall as the screen's corners are round, and its
    *  bottom ones are the overlay's to round (phoneEdge). One radius rounds all four: any would
    *  show the window behind the page's top corners, below the strip. */
   const shape = () => {
     if (gone()) return
-    view.setBorderRadius(device === "phone" ? 0 : PAGE_RADIUS)
+    view.setBorderRadius(device === "phone" && !override ? 0 : PAGE_RADIUS)
   }
   const emulate = () => {
     shape()
     if (gone() || !committed || wc.isCrashed()) return
-    if (device === "phone") {
+    if (override) {
+      // As a desktop's at any width: a phone's mobile viewport would give a page wider than it a
+      // larger innerWidth, and what overflows would seem to fit.
+      wc.enableDeviceEmulation({ screenPosition: "desktop", screenSize: override, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: override, scale: fitted })
+    } else if (device === "phone") {
       fitted = fit()
       wc.enableDeviceEmulation({ screenPosition: "mobile", screenSize: { width: phone.width, height: phone.height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: viewportOf(phone), scale: fitted })
     } else {
@@ -550,6 +602,105 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       pinchable()
     }
     tellEdge()
+  }
+  /** The view in its pane: all of it, or as much as the override's size takes. */
+  const place = () => {
+    if (gone()) return
+    if (!pane) return shape()
+    let bounds = pane
+    let scale = fitted
+    if (override) ({ bounds, scale } = fitViewport(override, pane, zoom))
+    view.setBounds(bounds)
+    // A phone's page (or one at a size of its own) in a box of another width is drawn at another size.
+    if (override ? scale !== fitted : device === "phone" && fit() !== fitted) {
+      if (override) fitted = scale
+      emulate()
+    } else shape()
+  }
+  const dropBare = () => {
+    const w = wc
+    void bare?.then((key) => (key && !w.isDestroyed() ? w.removeInsertedCSS(key) : undefined)).catch(() => {})
+    bare = undefined
+  }
+  /** The override gone, the page as its device and pane have it. True when there was one. */
+  const dropOverride = () => {
+    if (!override) return false
+    override = undefined
+    overrides++
+    dropBare()
+    fitted = 1
+    place()
+    emulate()
+    return true
+  }
+  const readyForViewport = () => {
+    if (gone() || !committed || wc.isCrashed() || error || internal(wc.getURL())) throw new Error("No page is ready.")
+  }
+  /** What the overlay's world of `w` answers, or undefined after `ms`: a view that is closed
+   *  meanwhile, or a page that hangs, never answers. */
+  const answer = async (w: WebContents, code: string, ms: number): Promise<unknown> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((done) => (timer = setTimeout(() => done(undefined), ms)))
+    try {
+      return await Promise.race([w.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch(() => undefined), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const measure = async (): Promise<PageSize> => {
+    readyForViewport()
+    const at = await answer(wc, viewportProbe(device === "phone" && !override), 1000)
+    if (!Array.isArray(at) || at.length !== 2 || !at.every((n) => typeof n === "number" && Number.isFinite(n))) throw new Error("The page did not answer.")
+    return { width: at[0], height: at[1] }
+  }
+  async function setViewport(size: PageSize | null): Promise<PageSize> {
+    readyForViewport()
+    const w = wc
+    const was = override
+    /** What it is to be: going back, a desktop's page is its pane's size; a phone's is its own
+     *  affair (its meta tag counts), so there it is only no longer what it was. */
+    const to = size ?? (device !== "phone" && pane ? { width: pane.width, height: pane.height } : undefined)
+    if (size) {
+      override = { width: size.width, height: size.height }
+      overrides++
+      fitted = 0 // (said again whatever the scale was)
+      // A phone has no scrollbar that takes room, a desktop's page may (Linux, Windows, some Macs).
+      if (size.width <= PHONE_WIDEST) bare ??= w.insertCSS("html::-webkit-scrollbar { width: 0 !important; height: 0 !important }", { cssOrigin: "user" }).catch(() => "")
+      else dropBare()
+      if (pane) place()
+      else ((fitted = zoom), emulate())
+      // (A document that started as a phone's and is one no more: its scrollbar's rule goes.)
+      w.send(IS_PHONE, false)
+    } else if (!dropOverride()) return measure()
+    const turn = overrides
+    opts.onChange()
+    const moved = () => gone() || w !== wc || turn !== overrides
+    // The page hears of its size in its own time, a hidden one too: drawn meanwhile, and asked
+    // until it has it (the bridge the command came over gives up after 5 s).
+    const release = holdFrames()
+    try {
+      // (The style is on its way before the first question: this only waits for it to be said.)
+      if (bare) await Promise.race([bare, new Promise((r) => setTimeout(r, 250))])
+      // (Going back is waited for a moment only, and is no failure: the size it had can be the
+      // size it has.)
+      const until = Date.now() + (size ? pageTiming.viewportWait : 500)
+      for (;;) {
+        const there = await answer(w, laidOutAt(to ?? was!), 250)
+        if (moved() || there === !!to) break
+        if (Date.now() > until) {
+          if (!size) break
+          dropOverride()
+          opts.onChange()
+          throw new Error("The page did not take that size in time. It is as it was.")
+        }
+        await new Promise((r) => setTimeout(r, 16))
+      }
+      if (!moved()) await answer(w, TWO_FRAMES, 500)
+      if (moved()) throw new Error("The page's size changed again, or it went elsewhere, before it was laid out.")
+      return await measure()
+    } finally {
+      release()
+    }
   }
   /** A desktop's page can be pinched larger, as in a browser (a phone's can already: its mobile
    *  viewport has a page scale of its own). Electron holds every page at 1 unless told; told again
@@ -571,7 +722,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   let edgeSaid = ""
   function tellEdge() {
     if (gone() || !committed || wc.isCrashed()) return
-    const edge = device === "phone" ? phoneEdge(phone, fitted, surround) : null
+    const edge = device === "phone" && !override ? phoneEdge(phone, fitted, surround) : null
     const said = JSON.stringify(edge)
     if (said === edgeSaid) return
     edgeSaid = said
@@ -579,6 +730,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   }
   each((w) => w.on("did-navigate", mine(w, () => {
     committed = true
+    // Another document: a check's size was the one's before (and the style with it).
+    bare = undefined
+    if (dropOverride()) return void (applyTouch(), opts.onChange())
     if (device === "phone") emulate()
     else pinchable()
     applyTouch()
@@ -818,6 +972,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       ...(wc.isCrashed() ? { crashed: true as const } : {}),
       ...(refused ? { refused } : {}),
       ...(device === "phone" && tint ? { tint } : {}),
+      ...(override ? { viewport: { ...override } } : {}),
       canGoBack: before !== undefined && !internal(before),
       canGoForward: history.canGoForward(),
       hmr,
@@ -865,6 +1020,8 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   })))
   each((w) => w.on("render-process-gone", mine(w, (_e, details) => {
     error = `The page crashed (${details.reason}). Reload to try again.`
+    bare = undefined
+    dropOverride()
     log("error", "page: renderer gone", { reason: details.reason, exitCode: details.exitCode, url })
     opts.onChange()
   })))
@@ -882,7 +1039,13 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     refused = undefined
     navigated(to)
   })))
-  each((w) => w.on("did-navigate-in-page", mine(w, (_e, to, isMain) => void (isMain && (navigated(to), tintSoon())))))
+  each((w) => w.on("did-navigate-in-page", mine(w, (_e, to, isMain) => {
+    if (!isMain) return
+    // (Another path is another page of the site; a hash or a query is the same one.)
+    if (pathOf(to) !== pathOf(url)) dropOverride()
+    navigated(to)
+    tintSoon()
+  })))
   // One page under review: links that want a new window open here instead.
   each((w) =>
     w.setWindowOpenHandler(({ url: to }) => {
@@ -1202,8 +1365,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   }
 
   /** Asked in the overlay's world of the top frame. False when there is none, or on an error. */
-  async function busy(): Promise<boolean> {
+  async function busy(action?: "resize"): Promise<boolean> {
     if (gone() || wc.isCrashed()) return false
+    if (action === "resize") return (await answer(wc, '!!window.__b42?.busy("resize")', 500)) !== false
     try {
       return (await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: BUSY }])) === true
     } catch {
@@ -1241,7 +1405,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     partition = name
     const old = view
     const at = window.isDestroyed() ? -1 : window.contentView.children.indexOf(old)
-    const bounds = old.getBounds()
+    const bounds = pane ?? old.getBounds()
     const visible = old.getVisible()
     view = make()
     wc = view.webContents
@@ -1254,6 +1418,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     if (holds > 0) wc.setBackgroundThrottling(false)
     // Nothing of the page before is this one's: a phone's is made so again once it has a document.
     committed = false
+    override = undefined
+    overrides++
+    bare = undefined
     fitted = 1
     tint = undefined
     edgeSaid = ""
@@ -1280,22 +1447,23 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     forward: () => history.canGoForward() && navigate(() => history.goForward()),
     setBounds(b) {
       if (!b) return view.setVisible(false)
-      view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) })
+      pane = { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
+      place()
       view.setVisible(true)
-      // A phone's page in a box of another width is drawn at another size.
-      if (device === "phone" && fit() !== fitted) emulate()
-      else shape()
     },
     setDevice(d, p) {
       if (d === device && p.id === phone.id) return
       device = d
       phone = p
-      emulate()
+      // The reviewer's choice ends a check's size.
+      if (!dropOverride()) emulate()
       if (d === "phone") void probeTint()
       // A document that started as a phone's and is still loading has a rule of ours for its
       // scrollbar (IS_PHONE above): a desktop's page is told, and takes it back at once.
       if (!gone() && committed && !wc.isCrashed()) wc.send(IS_PHONE, d === "phone")
     },
+    setViewport,
+    viewport: measure,
     setZoom(z) {
       zoom = z
     },

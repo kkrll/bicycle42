@@ -469,6 +469,7 @@ function TopBar(props: {
         </div>
         <PageError />
         <PageRefused />
+        <PageViewport />
         {/* Of the app, not of the page: apart from the controls after it, which end where they
             always do (the address gives up its room). */}
         <UpdateButton />
@@ -571,6 +572,24 @@ function PageRefused() {
           <span class="page-error-text">
             The page tried to open “{scheme()}” and was not allowed
           </span>
+        </div>
+      )}
+    </Show>
+  )
+}
+
+/** An agent has the page at a size of its own for a responsive check: which, and the way back. */
+function PageViewport() {
+  return (
+    <Show when={!state.board && state.page.viewport}>
+      {(size) => (
+        <div class="page-error page-refused" role="status">
+          <span class="page-error-text">
+            Checking at {size().width} × {size().height}
+          </span>
+          <button class="text-btn" data-action="reset-viewport" title="Show the page at its usual size again" onClick={() => act("resetViewport")}>
+            Reset
+          </button>
         </div>
       )}
     </Show>
@@ -1357,7 +1376,7 @@ export function App() {
         </Show>
         {/* Keyed on the board's id: one opened over another is a new canvas (its camera, its pictures). */}
         <Show when={state.board?.id} keyed>
-          {(id) => <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} hidden={setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || pageCovered()} />}
+          {(id) => <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} compare={state.board?.compare} hidden={setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || pageCovered()} />}
         </Show>
         {/* A phone's page has a column of its own: in the middle of it, with air around, and
             which phone it is above it. (A desktop's page is the stage's own child: the wrapper

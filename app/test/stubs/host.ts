@@ -6,7 +6,7 @@ import { createCore, type Core, type Host } from "../../src/main/core"
 import type { Frame } from "../../src/main/images"
 import type { Page, PageMessage, PageState } from "../../src/main/page"
 import type { Transport } from "../../src/main/acp"
-import type { BoardPane, CaptureKind, Pane, Rect } from "../../src/shared/types"
+import type { BoardPane, CaptureKind, PageSize, Pane, Rect } from "../../src/shared/types"
 
 export type TestShell = {
   core: Core
@@ -29,6 +29,7 @@ export type TestShell = {
     sent: { type: string; [k: string]: unknown }[]
     /** Set by a test that wants screenshots: returns the next picture. */
     capture?: () => Frame
+    busy?: boolean
     /** [what, value] for each call the controller or the shell made on the page: "bounds", "load", "device", "admit", and "partition" and "touch" (when they changed). */
     calls: [string, unknown][]
     /** The session the page is in (Page.setPartition): the one the shell made it in, then each
@@ -85,7 +86,8 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
 
   let url = ""
   let touch = false
-  const state = (): PageState => ({ url, loading: false, canGoBack: false, canGoForward: false, hmr: false })
+  let viewport: PageSize | undefined
+  const state = (): PageState => ({ url, loading: false, canGoBack: false, canGoForward: false, hmr: false, ...(viewport ? { viewport } : {}) })
   const stub: TestShell["page"] = {
     load: (next) => page.load(next),
     message: (msg) => core.pageEvents.onMessage(msg as PageMessage),
@@ -107,6 +109,13 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     setBounds: (bounds) => void stub.calls.push(["bounds", bounds]),
     setDevice: (device, phone) => void stub.calls.push(["device", device], ...(device === "phone" ? [["phone", phone.id] as [string, string]] : [])),
     setZoom: () => undefined,
+    async setViewport(size) {
+      stub.calls.push(["viewport", size])
+      viewport = size ?? undefined
+      core.pageEvents.onChange()
+      return page.viewport()
+    },
+    viewport: async () => viewport ?? { width: 1000, height: 700 },
     setTouch(on) {
       if (on === touch) return
       touch = on
@@ -124,7 +133,7 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     capture: () => (stub.capture ? Promise.resolve(stub.capture()) : Promise.reject(new Error("no screenshots in this test"))),
     reloadWhenIdle: () => void stub.sent.push({ type: "RELOAD" }),
     // The overlay is never mid-note here.
-    busy: async () => false,
+    busy: async () => !!stub.busy,
     holdFrames: () => () => {},
     scrolled: async () => (stub.viewport ? { x: stub.viewport.scrollX, y: stub.viewport.scrollY, fraction: 0.5 } : undefined),
     scrollToFraction: (fraction) => void stub.calls.push(["scroll", fraction]),

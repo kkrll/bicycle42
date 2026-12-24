@@ -1013,6 +1013,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       calls.push(bounds)
       drawPhoneEdge(bounds)
     },
+    resetViewport() {},
     setPhoneSurround(around) {
       surround = around
       drawPhoneEdge(calls.at(-1) ?? null)

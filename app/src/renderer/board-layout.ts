@@ -85,10 +85,10 @@ const LIVE_TALLEST_CUT = 120
  *  top: it would be laid out narrower, or start lower, than its picture), at LIVE_ZOOM or more.
  *  Its bottom may be cut: the page's view is then as tall as the room shows, and frames shown
  *  whole go first. For each frame,
- *  its view's rectangle in the room, or null. */
-export function liveRects(frames: Rect[], c: Camera, room: { width: number; height: number }, most: number): Array<Rect | null> {
+ *  its view's rectangle in the room, or null. `least`: another zoom than LIVE_ZOOM. */
+export function liveRects(frames: Rect[], c: Camera, room: { width: number; height: number }, most: number, least = LIVE_ZOOM): Array<Rect | null> {
   const out: Array<Rect | null> = frames.map(() => null)
-  if (c.zoom < LIVE_ZOOM) return out
+  if (c.zoom < least) return out
   const mid = { x: room.width / 2, y: room.height / 2 }
   const can = frames
     .map((f, i) => {

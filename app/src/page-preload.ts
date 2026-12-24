@@ -64,7 +64,7 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
     if (!api) return
     api.onPagePress = router.focusPage
     const busy = api.busy
-    api.busy = () => busy() || router.busy()
+    api.busy = (action) => busy(action) || router.busy()
   })
 } else if (window !== window.top && location.href === "about:srcdoc" && window.origin === "null") {
   joinSrcdoc(overlay)

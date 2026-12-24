@@ -15,7 +15,7 @@ import { sourceFor } from "./source.js";
 import { triggerWords } from "./trigger.js";
 
 // ── undo ─────────────────────────────────────────────────────────────────────────────────
-export const snapshot = () => JSON.stringify({ kf: [...M.kf], use: [...M.use], tr: [...M.tr], sv: [...M.sv], trig: [...M.trig], sc: openScr() && (({ id, timing, frames }) => ({ id, timing, frames }))(M.ro), open: M.open && M.open.kind === "css" ? M.open : null });
+export const snapshot = () => JSON.stringify({ kf: [...M.kf], use: [...M.use], tr: [...M.tr], sv: [...M.sv], trig: [...M.trig], sc: openScr() && (({ id, timing, frames, code }) => ({ id, timing, frames, code }))(M.ro), open: M.open && M.open.kind === "css" ? M.open : null });
 export function commit() {
   const now = snapshot();
   if (now !== M.snap) {
@@ -45,6 +45,7 @@ export function travel(from, to) {
   if (openScr() && s.sc && s.sc.id === M.ro.id) {
     M.ro.timing = s.sc.timing;
     M.ro.frames = s.sc.frames;
+    M.ro.code = s.sc.code;
     applyScript();
   }
   const keep = M.open && M.open.kind !== "css" ? M.open : s.open;
@@ -84,6 +85,7 @@ export function discard() {
   else {
     u.timing = { ...u.orig };
     u.plays = { how: "asnow", words: "" };
+    delete u.code;
   }
   if (k && k.isNew) {
     // made here: they go, unless another element was given them too
@@ -299,6 +301,13 @@ export function timing() {
   const it = M.ro.items;
   return { duration: it.length ? Math.max(...it.map((x) => x.duration)) : 0, delay: it.length ? Math.min(...it.map((x) => x.delay)) : 0, easing: it.length ? it[0].easing : "ease", count: "1", direction: "normal", fill: "none" };
 }
+/** A field a host's script set (command.js: `code`, on what holds the timing) is the reviewer's
+ *  once they change it. */
+function disown(o, what) {
+  if (!o.code || !(what in o.code)) return;
+  delete o.code[what];
+  if (!Object.keys(o.code).length) delete o.code;
+}
 /** One field of the timing, or of what starts it ("how"). False when the value is not one. */
 export function setTiming(what, v, done) {
   if (M.open && M.open.kind === "transition") return setTransition(what, v, done);
@@ -321,6 +330,7 @@ export function setTiming(what, v, done) {
     else ok = false;
     if (!ok) return false;
     const paused = (animOf() || {}).playState === "paused";
+    if (u.timing[what] !== val) disown(u, what);
     u.timing[what] = val;
     if (sc) applyScript();
     else apply();
@@ -343,9 +353,10 @@ function setTransition(what, v, done) {
   const mine = M.tr.get(rs) || M.tr.set(rs, { rs, items: JSON.parse(JSON.stringify(ro.items)), orig: ro.orig }).get(rs);
   // (Its delay is the earliest property's: the others keep how much later they are.)
   const first = Math.min(...mine.items.map((x) => x.delay));
+  if (what === "delay" ? first !== val : mine.items.some((x) => x[what] !== val)) disown(mine, what);
   for (const x of mine.items) x[what] = what === "delay" ? x.delay + val - first : val;
   ro.items = mine.items;
-  if (!trDirty(mine)) M.tr.delete(rs);
+  if (!trDirty(mine) && !mine.code) M.tr.delete(rs);
   relayout();
   apply();
   if (done) commit();
@@ -408,6 +419,7 @@ export function setStagger(id, v, done) {
   if (x.on) return setTiming("delay", v, done);
   const u = M.use.get(`${x.path}|${x.name}`) || useOf(el, x.name), val = Number(v);
   if (!u || !Number.isFinite(val) || Math.abs(val) > 600000) return false;
+  if (u.timing.delay !== val) disown(u, "delay");
   u.timing.delay = val;
   apply();
   if (done) commit();

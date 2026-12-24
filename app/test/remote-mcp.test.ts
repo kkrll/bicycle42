@@ -70,6 +70,19 @@ test("an agent there runs a script here, against its own project only; two at on
     const preview = await b.run('await b42.canvas.set("padding", "16px"); await b42.canvas.diff(); return await b42.canvas.reset()')
     assert.equal(textOf(preview), "true")
     assert.deepEqual(calls.slice(-3), [["/b", "canvas.set", "padding"], ["/b", "canvas.diff", undefined], ["/b", "canvas.reset", undefined]])
+    const responsive = await a.run(`
+      await b42.tokens.list()
+      await b42.motion.list()
+      try {
+        await b42.viewport.set(390, 844)
+        return await b42.audit.run("page")
+      } finally { await b42.viewport.reset() }
+    `)
+    assert.equal(textOf(responsive), "true")
+    assert.deepEqual(calls.slice(-5), [
+      ["/a", "tokens.list", undefined], ["/a", "motion.list", undefined], ["/a", "viewport.set", "390"],
+      ["/a", "audit.run", "page"], ["/a", "viewport.reset", undefined],
+    ])
     const failed = await a.run("await b42.variants.show('9')")
     assert.equal(failed.isError, true)
     assert.match(textOf(failed), /No such option/)

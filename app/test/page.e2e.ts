@@ -462,6 +462,7 @@ async function main() {
   await click("#cta")
   await dbg.sendCommand("Input.insertText", { text: "half-written" })
   let n = count("ready")
+  check("an unfinished note blocks a responsive check", await page.busy("resize"))
   page.reloadWhenIdle()
   await sleep(pageTiming.reloadDelay + pageTiming.busyRetry + 200) // past the delay and one busy retry
   check("reloadWhenIdle waits while a note is being written", count("ready") === n)
@@ -715,6 +716,57 @@ async function main() {
     }
   }
 
+  // A responsive check on a wide page should see the requested breakpoint even
+  // with a scrollbar or a view smaller than the CSS viewport. Keep the document.
+  {
+    const before = await page.viewport()
+    await js(`(() => {
+      const probe = document.createElement('div')
+      probe.id = 'responsive-probe'
+      probe.innerHTML = '<style>#responsive-probe { width: 120px } @media(max-width: 400px) { #responsive-probe { width: 80px } }</style><div style="width: 900px; height: 12px"></div>'
+      document.body.append(probe)
+    })()`)
+    try {
+      for (const width of [320, 390, 768, 1440]) {
+        const size = await page.setViewport({ width, height: 800 })
+        const audit = await page.variantCommand!({ op: "audit.run" }) as { viewport: { w: number }; inspected: number; counts: Record<string, number> }
+        check(`the audit sees the ${width}px viewport and checks for overflow`, audit.viewport.w === width && audit.inspected > 0 &&
+          (width >= 900 || audit.counts["page-overflow"]! > 0), JSON.stringify(audit.counts))
+        check(`viewport at ${width}px has settled before the next command`, size.width === width && size.height === 800 &&
+          await js("document.getElementById('responsive-probe').offsetWidth") === (width <= 400 ? 80 : 120), JSON.stringify(size))
+      }
+    } finally {
+      const restored = await page.setViewport(null)
+      check("the original viewport returns without a reload", before.width === restored.width && before.height === restored.height &&
+        await js("!!document.getElementById('responsive-probe')") === true, JSON.stringify({ before, restored }))
+      await js("document.getElementById('responsive-probe')?.remove()")
+    }
+  }
+
+  // Token previews affect every use on this page and remain reversible across tool calls.
+  await withCodeMode(async run => {
+    await js(`(() => {
+      const probe = document.createElement('section')
+      probe.id = 'token-probe'
+      probe.innerHTML = '<style>:root { --probe-space: 12px } #token-probe > div { padding: var(--probe-space) }</style><div></div><div></div>'
+      document.body.append(probe)
+    })()`)
+    const paddings = () => js("Array.from(document.querySelectorAll('#token-probe > div'), el => getComputedStyle(el).paddingTop).join()")
+    try {
+      const answer = await run(`
+        const {tokens} = await b42.tokens.list("probe-space")
+        await b42.tokens.set(tokens[0].name, "24px")
+        return (await b42.tokens.diff(tokens[0].name)).changes.length
+      `)
+      check("a token preview reaches both uses via MCP", !answer.isError && await paddings() === "24px,24px" &&
+        JSON.stringify(answer.content) === JSON.stringify([{ type: "text", text: "1" }]), JSON.stringify(answer.content))
+      const reset = await run('await b42.tokens.reset("--probe-space")')
+      check("the token goes back to its original value", !reset.isError && await paddings() === "12px,12px", JSON.stringify(reset.content))
+    } finally {
+      await js("document.getElementById('token-probe')?.remove()")
+    }
+  })
+
   // Open Compare through Code Mode, then interact through the page, including a
   // menu outside the variant subtree. A clone would lose these event listeners.
   {
@@ -957,12 +1009,16 @@ async function main() {
     // A real States matrix, including the debugger pass after changing the content rows.
     await clickPt(centre(await pageBox("#cta")))
     const selection = await page.variantCommand!({ op: "canvas.selection" }) as { elements: { id: string }[] }
+    check("an idle Edit selection can be checked at another width", !(await page.busy("resize")))
     const measurement = await page.variantCommand!({ op: "canvas.measure" }) as { elements: { rect: { w: number } }[] }
     const styles = await page.variantCommand!({ op: "canvas.styles", key: "fontSize" }) as { elements: { styles: Record<string, string> }[] }
     check("Code Mode reads the selected button's live width and type size",
       selection?.elements[0]?.id === "cta" && Math.abs(measurement.elements[0]!.rect.w - (await pageBox("#cta")).width) < 0.1 &&
       styles.elements[0]?.styles["font-size"] === await css("#cta", "font-size"))
     await withCodeMode(async run => {
+      const audit = await run('const a = await b42.audit.run("selection"); return a.scope === "selection" && a.inspected > 0')
+      check("the MCP audit runs against the selected button", !audit.isError &&
+        JSON.stringify(audit.content) === JSON.stringify([{ type: "text", text: "true" }]), JSON.stringify(audit.content))
       const before = await css("#cta", "padding-top")
       const notes = count("note")
       const preview = await run('await b42.canvas.set("padding", "23px"); return await b42.canvas.diff()')
@@ -1318,6 +1374,28 @@ async function main() {
   await until(() => pongs().length > 0, 2000)
   await sleep(100)
   check("a hosted dock's ping comes back from the overlay, and only a hosted dock's", JSON.stringify(pongs()) === "[3]", JSON.stringify(pongs()))
+  await js(`(() => {
+    const probe = document.createElement('div')
+    probe.id = 'motion-probe'
+    probe.innerHTML = '<style>@keyframes b42test { from { opacity: .6 } to { opacity: 1 } } #motion-probe { animation: b42test 2s infinite }</style>Motion'
+    document.body.prepend(probe)
+  })()`)
+  page.send({ type: "mode", mode: "motion" })
+  await until(() => messages.filter(m => m.type === "mode").at(-1)?.mode === "motion", 2000)
+  await withCodeMode(async run => {
+    const timing = await run(`
+      const m = b42.motion
+      const {key} = (await m.list()).animations.find(a => a.element.id === "motion-probe")
+      await m.set(key, "duration", 375)
+      const change = (await m.diff()).previews.find(p => p.key === key).changes[0]
+      await m.reset(key)
+      return [change.from, change.to, (await m.diff()).total]
+    `)
+    check("Motion previews and resets the animation through MCP", !timing.isError &&
+      JSON.stringify(timing.content) === JSON.stringify([{ type: "text", text: "[2000,375,0]" }]), JSON.stringify(timing.content))
+  })
+  page.send({ type: "mode", mode: "notes" })
+  await js("document.getElementById('motion-probe')?.remove()")
   page.send({ type: "docks", hosted: [] })
 
   // ── the page as a phone's ──────────────────────────────────────────────────────────────────
@@ -1391,6 +1469,11 @@ async function main() {
   // same phone drawn smaller: the page's own size stays the phone's.
   place({ x: 0, y: 0, width: PHONE.width / 2, height: vp.height / 2 })
   check("a box half the phone's size is the whole phone at half size", (await until(async () => (await sizes()) === `${vp.width}x${vp.height} of ${PHONE.width}x${PHONE.height}`, 2000)) === true, await sizes())
+
+  const resized = await page.setViewport({ width: 768, height: 900 })
+  const restoredPhone = await page.setViewport(null)
+  check("a viewport check restores the scaled phone and its screen", resized.width === 768 && restoredPhone.width === vp.width &&
+    restoredPhone.height === vp.height && await sizes() === `${vp.width}x${vp.height} of ${PHONE.width}x${PHONE.height}`, await sizes())
 
   // ── a phone's page in Preview: the mouse is a finger ───────────────────────────────────────
   // A square at the page's top left that turns blue under :hover, and what taps it.

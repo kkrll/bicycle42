@@ -196,7 +196,7 @@ export function openTransition(el) {
  *  style says: with a state's rules on, that state's (the way in), else the element's own (the
  *  way back). A property that takes no time is kept when it waits first: `visibility 0s 300ms`
  *  is a step, the one that keeps a fading thing seen until it has faded. */
-function itemsOf(cs) {
+export function itemsOf(cs) {
   const col = (p) => splitTop(cs.getPropertyValue(p));
   const props = col("transition-property"), dur = col("transition-duration"), del = col("transition-delay"), ease = col("transition-timing-function");
   const at = (list, i) => list[i % list.length];
@@ -446,6 +446,7 @@ export function resetScript() {
   if (!sc) return;
   sc.timing = JSON.parse(sc.orig);
   sc.frames = JSON.parse(sc.origFrames);
+  delete sc.code;
   applyScript();
 }
 export function setSel(el) {

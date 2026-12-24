@@ -101,5 +101,5 @@ export const dragging = () => !!C.drag;
 export const busyFrames = () => C.on && S.enabled && !!(C.drag || C.edit || (C.sel && animating([C.sel])));
 // (C.typeTimer: CSS or classes typed but not yet an undo step. Until that pause ends the batch
 // still looks empty and the host has no draft of it: a reload then would lose what was typed.)
-export const busy = () => !!(C.drag || C.edit || C.typeTimer || C.snap !== EMPTY || (C.on && C.sel));
+export const busy = (action = undefined) => !!(C.drag || C.edit || C.typeTimer || (action !== "resize" && (C.snap !== EMPTY || (C.on && C.sel))));
 

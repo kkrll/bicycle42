@@ -305,8 +305,9 @@ connection. There’s no additional sign-in, plugin or network port to configure
 With this tool, `/variants` asks the agent to check each rendered option for
 overflow, fix problems in its new designs and open the interactive comparison.
 `/show-states` and `/knobs` ask it to check the states and controls it creates
-and restore your previous choices. Agents without the tool can still use the
-same slash commands.
+and restore your previous choices. `/layout` asks for checks at 320, 390, 768
+and 1440 CSS pixels. `/mobile` focuses on the two narrower widths. Agents
+without the tool can still use the same slash commands.
 
 | Ask the agent | What it can use |
 | --- | --- |
@@ -315,6 +316,44 @@ same slash commands.
 | “Set blur to 12 and turn off glow.” | `b42.knobs` lists, sets and resets existing controls from `/knobs`. Values update in the panel and on the page. |
 | “What’s clipping the selected card?” | `b42.canvas` reads the current selection in Edit or Annotate, its measurements and computed styles. |
 | “Try a little more space inside this card.” | In Edit, `b42.canvas.set("padding", "16px")` previews a change on the selection. `diff()` shows changes and `reset()` reverts the preview. |
+| “Let me try this page at four widths.” | `b42.viewport.compare()` opens the responsive board. `compare(false)` closes it. |
+| “Check for overflow on phones.” | `b42.viewport.set(390)` changes the layout width. `b42.audit.run()` checks the page at that width. |
+| “What if we used a warmer accent throughout this page?” | `b42.tokens.list()` finds existing tokens. `set(name, value)` previews a value wherever that token applies. |
+| “Try a quicker transition.” | In Motion, `b42.motion.list()` identifies animations. `set(key, "duration", 180)` tries 180 ms and `play(key)` replays it. |
+
+The responsive board loads the current URL in four interactive panes. They
+share your site login, but each starts a fresh page. For an unsaved form or
+an active style preview, check the page in place with `viewport.set()`.
+You can also end a size check with **Reset** in the top bar.
+
+For a responsive check, run the following in Code Mode. Each resize waits for the
+page to lay out before the next command. Use `finally` so a failed check also
+restores the original device and viewport.
+
+```js
+const reports = []
+try {
+  for (const width of [320, 390, 768, 1440]) {
+    await b42.viewport.set(width)
+    reports.push(await b42.audit.run())
+  }
+  return reports
+} finally {
+  await b42.viewport.reset()
+}
+```
+
+Audits flag potential problems for review. A horizontal scrollbar may be
+intentional, and a width check alone cannot verify touch behavior or zoom.
+Use `b42.audit.run("selection")` to narrow the check to a selection. The report
+distinguishes measured contrast and page overflow from likely clipping and
+uneven spacing. Check `unmeasured`, `truncated` and `limits` for gaps in coverage.
+
+Token previews use the active rule, so a change in a dark theme may apply
+only to that theme. Review changes in Design system or ask the agent to call
+`b42.tokens.diff()` and `b42.tokens.reset(name)`. In Motion, use
+`b42.motion.diff()` and `b42.motion.reset(key)` to review and revert timing
+previews. Neither tool sends a note on its own.
 
 Canvas previews join your unsent edits. You can undo them in Edit and review them
 before sending. The agent can style up to 20 selected elements at once. Its

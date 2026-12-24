@@ -34,9 +34,17 @@ const KNOBS_CHECK = liveCheck(
   "Fix verified breakage in the ranges or code and recheck.",
 );
 
-const CANVAS_CHECK = liveCheck(
+const CANVAS_STEPS =
   "When b42.canvas.selection() matches the target, use measure() and styles() before and after the change. In Edit you may try b42.canvas.set(property, value) " +
-  "only if selection() said previewing: false and diff() showed no changes. In finally, confirm the selection still matches and reset() your preview before checking the source change.",
+  "only if selection() said previewing: false and diff() showed no changes. In finally, confirm the selection still matches and reset() your preview before checking the source change.";
+
+const responsive = (widths) =>
+  `Check the target at ${widths} CSS pixels in one script. At each width await b42.viewport.set(width) then await b42.audit.run(). ` +
+  "Always await b42.viewport.reset() in finally. Verify reported issues on the target, allow intentional scrolling and recheck fixes. A narrow viewport alone does not test zoom or touch.";
+
+const MOTION_CHECK = liveCheck(
+  "If Motion is still open, use b42.motion.list() and b42.motion.diff() to identify the relevant timing. Preserve the reviewer's work. " +
+  "Do not change, reset or replay their preview. Check the source independently of any active preview.",
 );
 
 const EDITS_CHECK = liveCheck(
@@ -111,6 +119,7 @@ export const TEMPLATES = [
       "Make the selected part accessible while changing as little of its look as possible. Check and fix: contrast (WCAG AA: 4.5:1 for text, " +
       "3:1 for large text and for controls), a visible keyboard focus, names for controls and images, roles and heading order, " +
       "targets of at least 24×24 px, and reduced motion. Reply with one line per fix, then one line listing what you checked and found fine.",
+    check: liveCheck("Use b42.audit.run() for contrast clues on the target. Verify findings in context. Check keyboard, labels, focus and reduced motion separately."),
   },
   {
     name: "mobile",
@@ -119,6 +128,7 @@ export const TEMPLATES = [
       "Make the selected part work on a phone. Check it at 390 px and at 320 px wide: no sideways scrolling, nothing clipped or overlapping, " +
       "inputs at 16 px text or more, tap targets of at least 44 px, and a touch equivalent for anything that needs hover. " +
       "Leave the desktop layout as it is. Reply with one line per fix.",
+    check: liveCheck(responsive("320 and 390")),
   },
   {
     name: "states",
@@ -133,7 +143,7 @@ export const TEMPLATES = [
     prompt:
       "Tidy the selected part without changing its design: put it on the spacing scale and grid the rest of the page uses, make equal things " +
       "equal (gaps, radii, sizes), and replace hard-coded values with the project's tokens where one matches. Reply with one line per change.",
-    check: CANVAS_CHECK,
+    check: liveCheck(CANVAS_STEPS + " Use b42.tokens.list() to find existing tokens. Verify them in source and leave token previews alone."),
   },
   {
     name: "match",
@@ -171,7 +181,7 @@ export const TEMPLATES = [
       "or flex child that overflows gets minmax(0, 1fr) or min-width: 0. Check it at 320 px wide and at 200% zoom: nothing clipped, nothing " +
       "overlapping, no important action pushed out of reach. Each fix answers a failure you can point to (a clip, an overlap, a group that " +
       "reads wrong), not a taste. Reply with one line per fix.",
-    check: CANVAS_CHECK,
+    check: liveCheck(CANVAS_STEPS + " " + responsive("320, 390, 768 and 1440")),
   },
   {
     name: "polish",
@@ -186,7 +196,7 @@ export const TEMPLATES = [
       "@media (hover: hover); menus, drawers and dialogs that scroll get overscroll-behavior: contain; icons use currentColor, come from one " +
       "set and have a stroke that matches the weight of the text beside them. Reply with one line per fix, then one line listing what you " +
       "checked and found fine.",
-    check: CANVAS_CHECK,
+    check: liveCheck(CANVAS_STEPS),
   },
   {
     name: "show-states",
@@ -669,7 +679,7 @@ export function notePrompt(note, n, opts = {}) {
   else if (canvas) lines.push("Make the smallest change that makes these edits real. Don't touch unrelated code. Reply in one line.");
   else if (motion && note.motion.kind === "keyframes") lines.push("Make the smallest change that makes this motion real. Don't touch unrelated code. Reply in one line.");
   else lines.push("Make the smallest change that does this. Don't touch unrelated code. Reply in one line.");
-  const check = t ? t.check : note.template === "variant-round" ? VARIANTS_CHECK : canvas ? EDITS_CHECK : undefined;
+  const check = t ? t.check : note.template === "variant-round" ? VARIANTS_CHECK : canvas ? EDITS_CHECK : motion ? MOTION_CHECK : undefined;
   if (check) lines.push(check);
   return lines.join("\n");
 }

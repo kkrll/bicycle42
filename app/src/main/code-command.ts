@@ -3,6 +3,7 @@
 export type VariantCommand = { op: string; group?: string; key?: string; value?: boolean | string | number }
 
 const MAX_NAME = 200
+const dimension = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840
 const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "css" }> = {
   groups: {},
   list: {},
@@ -21,6 +22,20 @@ const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "
   "knobs.list": {},
   "knobs.set": { key: true, value: "knob" },
   "knobs.reset": {},
+  "viewport.current": {},
+  "viewport.set": { key: true },
+  "viewport.reset": {},
+  "viewport.compare": { value: true },
+  "audit.run": { key: "optional" },
+  "tokens.list": { key: "optional" },
+  "tokens.set": { key: true, value: "css" },
+  "tokens.diff": { key: "optional" },
+  "tokens.reset": { key: "optional" },
+  "motion.list": {},
+  "motion.set": { key: true },
+  "motion.diff": {},
+  "motion.play": { key: "optional" },
+  "motion.reset": { key: "optional" },
   "canvas.selection": {},
   "canvas.measure": {},
   "canvas.set": { key: true, value: "css" },
@@ -44,7 +59,20 @@ export function readCommand(body: string): VariantCommand {
   }
   const command: VariantCommand = { op }
   if (needs.key === true || (needs.key === "optional" && raw.key !== undefined)) command.key = name("key")
-  if (needs.value === "css") command.value = name("value")
+  if (op === "viewport.set") {
+    if (!/^\d{3,4}$/.test(command.key!) || !dimension(Number(command.key)) || (raw.value !== undefined && !dimension(raw.value)))
+      throw new Error("b42.viewport.set: use whole pixel dimensions from 240 to 3840.")
+    if (typeof raw.value === "number") command.value = raw.value
+  } else if (op === "audit.run") {
+    if (command.key !== undefined && command.key !== "page" && command.key !== "selection")
+      throw new Error('b42.audit.run: use "page" or "selection".')
+  } else if (op === "motion.set") {
+    command.group = name("group")
+    if (command.group === "easing") command.value = name("value")
+    else if ((command.group === "duration" || command.group === "delay") && typeof raw.value === "number" && Number.isFinite(raw.value))
+      command.value = raw.value
+    else throw new Error("b42.motion.set: use duration or delay in milliseconds, or easing as text.")
+  } else if (needs.value === "css") command.value = name("value")
   else if (needs.value === "knob") {
     const v = raw.value
     if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= MAX_NAME))
@@ -54,6 +82,7 @@ export function readCommand(body: string): VariantCommand {
     if (typeof raw.value !== "boolean") throw new Error(`b42.${method}: value must be true or false.`)
     command.value = raw.value
   }
-  if (!method.endsWith(".groups") && !method.startsWith("canvas.") && raw.group !== undefined) command.group = name("group")
+  if (/^(variants|states|knobs)\./.test(method) && !method.endsWith(".groups") && raw.group !== undefined)
+    command.group = name("group")
   return command
 }

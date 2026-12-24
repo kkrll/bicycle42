@@ -67,9 +67,10 @@ const T = {
   want: false,
   sheet: null, // the layer's stylesheet of values set where no rule is named
   /** name → { base, slots, forced?, held? }: `slots` is a place in the variable's listed rules
-   *  (or ROOT) → { value, scope, style, orig, nth, failed? }: the rule's own declarations, what
+   *  (or ROOT) → { value, scope, style, orig, nth, failed?, code? }: the rule's own declarations, what
    *  was written there, and which of the rules of that scope it is; `base` what the root element
-   *  had before any; `forced` the value put on the root element itself, where `:root` did not hold. */
+   *  had before any; `forced` the value put on the root element itself, where `:root` did not hold;
+   *  `code` the kinds a host's script may set there, on a value a script set and not the reviewer. */
   edits: new Map(),
   /** A style declaration (a rule's, the root element's, the body's) → name → { had, pri, ours,
    *  oursPri, said, ok }: what was there before the layer wrote it, and what it reads as since. */
@@ -1022,7 +1023,7 @@ function read() {
       const i = enlist(e, d, { slots });
       if (i < 0 || slots.has(i)) continue;
       used.add(d);
-      slots.set(i, { value: s.value, ...slotOf(e, d) });
+      slots.set(i, { value: s.value, code: s.code, ...slotOf(e, d) });
     }
     ed.slots = slots;
     if (!slots.size) T.edits.delete(name);
@@ -1597,7 +1598,7 @@ function reseat(name, e, ed, k) {
     if (i < 0) break;
     e.on = i;
     e.tie = d;
-    ed.slots.set(i, { value: s.value, ...slotOf(e, d) });
+    ed.slots.set(i, { value: s.value, code: s.code, ...slotOf(e, d) });
     write();
     return true;
   }
@@ -1606,7 +1607,9 @@ function reseat(name, e, ed, k) {
   return false;
 }
 
-function setValue(name, value, scope) {
+/** `code`: a host's script sets it (see setOwn); without it the value is the reviewer's from now
+ *  on, a script's before or not. Returns the slot the value is in. */
+function setValue(name, value, scope, code) {
   if (typeof name !== "string" || !TOKEN_NAME.test(name) || typeof value !== "string") return;
   value = short(value).slice(0, MAX_VALUE);
   // (Nothing that would end the declaration, or the rule.)
@@ -1660,13 +1663,15 @@ function setValue(name, value, scope) {
   } else {
     if (!ed) T.edits.set(name, (ed = { base: short(getComputedStyle(document.documentElement).getPropertyValue(name)), slots: new Map() }));
     const k = slots[0];
-    ed.slots.set(k, k === ROOT ? { value, scope: "" } : { ...ed.slots.get(k), value, ...(ed.slots.has(k) ? {} : slotOf(e, e.listed[k])) });
+    ed.slots.set(k, k === ROOT ? { value, scope: "", code } : { ...ed.slots.get(k), value, code, ...(ed.slots.has(k) ? {} : slotOf(e, e.listed[k])) });
   }
   write();
   // (Said to be in effect, and the root element does not follow: it was not. See reseat.)
   const k = slots[0];
   if (value && k !== ROOT && k === e.on && !ed.slots.get(k).failed && !ed.slots.has(ROOT) && !shows(name, e, ed, value)) reseat(name, e, ed, k);
   settle(name);
+  // (A reseat put it with the rule that is in effect.)
+  const slot = ed?.slots.get(k) || ed?.slots.get(e?.on);
   restyled();
   relist(name);
   put();
@@ -1674,6 +1679,7 @@ function setValue(name, value, scope) {
   watch();
   // (Asked for while the view is not up: nothing of the page's rules is kept.)
   if (!T.want) forget();
+  return slot;
 }
 
 /** Nothing of the page's rules is kept past the view (a stylesheet replaced since would be held
@@ -1698,6 +1704,104 @@ function relist(name) {
     if (now) (next ||= w.tokens.slice())[i] = now;
   }
   if (next) w.tokens = next;
+}
+
+// ── what a host's script does with them ─────────────────────────────────────────────────────
+// Code Mode's b42.tokens (command.js, which says what may be written). What a script sets is a
+// value set as the view's are: in the same rule, in the same list of changes, put back there by
+// the reviewer. Only the slot says it is a script's, so a script takes back its own alone.
+
+/** The rules read now, for `fn`, the view up or not; kept after only where it is. */
+function reading(fn) {
+  T.want ? look() : read();
+  try {
+    return fn(T.walk);
+  } finally {
+    if (!T.want) forget();
+  }
+}
+
+/** The variables as the view has them. */
+export const readTokens = () => reading((w) => ({ tokens: w.tokens, unread: w.unread, partial: w.partial }));
+
+/** Whether the reviewer has set a value of this variable's (in any rule). */
+export const isReviewers = (name) => [...(T.edits.get(name)?.slots.values() || [])].some((s) => !s.code);
+export const reviewersCount = () => [...T.edits.keys()].filter(isReviewers).length;
+
+/** One value a script set, in plain words: the rule, what is written there, what it comes to. */
+function ownOf(name, ed, s) {
+  const shown = valueAt(name); // (none of a component's own variable)
+  return { name, value: s.value, was: s.orig ?? ed.base, ...(shown ? { shown } : {}), scope: s.scope || ":root", ...(ed.held || s.lost ? { held: true } : {}) };
+}
+/** Every value a script set and the reviewer has not changed. The page is not written to. */
+export function ownValues() {
+  const out = [];
+  for (const [name, ed] of T.edits) for (const s of ed.slots.values()) if (s.code) out.push(ownOf(name, ed, s));
+  return out;
+}
+
+/** Whether a variable these values use is made of `name`, by any rule: set to one of them, it
+ *  would be made of itself, and the engine would have no value for either. */
+function circular(w, name, value) {
+  const to = [value], met = new Set();
+  for (let i = 0; i < to.length; i++) {
+    for (const m of to[i].matchAll(USES)) {
+      if (m[1] === name) return true;
+      if (met.has(m[1])) continue;
+      met.add(m[1]);
+      for (const d of w.found.get(m[1])?.decls || []) to.push(d.value);
+      for (const s of T.edits.get(m[1])?.slots.values() || []) to.push(s.value);
+    }
+  }
+  return false;
+}
+
+/** A script's value for a variable the page has, in the rule in effect. `check(token, kinds)`
+ *  throws for a value it may not have, and says of which kinds the variable is: asked of the
+ *  page's value, and kept (`kinds`) while a script's is in its place. */
+export function setOwn(name, value, check) {
+  return reading((w) => {
+    const e = w.found.get(name), t = e && tokenOf(name, e);
+    if (!t) throw new Error(`The page has no token ${name}`);
+    if (isReviewers(name)) throw new Error(`The reviewer has changed ${name}: leave it as it is`);
+    const ed = T.edits.get(name);
+    const code = check(t, ed ? [...ed.slots.values()][0].code : null);
+    if (circular(w, name, value)) throw new Error(`${name} would be made of itself`);
+    const had = ed?.slots.get(e.on >= 0 ? e.on : ed.slots.has(ROOT) ? ROOT : 0)?.value || "";
+    const slot = setValue(name, value, undefined, code);
+    const now = T.edits.get(name);
+    if (!slot || (!t.local && !valueAt(name))) {
+      setValue(name, had, undefined, code);
+      throw new Error(`${name} does not take that value here`);
+    }
+    const said = ownOf(name, now, slot);
+    // (What the rule writes itself is no change.)
+    if (exact(value, said.was)) {
+      setValue(name, "", undefined, code);
+      return { ...said, changed: false };
+    }
+    return { ...said, changed: true };
+  });
+}
+
+/** A script's values put back, of one variable or all; the names. The reviewer's stay. */
+export function resetOwn(name) {
+  const names = [];
+  for (const [n, ed] of T.edits) {
+    if (name !== undefined && n !== name) continue;
+    const size = ed.slots.size;
+    for (const [k, s] of ed.slots) if (s.code) ed.slots.delete(k);
+    if (ed.slots.size === size) continue;
+    names.push(n);
+    if (!ed.slots.size) T.edits.delete(n);
+  }
+  if (!names.length) return names;
+  // (With any left, the look takes all out of the page and writes those again.)
+  if (!T.edits.size) write();
+  look(true);
+  restyled();
+  quiet();
+  return names;
 }
 
 function act(a) {

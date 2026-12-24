@@ -26,6 +26,8 @@ import type { AppState } from "../src/shared/types"
 import type { PageView } from "../src/main/page"
 import type { Transport } from "../src/main/acp"
 import { playedAgent } from "./played-agent"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const results: boolean[] = []
 const check = (name: string, ok: boolean, detail = "") => {
@@ -322,6 +324,42 @@ async function main() {
   await until(() => (state().board?.panes.length ?? 0) >= 4)
   await ui(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`)
   check("Esc closes it", (await until(() => !state().board, 3000)) === true && state().page.url === `${origin}/two`)
+
+  // The actual server advertised to the ACP agent, with the same project and window.
+  agent.auto = true
+  await ui('window.b42.invoke("send", "Compare widths")')
+  const servers = await until(() => agent.fa.calls.find(c => c.method === "session/new")?.params.mcpServers as { args: string[] }[] | undefined)
+  const client = new Client({ name: "board-test", version: "1" })
+  try {
+    await client.connect(new StdioClientTransport({
+      command: process.execPath, args: servers![0]!.args, env: { ELECTRON_RUN_AS_NODE: "1" },
+    }))
+    const run = (code: string) => client.callTool({ name: "execute", arguments: { code } })
+    const report = await run(`
+      const widths = []
+      try {
+        for (const width of [320, 390, 768, 1440]) {
+          await b42.viewport.set(width)
+          widths.push((await b42.audit.run()).viewport.w)
+        }
+      } finally { await b42.viewport.reset() }
+      return widths
+    `)
+    check("Code Mode audits all four widths and returns to the phone", !report.isError &&
+      JSON.stringify(report.content) === JSON.stringify([{ type: "text", text: "[320,390,768,1440]" }]) &&
+      !state().page.viewport && state().page.device === "phone", JSON.stringify(report.content))
+    const opened = await run("return await b42.viewport.compare()")
+    const live = await until(() => state().board?.compare && panes().length === 4 &&
+      panes().every(v => v.getVisible()) && row().every(p => p.live && !p.loading), 15000)
+    const widths = await Promise.all(panes().map(async v => (await look(v)).w))
+    check("the responsive board has four live pages at the requested widths", !opened.isError && !!live &&
+      widths.sort((a, b) => a - b).join() === "320,390,768,1440", JSON.stringify({ widths, answer: opened.content }))
+    await run("await b42.viewport.compare(false)")
+    check("the agent closes its board and leaves the original page open", !!await until(() => !state().board && page.view.getVisible()) &&
+      state().page.url === `${origin}/two`)
+  } finally {
+    await client.close()
+  }
 
   site.close()
   const failed = results.filter((ok) => !ok).length

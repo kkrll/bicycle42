@@ -291,6 +291,15 @@ test("the live check: which notes ask for it, what each may call, and what to do
   assert.match(knobs, /set every knob back to the value you noted\. Never call reset/);
 
   for (const template of ["layout", "polish", "tidy"]) assert.match(checkOf({ template }), /only if selection\(\) said previewing: false and diff\(\) showed no changes/);
+  for (const template of ["layout", "mobile"]) {
+    const check = checkOf({ template });
+    assert.match(check, /await b42\.viewport\.set\(width\) then await b42\.audit\.run\(\)/);
+    assert.match(check, /await b42\.viewport\.reset\(\) in finally/);
+  }
+  assert.match(checkOf({ template: "layout" }), /320, 390, 768 and 1440/);
+  assert.match(checkOf({ template: "tidy" }), /b42\.tokens\.list/);
+  assert.match(checkOf({ template: "accessible" }), /b42\.audit\.run/);
+  assert.match(checkOf({ motion: { kind: "canvas", label: "card" } }), /b42\.motion\.list/);
   const edits = checkOf({ edits: [{ kind: "hide", selector: "#a", label: "A" }] });
   assert.match(edits, /Never call b42\.canvas\.set or reset here/);
 

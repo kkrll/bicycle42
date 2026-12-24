@@ -1,3 +1,6 @@
+import { auditCommand } from "./audit.js";
+import { motionCommand } from "./motion/command.js";
+import { tokenCommand } from "./tokens/command.js";
 import { canvasCommand } from "./canvas/command.js";
 import { knobCommand } from "./knobs.js";
 import { variantCommand } from "./variants.js";
@@ -209,12 +212,15 @@ window.__b42 = {
   variantCommand(command) {
     if (command.op.startsWith("knobs.")) return knobCommand(command);
     if (command.op.startsWith("canvas.")) return canvasCommand(command);
+    if (command.op.startsWith("tokens.")) return tokenCommand(command);
+    if (command.op.startsWith("motion.")) return motionCommand(command);
+    if (command.op.startsWith("audit.")) return auditCommand(command);
     return variantCommand(command);
   },
   version: VERSION,
   framePrefix: (frame) => selectorFor(frame) + FRAME,
   liftNote: (frame, note) => liftNote(frame, note, selectorFor(frame) + FRAME, vp()),
-  busy: () => !!(S.card || S.pending || S.drag || Notes.hasDraft() || Canvas.busy() || Motion.busy()),
+  busy: (action) => !!(S.card || S.pending || S.drag || Notes.hasDraft() || Canvas.busy(action) || Motion.busy()),
   receive(msg) {
     if (typeof msg === "string") msg = /** @type {import("../protocol").HostMessage} */ (JSON.parse(msg));
     if (!root) return;

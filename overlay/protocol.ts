@@ -385,7 +385,7 @@ export type OverlayApi = {
   liftNote(frame: HTMLIFrameElement, note: PageNote): void
   version: string
   /** True while the reviewer is mid-note (card open, selection, drag, capture): a host that
-   *  reloads the page waits for false. */
-  busy(): boolean
+   *  reloads the page waits for false. A resize can keep an idle Canvas selection and its edits. */
+  busy(action?: "resize"): boolean
   receive(msg: HostMessage | string): void
 }
