@@ -276,9 +276,18 @@ Delete on the new div or moved element removes that preview and restores the ori
 
 ### Another round of variants
 
-Select an element in Annotate and type `/variants` in its note. The agent adds five options
-alongside the original. The panel stays at the bottom of the viewport as you switch
-options. When several groups are present, use the upper row to move between them.
+Select an element in Annotate and type `/variants` in its note. Bicycle42 asks the agent
+to save the original and the first working option together, then add the other four.
+On a site with hot reload, you can try the first option in Compare while the agent
+works on the rest. If your agent saves everything at once, all five appear together.
+Stars and your selection survive reloads. If your framework recreates a component,
+it can reset local state such as text you typed into a preview.
+The panel stays at the bottom of the viewport as you switch options. When several
+groups are present, use the upper row to move between them.
+
+To see when the first option appeared, when all five were available and when the
+agent finished checking them, run `bun run timings` from the `app` directory on the
+computer displaying the page. See [local timing logs](app/README.md#how-long-variants-takes).
 
 - **Compare** shows the live options together. Smaller components sit side by side and
   wider ones stack at their usual width. Use the components as you would on the page,
@@ -303,8 +312,9 @@ short JavaScript programs in a QuickJS sandbox on the computer displaying the pa
 For an SSH agent, the existing helper carries requests and replies over the same SSH
 connection. There’s no additional sign-in, plugin or network port to configure.
 
-With this tool, `/variants` asks the agent to check each rendered option for
-overflow, fix problems in its new designs and open the interactive comparison.
+With this tool, `/variants` asks the agent to check rendered options for
+overflow after the last save and fix problems in its new designs. If you close
+Compare during generation, the check leaves it closed.
 `/show-states` and `/knobs` ask it to check the states and controls it creates
 and restore your previous choices. `/layout` asks for checks at 320, 390, 768
 and 1440 CSS pixels. `/mobile` focuses on the two narrower widths. Agents

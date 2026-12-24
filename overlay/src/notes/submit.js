@@ -8,6 +8,7 @@ import { hasDraft } from "./draft.js";
 import { textarea } from "./mount.js";
 import { dispatch } from "../sent.js";
 import { setBrush } from "../mode.js";
+import { asked } from "../variant-rounds.js";
 
 // ── submit ──────────────────────────────────────────────────────────────────────────────────
 export function submit(background, template = S.template) {
@@ -34,6 +35,8 @@ export function submit(background, template = S.template) {
     ...(S.images.length ? { images: S.images } : {}),
     ...(template ? { template } : {}),
   };
+  if (template === "variants") asked(note.id);
+  else if (template === "variant-round") asked(note.id, S.sel[0]?.getAttribute("data-b42-variants") || "");
   setBrush(false);
   dispatch(note);
 }

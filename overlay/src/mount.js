@@ -37,6 +37,7 @@ export let deviceEl;
 // has something to show (docLayer in render.js), taken out when the facts pane stops.
 export let docHost, docBoxes;
 export let domVersion = 0; // bumped on every DOM mutation; pins re-search only when it changes
+export let styleVersion = 0; // bumped when a stylesheet of the page's comes, goes or is written: Compare measures its options again
 export let treeVersion = 0; // bumped when elements are added or removed (not for a text), or a knob spec is written: variant and knob groups are looked for again
 
 // The layer has to be the topmost thing on the page and has to take typing, whatever the page
@@ -70,6 +71,9 @@ function raise() {
 
 /** A mutation record that adds or removes an element (a text node coming or going is a text). */
 const addsOrRemoves = (r) => r.type === "childList" && [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1);
+/** A mutation record that changes the page's stylesheets, and not one of the layer's own. */
+const restyles = (r) => r.type !== "attributes" && [r.target, r.target.parentNode, ...r.addedNodes, ...r.removedNodes]
+  .some((n) => (n?.nodeName === "STYLE" || n?.nodeName === "LINK") && n !== variantStyle && n !== knobStyle && n !== cursorStyle);
 
 function mount() {
   if (hostEl && hostEl.isConnected) return;
@@ -115,19 +119,24 @@ function mount() {
   // document leaves the top layer) or opened or closed a modal dialog: seat it again then.
   // Any other change leaves it where it is, and the document is not searched for dialogs.
   new MutationObserver((records) => {
-    // (An attribute is a dialog's `open`, or a knob group's: /knobs may only write attributes on an element that is there.)
-    const knobs = records.some((r) => r.type === "attributes" && r.attributeName !== "open");
+    // (An attribute is a dialog's `open`, a knob group's or a variant round's: /knobs and +N may only write attributes on an element that is there.)
+    const marked = records.some((r) => r.type === "attributes" && r.attributeName !== "open");
     if (!hostEl.isConnected || (hostEl.showPopover && !hostEl.matches(":popover-open")) || records.some((r) => r.attributeName === "open")) seat();
     // (Before any batch is applied again: this observer was made first, so it is told first.)
     Canvas.treeChanged(records);
     domVersion++;
-    const tree = knobs || records.some(addsOrRemoves);
+    const tree = marked || records.some(addsOrRemoves);
     if (tree) treeVersion++;
+    if (records.some(restyles)) styleVersion++;
     // With review off there is nothing to follow (Preview draws no pins); a variant group that
     // came or went still needs its one frame, which hides all but the chosen option, review on or off.
     if (S.enabled) moved();
     else if (tree) kick();
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributeFilter: ["open", "data-b42-knobs", "data-b42-knob-spec"] });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributeFilter: ["open", "data-b42-knobs", "data-b42-knob-spec", "data-b42-round"] });
+  // (A linked stylesheet counts from when it is there, not from when it was asked for.)
+  window.addEventListener("load", (/** @type {any} */ e) => {
+    if (e.target.nodeName === "LINK") styleVersion++, kick();
+  }, true);
   // Something of the page's entered the top layer after us: go back on top of it.
   window.addEventListener(
     "toggle",

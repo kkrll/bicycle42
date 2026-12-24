@@ -2892,3 +2892,48 @@ test("file history: a turn another conversation shared the folder with is not re
     await t.close()
   }
 })
+
+test("a /variants note is timed, on this computer only; another note is not, nor one sent again", async () => {
+  const h = await boot()
+  const file = path.join(h.dir, "variant-timings.jsonl")
+  const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [])
+  const send = (id: string, template?: string) =>
+    h.page.message({ type: "note", note: { id, text: "bolder", ...(template ? { template } : {}), url: `${SITE}/`, viewport: { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: null } })
+  try {
+    let groups: unknown[] = []
+    await h.ready()
+    h.page.look = () => ({ place: `${SITE}/`, hidden: false, groups })
+    send("plain")
+    await until(() => h.w.prompts.length === 1)
+    // It waits its turn: the time it waited is told apart.
+    send("v1", "variants")
+    await sleep(150)
+    await turn(h)
+    await until(() => h.w.prompts.length === 2)
+    await sleep(100)
+    groups = [{ id: "cta", round: "v1", options: ["0", "1", "2", "3", "4", "5"].map((key) => ({ key, filled: true, shown: true, seen: true })) }]
+    h.page.message({ type: "ready", url: `${SITE}/`, viewport: {} })
+    await sleep(300)
+    await turn(h)
+    await until(() => lines().length === 1)
+    const [line] = lines()
+    assert.deepEqual([line.agent, line.lane, line.outcome, line.variants, line.reloads, line.flags], ["local", "main", "done", 5, 1, []])
+    assert.ok(line.sent >= 140 && line.firstVisible >= line.sent + 90 && line.allAvailable >= line.firstVisible && line.done >= line.allAvailable, JSON.stringify(line))
+
+    send("v2", "variants")
+    await until(() => h.w.prompts.length === 3)
+    await h.cmd("stop")
+    await until(() => lines().length === 2)
+    assert.equal(lines()[1].outcome, "stopped")
+    await h.cmd("retryNote", "v2")
+    await until(() => h.w.prompts.length === 4)
+    await turn(h)
+    // Under way as the app quits.
+    send("v3", "variants")
+    await until(() => h.w.prompts.length === 5)
+    await h.relaunch()
+    assert.deepEqual(lines().map((l) => l.outcome), ["done", "stopped", "app-closed"])
+  } finally {
+    await h.close()
+  }
+})

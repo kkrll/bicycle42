@@ -30,6 +30,10 @@ export type TestShell = {
     /** Set by a test that wants screenshots: returns the next picture. */
     capture?: () => Frame
     busy?: boolean
+    /** Set by a test whose page has /variants groups: its answer to variantsSeen. */
+    look?: () => unknown
+    /** …and what the overlay answers a Code Mode command. */
+    answer?: (command: { op: string; key?: string }) => unknown
     /** [what, value] for each call the controller or the shell made on the page: "bounds", "load", "device", "admit", and "partition" and "touch" (when they changed). */
     calls: [string, unknown][]
     /** The session the page is in (Page.setPartition): the one the shell made it in, then each
@@ -150,8 +154,9 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     },
     variantCommand: async (command) => {
       stub.calls.push(["variant", command])
-      return stub.calls.length
+      return stub.answer ? stub.answer(command) : stub.calls.length
     },
+    variantsSeen: async () => stub.look?.(),
     dispose() {},
   }
   core.attach(page)

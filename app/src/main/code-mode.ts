@@ -28,6 +28,7 @@ b42.variants (all async; group may be left out when the page has one group):
   undo(group?)                      undo the last change
   inspect(key, group?)              details including rect, rendered and overflow
   compare(value = true, group?)     open the side-by-side view, or close it with false
+    During generation, { comparing: false, closed: true } means the reviewer dismissed Compare or is reviewing another group. Leave their view alone.
 
 b42.states for /show-states: groups(), list(group?), show(key, group?), inspect(key, group?). Keys are strings. Show "0" for the live instance.
 b42.knobs for /knobs: groups(), list(group?), set(key, value, group?), reset(group?). List controls before setting them. Use a number for a range, boolean for a toggle, string for a choice or colour. Reset restores the whole group.

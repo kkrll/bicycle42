@@ -18,9 +18,11 @@ const INSPECT =
   "Allow intentional scrolling and truncation.";
 
 const VARIANTS_CHECK = liveCheck(
-  "As soon as the group renders, use one execute script. First await b42.variants.compare(true, group) to show the live options. Then verify keys 0–5 and their labels with b42.variants.list(group). " +
+  "Once all six options are saved, use one execute script for the whole check. Do not call execute between saves: the first options open in Compare by themselves. " +
+  "First const { comparing } = await b42.variants.compare(true, group). If comparing is false, the reviewer closed it: leave it closed and don't call show. " +
+  "Then verify keys 0–5 and their labels with b42.variants.list(group). If one is missing the page may still be updating, so run the script again. " +
   `Call b42.variants.inspect(key, group) for each remaining option. ${INSPECT} Fix verified overflow in your new variants in source and check them again. ` +
-  "Report issues in the original or kept options without editing them. Leave Compare open and preserve the reviewer's choice. Never call star, remove, restore, undo or send /keep for them.",
+  "Report issues in the original or kept options without editing them. Leave Compare as it is and preserve the reviewer's choice. Never call star, remove, restore, undo or send /keep for them.",
 );
 
 const STATES_CHECK = liveCheck(
@@ -52,6 +54,16 @@ const EDITS_CHECK = liveCheck(
   "Verify the source separately. Never call b42.canvas.set or reset here.",
 );
 
+// The reviewer looks at the options while the others are being made (src/variant-rounds.js).
+const IN_STEPS = (first) =>
+  `Save in steps, because the reviewer tries the options live while you work. As soon as you can, save ${first}, finished and working, before you write the others. ` +
+  "The review tool shows them at once, so go straight on without a check or a reply. Every save must build and leave only finished options on the page, " +
+  "with no placeholders, so that what is there can be used if you are interrupted. Never rewrite, reorder, relabel or remount an option you have saved: " +
+  "give each a component or block of its own (with a stable key where the framework uses keys) and leave the ones before it alone, apart from what the final check finds broken.";
+
+/** The mark by which the review tool knows the group a note asked for. (The id is the overlay's own; anything else is left out.) */
+const roundMark = (note) => (/^[\w-]{1,64}$/.test(note.id) ? ` In the first save, set data-b42-round="${note.id}" on the wrapper element, replacing any older value.` : "");
+
 /**
  * Note templates: a kind of work, chosen by typing "/" in the note card. The selection and the
  * screenshots say where; the template says what to do there; the reviewer's own words, if any,
@@ -69,6 +81,7 @@ export const TEMPLATES = [
       'data-b42-variant="0" (the current version, unchanged) to "5", and data-b42-label="<two or three words>". ' +
       "All six are in the document at once, and may be compared side by side: an element id may occur only once, so give each variant's ids " +
       "a suffix of its own (and what points at them: for, aria-*, href, url(#…)), and scope CSS, radio group names and local interaction state to each variant. " +
+      `${IN_STEPS("the wrapper with the original and variant 1")} Then append variants 2–5 in order, in one or two more saves. ` +
       "Render all six; write no switching logic and no CSS to hide any: the review tool handles switching and comparison. This is temporary scaffolding: " +
       "the reviewer will keep one with /keep and the rest is deleted then. Reply with one line per variant saying what it tries.",
     check: VARIANTS_CHECK,
@@ -670,11 +683,13 @@ export function notePrompt(note, n, opts = {}) {
     lines.push("The reviewer wrote no words: what they drew or pasted is the whole note. Do what it plainly asks for; if it does not say what to change, say what you see in it and ask.");
 
   const t = template(note);
-  if (t) lines.push(`Template /${t.name}: ${t.prompt}${note.text ? " The reviewer's note above says what they want from it." : ""} Don't touch unrelated code.`);
+  if (t) lines.push(`Template /${t.name}: ${t.prompt}${note.text ? " The reviewer's note above says what they want from it." : ""}${t.name === "variants" ? roundMark(note) : ""} Don't touch unrelated code.`);
   else if (note.template === "variant-round") lines.push(
     "Update the selected data-b42-variants group in place. Keep the original (0) and the numbered options the note says to keep unchanged. " +
     "Replace only the other options with fresh alternatives, from subtle to bold. Options the note calls discarded are ones the reviewer " +
-    "threw out: replace them too, and don't repeat their ideas. An element id may occur only once in the document, so give each new option's ids a suffix of its own. Preserve the wrapper and numbering 0–5, and update data-b42-label on each new option. Do not edit unrelated code."
+    "threw out: replace them too, and don't repeat their ideas. An element id may occur only once in the document, so give each new option's ids a suffix of its own. Preserve the wrapper and numbering 0–5, and update data-b42-label on each new option. " +
+    "If an earlier round was cut short and numbers are missing, add them. " +
+    `${IN_STEPS("the first new option in the place of the one it replaces")} Then replace the rest in order, in one or two more saves; an old option stays as it is until its replacement is ready.${roundMark(note)} Do not edit unrelated code.`
   );
   else if (canvas) lines.push("Make the smallest change that makes these edits real. Don't touch unrelated code. Reply in one line.");
   else if (motion && note.motion.kind === "keyframes") lines.push("Make the smallest change that makes this motion real. Don't touch unrelated code. Reply in one line.");

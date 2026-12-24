@@ -26,6 +26,33 @@ Settings and notes live in the app's user-data folder (`~/.config/bicycle42` on 
 `BICYCLE42_CPU=1` prints a line every five seconds saying which process is busy (main, window,
 page, GPU): the system's monitor shows the window and the page under one name.
 
+### How long /variants takes
+
+Each `/variants` note is timed as you use the app, with an agent here or over ssh. The app adds one
+line per note to `variant-timings.jsonl` in the user-data folder, on this computer only (the last
+200). It holds numbers and fixed words: never the note, an address or anything of the page's.
+
+```bash
+bun run timings             # a table, newest last (BICYCLE42_DATA is honoured)
+bun run timings -- --json   # the lines themselves
+```
+
+Times are in ms from the moment the app gets the note, by this computer's clock:
+
+- `sent`: the note went to the agent. Before that it waited behind other work.
+- `firstVisible`: a new variant was drawn inside the window. `firstRendered` counts one out of view.
+- `allAvailable`: all five new variants were on the page in one document.
+- `validated`: the agent's last complete check ended: a list with all five, then each one inspected
+  while it was drawn.
+- `done`: the agent's turn ended. A page without hot reload is reloaded after this, so
+  `firstVisible` can come later (it is waited for up to 10 s).
+
+The page is looked at about ten times a second, so times are good to roughly 0.1 s. A milestone that
+was not seen is left out. `reloads` counts documents loaded after the note was sent, and `flags`
+says what makes a time mean something else (`Flag` in `src/main/variant-timing.ts`): the page was
+`hidden` or `away`, the agent `asked` you something or was `disconnected`, and so on. Leave flagged
+lines out when you compare. `+N` rounds and notes sent again with Retry are not timed.
+
 ## Test
 
 ```bash
@@ -136,6 +163,7 @@ src/main/outbox.ts      what each unfinished note sends (prompt, pictures), on d
 src/main/images.ts      a captured Frame → area crop + viewport thumbnail, each frame scaled once, yielding between steps
 src/main/turn-pictures.ts the page before and after a turn that carries a note (Compare), and the settled capture a note's own "after" shares
 src/main/shots.ts       a note's pictures on disk, and its turn's pair of pages, written once for all the turn's notes
+src/main/variant-timing.ts how long each /variants note takes, on disk here (see above)
 src/main/queue.ts       one file operation at a time per key (outbox, shots)
 src/main/acp.ts         the backend: an ACP agent the app runs, here or over ssh, JSON-RPC over its stdio → BackendEvents
 src/main/machine.ts     where the code is: commands, files, the agent's process and PATH of a computer (Machine); this one's (LocalMachine)

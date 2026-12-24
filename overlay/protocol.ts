@@ -379,6 +379,9 @@ export type PhoneEdge = {
 
 /** What the overlay puts on the page's window (in its own script world, when the host gives it one). */
 export type OverlayApi = {
+  /** Code Mode's calls (an agent's). "compare" with value true answers { group, comparing }, and
+   *  { comparing: false, closed: true } when the reviewer closed the comparison of the round that
+   *  agent is still working on: it is not opened again. */
   variantCommand(command: { op: string; group?: string; key?: string; value?: boolean | string | number }): unknown
   framePrefix(frame: HTMLIFrameElement): string
   onPagePress?: () => void

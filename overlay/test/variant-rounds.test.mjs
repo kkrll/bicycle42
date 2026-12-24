@@ -1,0 +1,283 @@
+// /variants and +N answered in steps (src/variant-rounds.js): Compare opens on the first option by
+// itself and takes in the rest. CHROMIUM=/path/to/chrome overrides the browser.
+// Run: node --test test/variant-rounds.test.mjs
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { serve } from "../scripts/serve.mjs";
+import { notePrompt, TEMPLATES } from "../prompt.js";
+
+const CANDIDATES = [
+  process.env.CHROMIUM,
+  "/usr/bin/chromium",
+  "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+].filter(Boolean);
+const executablePath = CANDIDATES.find((p) => existsSync(p));
+
+let server, browser, base;
+
+before(async () => {
+  assert.ok(executablePath, `no Chromium found; set CHROMIUM (tried ${CANDIDATES.join(", ")})`);
+  server = await serve(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ executablePath, headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+async function ready(page) {
+  await page.waitForFunction(() => document.getElementById("page").contentWindow?.__b42);
+  const f = page.frames().find((fr) => fr.url().endsWith("/harness/page.html"));
+  await f.waitForFunction(() => document.documentElement.hasAttribute("data-b42-review"));
+  const templates = TEMPLATES.map(({ name, hint }) => ({ name, hint }));
+  await page.evaluate((templates) => {
+    const pins = window.__harness.notes.map(({ id, n, status }) => ({ id, n, status }));
+    document.getElementById("page").contentWindow.__b42.receive({ type: "state", enabled: true, draft: null, pins, templates });
+  }, templates);
+  return f;
+}
+/** The harness's agent works on a note for a minute unless a test ends it (`finish`). */
+async function open() {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  page.setDefaultTimeout(5000);
+  await page.goto(`${base}/?delay=60000`, { timeout: 30000 });
+  return { page, f: await ready(page) };
+}
+const noteId = async (page, n = 0) => {
+  await page.waitForFunction((n) => window.__harness.notes[n]?.status === "working", n);
+  return page.evaluate((n) => window.__harness.notes[n].id, n);
+};
+/** A /variants note, sent as the reviewer sends it; its id. */
+async function ask(page, f) {
+  await f.evaluate((templates) => window.__b42.receive({ type: "state", enabled: true, pins: [], templates, draft: { text: "", template: "variants", targets: ["#cta"], area: null, strokes: [] } }),
+    TEMPLATES.map(({ name, hint }) => ({ name, hint })));
+  await f.locator("b42-review >> .card textarea").press("Enter");
+  return noteId(page);
+}
+const finish = (page, status = "done") => page.evaluate((status) => {
+  const pins = window.__harness.notes.map(({ id, n }) => ({ id, n, status }));
+  document.getElementById("page").contentWindow.__b42.receive({ type: "pins", pins });
+}, status);
+/** What a save does to the page: the group with these options added; those there stay as they are. */
+const save = (f, keys, round = "", id = "hero") => f.evaluate(([keys, round, id]) => {
+  let w = document.getElementById(id);
+  if (!w) {
+    w = Object.assign(document.createElement("div"), { id });
+    w.dataset.b42Variants = id;
+  }
+  if (round) w.dataset.b42Round = round;
+  for (const k of keys) {
+    const o = document.createElement("div");
+    o.dataset.b42Variant = k;
+    o.dataset.b42Label = `look ${k}`;
+    o.className = "o";
+    o.style.cssText = "width:300px;height:120px;background:#ddd";
+    o.innerHTML = `<input><button>Press ${k}</button>`;
+    w.append(o);
+  }
+  if (!w.isConnected) document.body.prepend(w);
+}, [keys, round, id]);
+const frames = (f) => f.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+const comparing = async (f) => (await frames(f), f.evaluate(() => window.__b42.variantCommand({ op: "groups" }).filter((g) => g.comparing).map((g) => g.group).join()));
+const shown = (f, id = "hero") => f.evaluate((id) => [...document.getElementById(id).children].filter((x) => x.checkVisibility()).map((x) => x.dataset.b42Variant).join(), id);
+const agent = (f, command) => f.evaluate((c) => {
+  try {
+    return window.__b42.variantCommand(c);
+  } catch (err) {
+    return { error: err.message };
+  }
+}, command);
+const tag = (f, k) => f.locator("b42-review >> .cp-tag").filter({ hasText: `look ${k}` });
+const done = (f) => f.locator("b42-review >> .cp-done").click();
+
+test("Compare opens on the first option by itself; what the reviewer does goes on as others come", async () => {
+  const { page, f } = await open();
+  await save(f, ["0", "1"], "", "older");
+  const id = await ask(page, f);
+  await save(f, ["0", "1", "2"], "n_of_another_session", "other");
+  assert.equal(await comparing(f), "", "no other group opens");
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  assert.equal(await shown(f), "0,1");
+
+  await tag(f, 1).locator(".cp-star").click();
+  await tag(f, 1).locator(".cp-pick").click();
+  const input = f.locator('#hero [data-b42-variant="1"] input');
+  await input.click();
+  await page.keyboard.type("ab");
+  const at = await input.boundingBox();
+  await save(f, ["2", "3"]);
+  await frames(f);
+  await page.keyboard.type("cd");
+  await save(f, ["4", "5"]);
+  await frames(f);
+  await page.keyboard.type("ef");
+  assert.equal(await input.inputValue(), "abcdef", "the caret stays");
+  assert.deepEqual(await input.boundingBox(), at, "and so does the option");
+  assert.equal(await shown(f), "0,1,2,3,4,5");
+  await f.waitForFunction(() => document.querySelector("b42-review").shadowRoot.querySelectorAll(".cp-tag").length === 6);
+  const one = (await agent(f, { op: "list", group: "hero" })).find((o) => o.key === "1");
+  assert.deepEqual([one.starred, one.selected], [true, true]);
+  assert.deepEqual(await agent(f, { op: "compare", value: true, group: "hero" }), { group: "hero", comparing: true }, "the final check finds it open");
+  await page.close();
+});
+
+test("closed by the reviewer it stays closed: for later options, a reload and the agent's check", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  await done(f);
+  await save(f, ["2", "3"]);
+  assert.equal(await comparing(f), "");
+  assert.deepEqual(await agent(f, { op: "compare", value: true, group: "hero" }), { group: "hero", comparing: false, closed: true });
+  await page.evaluate(() => document.getElementById("page").contentWindow.location.reload());
+  await page.waitForTimeout(200);
+  const g = await ready(page);
+  await save(g, ["0", "1", "2", "3", "4", "5"], id);
+  assert.equal(await comparing(g), "");
+  // The panel's button is the reviewer's, and once the agent is done it may be asked to open it.
+  await g.locator("b42-review >> .vcompare").click();
+  assert.equal(await comparing(g), "hero");
+  await done(g);
+  await finish(page);
+  assert.equal(await comparing(g), "");
+  assert.equal((await agent(g, { op: "compare", value: true, group: "hero" })).comparing, true);
+  await page.close();
+});
+
+test("a reload or a wrapper drawn anew while the agent works brings Compare back", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "hero");
+  await f.evaluate(() => document.getElementById("hero").remove());
+  assert.equal(await comparing(f), "");
+  await save(f, ["0", "1", "2"], id);
+  assert.equal(await comparing(f), "hero");
+  await page.evaluate(() => document.getElementById("page").contentWindow.location.reload());
+  await page.waitForTimeout(200);
+  const g = await ready(page);
+  await save(g, ["0", "1", "2", "3"], id);
+  assert.equal(await comparing(g), "hero");
+  await page.close();
+});
+
+test("nothing opens over a note being written, or in place of another comparison", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await f.waitForFunction(() => !window.__b42.busy());
+  await f.evaluate((templates) => window.__b42.receive({ type: "state", enabled: true, templates, draft: { text: "half a", targets: ["#cta"], area: null, strokes: [] } }), []);
+  await save(f, ["0", "1"], id);
+  assert.equal(await comparing(f), "");
+  assert.match((await agent(f, { op: "compare", value: true, group: "hero" })).error, /middle of something/);
+  assert.equal(await f.locator("b42-review >> .card textarea").inputValue(), "half a");
+  await f.locator("b42-review >> .card textarea").press("Escape");
+  assert.equal(await comparing(f), "hero", "once it is closed");
+  await page.close();
+
+  const two = await open();
+  await save(two.f, ["0", "1"], "", "older");
+  const later = await ask(two.page, two.f);
+  await two.f.locator("b42-review >> .vcompare").click();
+  await save(two.f, ["0", "1"], later);
+  assert.equal(await comparing(two.f), "older");
+  assert.equal((await agent(two.f, { op: "compare", value: true, group: "hero" })).comparing, false);
+  assert.equal(await comparing(two.f), "older");
+  await done(two.f);
+  assert.equal(await comparing(two.f), "", "and it does not pop up after it");
+  await two.page.close();
+});
+
+test("an agent that writes no mark: its check opens Compare, once", async () => {
+  const { page, f } = await open();
+  await ask(page, f);
+  await save(f, ["0", "1", "2", "3", "4", "5"]);
+  assert.equal(await comparing(f), "");
+  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, true);
+  await frames(f);
+  await done(f);
+  assert.deepEqual(await agent(f, { op: "compare", value: true, group: "hero" }), { group: "hero", comparing: false, closed: true });
+  await page.close();
+});
+
+test("cut short, what is there is compared, kept, or asked to be completed; +N opens on its first new option", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1", "2"], id);
+  assert.equal(await comparing(f), "hero");
+  await finish(page, "stopped");
+  assert.equal(await comparing(f), "hero");
+  await tag(f, 1).locator(".cp-star").click();
+  await tag(f, 2).locator(".cp-drop").click();
+  await done(f);
+  await page.evaluate(() => (window.__harness.notes = window.__harness.notes.filter(() => false)));
+  await f.locator("b42-review >> .vmore").click();
+  await page.waitForFunction(() => window.__harness.notes.length === 1);
+  const note = await page.evaluate(() => window.__harness.notes[0]);
+  assert.equal(note.text, "Keep the original and #1. Make 4 new variants for hero. Discarded: #2.");
+  assert.match(note.prompt, new RegExp(`data-b42-round="${note.id}"`));
+  await f.locator("b42-review >> .vbar").waitFor();
+  assert.equal(await comparing(f), "", "not before there is something new");
+  // The first save: 2 is written over in place, wider, and the round is marked.
+  await f.evaluate((round) => {
+    const w = document.getElementById("hero"), o = w.querySelector('[data-b42-variant="2"]');
+    w.dataset.b42Round = round;
+    o.dataset.b42Label = "look 2 anew";
+    o.style.width = "420px";
+  }, note.id);
+  assert.equal(await comparing(f), "hero");
+  assert.equal(await shown(f), "0,1,2", "a discarded number is back with its new design");
+  await save(f, ["3", "4", "5"]);
+  await frames(f);
+  assert.equal(await shown(f), "0,1,2,3,4,5");
+  assert.equal((await agent(f, { op: "list" })).find((o) => o.key === "1").starred, true);
+  await done(f);
+  assert.match(await f.locator("b42-review >> .vkeep").getAttribute("title"), /Keep|Wait/);
+  await page.close();
+});
+
+test("an option is measured again when its styles come after it, or it is written over in place", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0"], id);
+  await f.evaluate(() => {
+    const o = Object.assign(document.createElement("div"), { className: "late", textContent: "Late" });
+    o.dataset.b42Variant = "1";
+    document.getElementById("hero").append(o);
+  });
+  assert.equal(await comparing(f), "hero");
+  const width = () => f.evaluate(() => Math.round(document.querySelector('#hero [data-b42-variant="1"]').getBoundingClientRect().width));
+  assert.ok((await width()) > 600);
+  await f.evaluate(() => document.head.append(Object.assign(document.createElement("style"), { id: "hot", textContent: ".late { width: 240px } .late.wide { width: 380px }" })));
+  await frames(f);
+  assert.equal(await width(), 240);
+  await f.evaluate(() => (document.getElementById("hot").textContent += ".late { width: 260px }"));
+  await frames(f);
+  assert.equal(await width(), 260);
+  await f.evaluate(() => document.querySelector(".late").classList.add("wide"));
+  await f.waitForFunction(() => Math.round(document.querySelector(".late").getBoundingClientRect().width) === 380);
+  await page.close();
+});
+
+test("the prompts: saved in steps with the note's mark, and one script at the end", () => {
+  const promptOf = (template, id = "n_abc") => notePrompt({ id, text: "t", template, targets: [], strokes: [], viewport: { w: 1, h: 1 } }, 1, {});
+  for (const template of ["variants", "variant-round"]) {
+    const words = promptOf(template);
+    assert.match(words, /Save in steps/);
+    assert.match(words, /data-b42-round="n_abc"/);
+    assert.match(words, /Never rewrite, reorder, relabel or remount an option you have saved/);
+    assert.match(words, /Once all six options are saved, use one execute script/);
+    assert.match(words, /If comparing is false, the reviewer closed it/);
+    assert.doesNotMatch(promptOf(template, 'x" onload="'), /data-b42-round/);
+  }
+  assert.match(promptOf("variants"), /save the wrapper with the original and variant 1/);
+  assert.match(promptOf("variant-round"), /numbers are missing, add them/);
+  assert.doesNotMatch(promptOf("show-states"), /data-b42-round|Save in steps/);
+});

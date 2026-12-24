@@ -6,6 +6,10 @@ import * as Notes from "./notes/api.js";
 import { active, kick, pool } from "./render.js";
 import { drawCompare } from "./variant-compare.js";
 import * as Saved from "./variant-state.js";
+import * as Rounds from "./variant-rounds.js";
+import * as Canvas from "./canvas/api.js";
+import * as Motion from "./motion/api.js";
+import * as Hover from "./hover.js";
 import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 
 // ── variants ────────────────────────────────────────────────────────────────────────────────
@@ -21,6 +25,9 @@ import { hostEl, treeVersion, variantsEl, variantStyle } from "./mount.js";
 // takes the scaffolding away. Nothing is kept.
 // What the reviewer chose, starred and removed is in variant-state.js. The panel's buttons and the
 // host's commands do the same things through variantCommand().
+// The options of a /variants note come a few at a time while the agent works. Compare opens on the
+// first of them by itself (variant-rounds.js knows which group that is) and takes in the others as
+// they come; closed by the reviewer, it stays closed.
 const V = {
   groups: [], version: -1, theme: "", accent: "", css: "",
   compare: "", // the id of the group whose options are all on show, side by side (variant-compare.js)
@@ -67,7 +74,7 @@ function scanVariants() {
     const options = [...el.children]
       .filter((c) => c.hasAttribute("data-b42-variant"))
       .map((c) => ({ k: c.getAttribute("data-b42-variant") || "", label: c.getAttribute("data-b42-label") || "", el: c }));
-    return { id, el, options, states: el.getAttribute("data-b42-kind") === "states" };
+    return { id, el, options, round: el.getAttribute("data-b42-round") || "", states: el.getAttribute("data-b42-kind") === "states" };
   }).filter((g) => g.id && g.options.length > 1);
   Saved.forgetGone(V.groups);
   for (const g of V.groups) Saved.sync(g);
@@ -121,13 +128,39 @@ const entry = (g, o) => ({
   selected: o.k === Saved.stateOf(g.id).choice,
 });
 
+/** The reviewer is mid-note or mid-edit, or holds a hover: nothing opens over that by itself. */
+const occupied = () => !!(S.card || S.pending || S.drag) || Notes.hasDraft() || Canvas.busy() || Motion.busy() || Hover.holding();
+
+function openCompare(g) {
+  V.compare = g.id;
+  current = g.el;
+  currentId = g.id;
+}
+
+/** Before every draw: Compare opens on the options that were asked for as soon as the first is
+ *  there, and again when a reload took it down while the agent works. */
+function followRounds() {
+  for (const g of V.groups) {
+    const r = Rounds.roundOf(g);
+    if (!r || r.state === "closed" || V.compare === g.id || !g.el.isConnected || !comparable(g)) continue;
+    if (r.state === "open" && !Rounds.isLive(r)) continue;
+    if (V.compare) Rounds.set(r, "closed", g.id); // (they look at another group: this one waits in the panel)
+    else if (!occupied()) {
+      Rounds.set(r, "open", g.id);
+      openCompare(g);
+    }
+  }
+}
+
 /** One thing done with the page's variants, at once, by the panel, the comparison or the host.
  *  Without a group it is the one in hand; without a key, the option on show. What comes back is
  *  plain JSON: groups and list an array, compare { group, comparing }, the rest the option it was
  *  done to. What cannot be done throws, with words for the reviewer.
+ *  `reviewer`: it was pressed, and not asked for by the agent, which may not open a comparison
+ *  the reviewer closed while it works on that round ({ comparing: false, closed: true }).
  *  @param {{ op: string, group?: string, key?: string, value?: boolean | string | number }} command
  *  @returns {any} */
-export function variantCommand(command) {
+export function variantCommand(command, reviewer = false) {
   const { op: request, group, key, value } = command || {};
   // /show-states shares the markup and switcher, but a script asking for a
   // state must never change a design variant with the same number.
@@ -185,10 +218,21 @@ export function variantCommand(command) {
     if (on) {
       const why = whyNotCompare(g);
       if (why) throw new Error(why);
-      V.compare = g.id;
-      current = g.el;
-      currentId = g.id;
-    } else if (V.compare === g.id) V.compare = "";
+      const round = reviewer ? undefined : Rounds.workedOn(g);
+      if (round && V.compare !== g.id) {
+        if (round.state === "closed" || V.compare) return { group: g.id, comparing: false, closed: true };
+        if (occupied()) throw new Error("The reviewer is in the middle of something on the page");
+      }
+      if (reviewer) {
+        const other = comparedGroup();
+        if (other && other !== g) Rounds.reviewed(other, "closed");
+        Rounds.reviewed(g, "open");
+      } else if (round) Rounds.set(round, "open", g.id);
+      openCompare(g);
+    } else if (V.compare === g.id) {
+      V.compare = "";
+      Rounds.reviewed(g, "closed");
+    }
     changed();
     return { group: g.id, comparing: V.compare === g.id };
   }
@@ -219,10 +263,12 @@ export function variantCommand(command) {
   return entry(g, done);
 }
 
+const reviewerCommand = (command) => variantCommand(command, true);
+
 /** A button's command, for its own group. What cannot be done now is a disabled button already. */
 function press(g, op, more = {}) {
   try {
-    variantCommand({ op, group: g.id, ...more });
+    reviewerCommand({ op, group: g.id, ...more });
   } catch {
     active(); // (the page changed under the pointer: the panel is drawn as things are)
   }
@@ -246,6 +292,7 @@ function keepVariant(g) {
   const o = g.options.find((x) => x.k === Saved.stateOf(g.id).choice);
   if (!o || S.pending || S.card || Notes.hasDraft()) return;
   V.compare = ""; // the note's outline and picture are of the one that is kept
+  Rounds.reviewed(g, "closed");
   S.sel = [g.el];
   S.area = null;
   S.strokes = [];
@@ -386,6 +433,7 @@ export function drawVariants(capturing) {
   scanVariants();
   V.capturing = capturing;
   followKeep();
+  if (!capturing) followRounds();
   writeRule();
   const side = capturing ? null : comparedGroup();
   const choice = side && Saved.stateOf(side.id).choice;
@@ -393,7 +441,7 @@ export function drawVariants(capturing) {
     id: side.id,
     el: side.el,
     options: Saved.visibleOf(side).map((o) => ({ ...o, starred: Saved.isStarred(side, o.k), selected: o.k === choice })),
-  }, variantCommand);
+  }, reviewerCommand);
   // Compare has its own controls, including when review is off.
   const shown = S.enabled && !capturing && !S.card && !side ? V.groups.filter((g) => g.el.isConnected) : [];
   if (!V.groups.length) { current = null; currentId = ""; }

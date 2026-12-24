@@ -2,7 +2,7 @@ import { S } from "./state.js";
 import { icon } from "./ui.js";
 import { adopt, rectOf } from "./page.js";
 import { kick, pool } from "./render.js";
-import { hostEl, root, variantsEl } from "./mount.js";
+import { hostEl, root, styleVersion, variantsEl } from "./mount.js";
 import { C as Canvas } from "./canvas/state.js";
 import { M as Motion } from "./motion/model.js";
 import * as Hover from "./hover.js";
@@ -28,7 +28,8 @@ const MARK = "data-b42-comparing"; // on the root: the layer's cursor rules step
 const L = {
   g: /** @type {any} */ (null), // the group laid out now
   width: 0, // the window's width the options were measured at
-  specs: /** @type {WeakMap<Element, string>} */ (new WeakMap()), // each option's own rule
+  styles: -1, // the page's stylesheets they were measured with: a hot reload may bring an option before its styles
+  specs: /** @type {WeakMap<Element, { as: string, css: string }>} */ (new WeakMap()), // each option's own rule, and what it was measured as
   css: "",
   favourites: "", // the id of the group whose starred options alone are shown
   selected: "",
@@ -108,21 +109,26 @@ ${wrapper(g.id)} > [data-b42-variant]:not(${option(o.k)}) { position: absolute !
   return `${css}margin: 0 ${Math.max(0, Math.ceil(TAG_W - w))}px ${FRAME + 2}px 0 !important;`;
 }
 
+/** What says how wide an option is, as far as its root shows it: a hot reload may write another
+ *  design into the element that is there. */
+const madeOf = (o) => `${o.label}|${o.el.getAttribute("class") || ""}|${o.el.style?.width}|${o.el.style?.maxWidth}|${o.el.style?.display}`;
+
 function layout(g, shown) {
-  if (L.width !== window.innerWidth) {
+  if (L.width !== window.innerWidth || L.styles !== styleVersion) {
     L.width = window.innerWidth;
+    L.styles = styleVersion;
     L.specs = new WeakMap();
   }
-  const fresh = g.options.filter((o) => !L.specs.has(o.el));
+  const fresh = g.options.filter((o) => L.specs.get(o.el)?.as !== madeOf(o));
   const x = window.scrollX, y = window.scrollY;
-  for (const o of fresh) L.specs.set(o.el, measure(g, o));
+  for (const o of fresh) L.specs.set(o.el, { as: madeOf(o), css: measure(g, o) });
   const at = wrapper(g.id);
   write(`${at} { display: flex !important; flex-flow: row wrap !important; place-content: flex-start !important; align-items: flex-start !important;
   gap: ${ROW - FRAME - 2}px ${GAP}px !important; height: auto !important; max-height: none !important; overflow: visible !important; scroll-margin-top: 72px; }
 ${at}::before { content: "" !important; display: block !important; position: static !important; flex: 0 0 100% !important; box-sizing: border-box !important;
   height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; pointer-events: none !important; }
 ${at} > [data-b42-variant]:not(${shown.map((o) => option(o.k)).join(", ")}) { display: none !important; }
-${shown.map((o) => `${at} > ${option(o.k)} { ${L.specs.get(o.el)} }`).join("\n")}`);
+${shown.map((o) => `${at} > ${option(o.k)} { ${L.specs.get(o.el)?.css} }`).join("\n")}`);
   // The page was shorter while the options were measured one by one, which may have moved its scroll.
   if (fresh.length) scrollBack(x, y);
 }

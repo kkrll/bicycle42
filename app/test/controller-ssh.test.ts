@@ -731,3 +731,33 @@ test("the agent there is given Code Mode, which works the page open here; it goe
     await t.close()
   }
 })
+
+test("a /variants note over ssh is timed by this computer's clock, its check through the relay with it", async () => {
+  const t = boot()
+  const client = new Client({ name: "agent", version: "1" })
+  try {
+    await t.ready()
+    const page = t.shell().page
+    const url = t.snap().page.url
+    const keys = ["0", "1", "2", "3", "4", "5"]
+    let groups: unknown[] = []
+    page.look = () => ({ place: url, hidden: false, groups })
+    page.answer = ({ op, key }) => (op === "list" ? keys.map((k) => ({ group: "cta", key: k, removed: false })) : op === "inspect" ? { group: "cta", key, rendered: true } : { group: "cta", comparing: true })
+    const file = path.join(t.h.root, "mcp.json")
+    page.message({ type: "note", note: { id: "v1", text: `MCP ${file} please`, template: "variants", url, viewport: { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: null } })
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, "utf8") !== "")
+    const [server] = JSON.parse(fs.readFileSync(file, "utf8")) as { command: string; args: string[] }[]
+    await client.connect(new StdioClientTransport({ command: server!.command, args: server!.args }))
+    const res = await client.callTool({ name: "execute", arguments: { code: 'await b42.variants.compare(true); for (const v of await b42.variants.list()) await b42.variants.inspect(v.key); return "ok"' } })
+    assert.deepEqual(res.content, [{ type: "text", text: '"ok"' }])
+    groups = [{ id: "cta", round: "v1", options: keys.map((key) => ({ key, filled: true, shown: true, seen: true })) }]
+    const out = path.join(t.h.data, "variant-timings.jsonl")
+    await until(() => fs.existsSync(out))
+    const line = JSON.parse(fs.readFileSync(out, "utf8"))
+    assert.deepEqual([line.agent, line.outcome, line.variants], ["ssh", "done", 5])
+    assert.ok(line.sent >= 0 && line.validated > line.sent && line.firstVisible > 0, JSON.stringify(line))
+  } finally {
+    await client.close().catch(() => undefined)
+    await t.close()
+  }
+})

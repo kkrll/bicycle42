@@ -19,6 +19,7 @@ import path from "node:path"
 import type { HostMessage, PageMessage } from "../../../overlay/protocol"
 import { PHONE, PHONE_WIDEST, phoneEdge, viewportOf, type Device, type PageSize, type Phone, type PhoneSurround, type Rect } from "../shared/types"
 import { isKey } from "../shared/keys"
+import { LOOK } from "./variant-timing"
 import { WORLD } from "../shared/page-world"
 import type { Frame } from "./images"
 import { relaySrcdoc } from "./srcdoc"
@@ -82,6 +83,8 @@ export type Page = {
   /** host → overlay (window.__b42.receive). */
   send(msg: HostMessage): void
   variantCommand?(command: import("./code-mode").VariantCommand): Promise<unknown>
+  /** The /variants groups the page has now (LOOK in variant-timing.ts), or undefined. */
+  variantsSeen?(): Promise<unknown>
   /** The reviewer asked for a note outside this view: Send in a dock the window draws. The next
    *  note the overlay sends is let through as one that came with an Enter here is: one note, and
    *  only within the same second. The window is the app's own; the page's scripts cannot ask. */
@@ -1489,6 +1492,10 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       const reply = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }])
       if (reply.error) throw new Error(reply.error)
       return reply.result
+    },
+    async variantsSeen() {
+      if (gone() || !committed || wc.isCrashed()) return undefined
+      return answer(wc, LOOK, 1000)
     },
     admitNote() {
       if (gone()) return

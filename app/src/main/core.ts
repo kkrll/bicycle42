@@ -26,6 +26,7 @@
 // (test/stubs/host.ts). All of the controller's state is inside one call of createCore.
 import { remoteVariantBridge } from "./remote-mcp"
 import { variantBridge } from "./variant-bridge"
+import { createVariantTimings } from "./variant-timing"
 import crypto from "node:crypto"
 import path from "node:path"
 import { notePrompt, noteWords, TEMPLATES } from "../../../overlay/prompt.js"
@@ -256,6 +257,23 @@ export function createCore(host: Host): Core {
   const noteShots = createShots(host.dataDir, log)
   /** What each unfinished note sends, on disk: a note waiting its turn, or one to retry, outlives a restart. */
   const outboxFiles = createOutbox(host.dataDir, log)
+  /** How long each /variants note takes, on this computer only. */
+  const timings = createVariantTimings({
+    dir: host.dataDir,
+    log,
+    look: async () => page?.variantsSeen?.(),
+    note(id) {
+      const s = noteSite(id)
+      const row = s?.review.rows().find((r) => r.id === id)
+      if (!s || !row) return undefined
+      const session = s.review.note(id)?.session
+      return {
+        status: row.status === "done" ? "done" : row.status === "failed" ? (row.stopped ? "stopped" : "failed") : "waiting",
+        asking: !!session && heldSessions().has(session),
+        online: connection.status === "online",
+      }
+    },
+  })
   /** The computer the agent in use works on: this one, or another reached over ssh. Its folders
    *  are what `localDir` looks at, its files what the app's own history keeps. */
   let machine: Machine = thisMachine()
@@ -1024,7 +1042,12 @@ export function createCore(host: Host): Core {
     const runCommand: Parameters<typeof variantBridge>[0] = async (directory, command) => {
       if (backend !== next || !page?.variantCommand || !site || siteSettings(site.origin)?.directory !== directory)
         throw new Error("Open this project's page in Bicycle42 first.")
-      if (!command.op.startsWith("viewport.")) return page.variantCommand(command)
+      if (!command.op.startsWith("viewport.")) {
+        const origin = site.origin
+        const result = await page.variantCommand(command)
+        timings.command(origin, command.op, result)
+        return result
+      }
       const at = page
       const from = site
       return viewportCommand(at, command, () => backend === next && page === at && site === from && siteSettings(from.origin)?.directory === directory)
@@ -2338,6 +2361,7 @@ export function createCore(host: Host): Core {
         // Nor has it placed any pin yet: what the document before said is not this one's.
         review.setUnplaced([])
         takesTold = "" // (told by the push below)
+        timings.document(s.origin, page?.state().url ?? "")
         page?.send({ type: "state", enabled: review.enabled, draft: review.draft, pins: pinsOf(review), templates: NOTE_TEMPLATES })
         // The docks the window draws: none of the overlay's own for those, from the first frame.
         if (docks.length) page?.send({ type: "docks", hosted: [...docks] })
@@ -2414,6 +2438,8 @@ export function createCore(host: Host): Core {
     const note = s.review.add({ ...pn, text: noteWords(pn) })
     // (No answer to the second: it has the id of the first, whose own answer is on its way.)
     if (!note) return log("warn", "the page sent a note twice; the second is ignored", pn.id)
+    if (pn.template === "variants")
+      timings.submitted(note.id, { site: s.origin, url: pn.url, agent: machine.local ? "local" : "ssh", lane: note.lane, hmr: page?.state().hmr ?? false })
     changed(s)
     let files: PromptFile[] = []
     let before: Frame | undefined
@@ -2624,6 +2650,7 @@ export function createCore(host: Host): Core {
       // same id, which the agent does not queue twice.
       await outboxFiles.save(id, payload)
       const b = backend!
+      timings.sending(id)
       const sent = await telling(target, payload.text, (text, mid) => b.prompt(target, { ...(mid ? { id: mid } : {}), text, files: payload.files }), payload.id)
       s.review.sent(id, sent.id, target)
       void autoName(target, s.review.rows().find((r) => r.id === id)?.text ?? "")
@@ -3957,6 +3984,7 @@ export function createCore(host: Host): Core {
         takes.dispose().catch((err) => log("warn", "can't end the takes", say(err))),
         outboxFiles.idle(),
         noteShots.idle(),
+        timings.dispose(),
         Promise.all(finishing)
           .then(() => sn.idle())
           .then(() => Promise.all(away.map((m) => m.then((r) => r.close(), () => undefined)))),

@@ -40,6 +40,9 @@ src/frames.js       frame traversal, event coordinates, and positioning notes in
 src/page.js         geometry, element identity, picking, the rules previews adopt
 src/draft.js        the draft the host keeps: the note in progress, canvas's batch, motion's animations
 src/variants.js     the page's own variants, switched from a small bar
+src/variant-state.js  what the reviewer chose, starred and removed among them
+src/variant-rounds.js  the rounds asked for: Compare opens on their first option by itself, once
+src/variant-compare.js  the options side by side, live
 src/knobs.js        the knobs an agent left on an element (/knobs): a panel of them, their values the element's properties
 src/sent.js         the pins' tooltip; a note from any mode sent, and the host's answer
 src/mode.js         which mode is on, the one switch between them, the host's switch, the brush
