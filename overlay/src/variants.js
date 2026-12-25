@@ -1,6 +1,7 @@
 import { isMac, S } from "./state.js";
 import { icon, ICONS } from "./ui.js";
 import { describe, rectOf } from "./page.js";
+import { colours } from "./audit.js";
 import { submit } from "./notes/submit.js";
 import * as Notes from "./notes/api.js";
 import { active, kick, pool } from "./render.js";
@@ -35,11 +36,11 @@ const V = {
 
 // The accent drawn on the page (selection outlines) has to show on the page's own background:
 // a dark olive on a light page, pale yellow on a dark one. The card and its chips are always dark.
+const colour = colours(); // (a background as Chromium writes it back: rgb(), but oklch() and color() too)
 function pageAccent() {
   for (const el of [document.body, document.documentElement]) {
-    const m = el && /** @type {any} */ (/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(el).backgroundColor));
-    if (m && (m[4] === undefined || Number(m[4]) > 0.5))
-      return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 110 ? "#fffaa0" : "#3b4d22";
+    const c = el && colour(getComputedStyle(el).backgroundColor);
+    if (c && c[3] > 0.5) return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 110 ? "#fffaa0" : "#3b4d22";
   }
   return "#3b4d22";
 }
