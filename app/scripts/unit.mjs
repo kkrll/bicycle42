@@ -3,6 +3,9 @@
 //
 //   node scripts/unit.mjs [dist/test/some.test.cjs ...]
 //
+// UNIT_SHARD=1/2 runs every second file, from the first (CI: a machine for each part).
+// UNIT_CONCURRENCY is how many files run at once (node's own: the processors, less one).
+//
 // Why: node --test runs each file in a child process that reports over a pipe. With
 // --test-force-exit the child calls process.exit() as soon as its tests are done, and what it
 // had written that the pipe (64 KiB on Linux) could not hold yet is thrown away: a file whose
@@ -23,9 +26,15 @@ import { heavyLock } from "./heavy-lock.mjs"
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const testDir = path.join(root, "dist", "test")
-const files = process.argv.length > 2
+const [shard, shards] = (process.env.UNIT_SHARD ?? "1/1").split("/").map(Number)
+if (!(shard >= 1 && shard <= shards)) {
+  console.error(`unit: UNIT_SHARD is "${process.env.UNIT_SHARD}", not a part of a whole such as 1/2`)
+  process.exit(1)
+}
+const files = (process.argv.length > 2
   ? process.argv.slice(2).map((f) => path.resolve(f))
   : fs.readdirSync(testDir).filter((f) => f.endsWith(".test.cjs")).sort().map((f) => path.join(testDir, f))
+).filter((_, i) => i % shards === shard - 1)
 if (!files.length) {
   console.error("unit: no test files in dist/test; run `node scripts/build.mjs --tests` first")
   process.exit(1)
@@ -51,6 +60,7 @@ const child = spawn(
   process.execPath,
   [
     "--test",
+    ...(process.env.UNIT_CONCURRENCY ? [`--test-concurrency=${process.env.UNIT_CONCURRENCY}`] : []),
     `--require=${hangReport}`,
     "--test-reporter=spec", "--test-reporter-destination=stdout",
     `--test-reporter=${path.join(root, "scripts", "unit-ledger.mjs")}`, `--test-reporter-destination=${ledgerFile}`,
@@ -96,7 +106,15 @@ async function reportHang() {
     console.error(lines.join("\n") || "  (nothing)")
     if (strays.length) {
       console.error("unit: and outside it, in its temporary folder (left behind by a test):")
-      for (const p of strays) console.error(`  ${p.pid} (${p.etime}) ${show(p.args)}`)
+      // With what each of them runs: a command there that never ends is what its caller waits for,
+      // and its own words need not name the folder.
+      lines.length = 0
+      for (const p of strays) if (!shown.has(p.pid)) {
+        shown.add(p.pid)
+        lines.push(`  ${p.pid} (${p.etime}) ${show(p.args)}`)
+        walk(p.pid, 1)
+      }
+      console.error(lines.join("\n"))
     }
     // The test files' own processes (those that loaded hang-report) say what keeps them alive.
     for (const p of procs) if (shown.has(p.pid) && p.args.includes(hangReport) && p.args.includes(".test.cjs")) {

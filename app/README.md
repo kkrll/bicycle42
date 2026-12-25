@@ -70,10 +70,16 @@ check beside them) made each several times slower and timing-sensitive checks fa
 is gone is taken over; `B42_NO_LOCK=1` skips it, and after `B42_LOCK_WAIT_S` (1800) a run goes
 ahead anyway. `node scripts/heavy-lock-run.mjs <command…>` holds it around any other command.
 
+Test files run at the same time and a file's own tests one after another, so the longest file is
+what the run waits for: `controller*.test.ts` and `ssh*.test.ts` are split for that, each over one
+harness. A new test says what mistake in the app makes it fail; the words, pixels and constants of
+the app copied into a test are not one. Something waited for is waited for by what it leaves
+(`until`), not by a time that is long enough here.
+
 The Electron parts load the pages in `../overlay/harness/`. None of these needs a real agent: the
 controller's tests and the whole app's (`test/app.e2e.ts`) play the fake ACP agent of
 `test/fake-agent.ts` in their own process, a turn at a time (`test/played-agent.ts`, reached
-through `Host.agentTransport`); `test/controller-acp.test.ts` and `controller-ssh.test.ts` run it
+through `Host.agentTransport`); `test/controller-acp.test.ts` and `controller-ssh*.test.ts` run it
 as a program of its own (`test/acp-agent.ts`), here and over a fake ssh.
 
 `bun run test:real` is the one that does, and it is not part of `bun run test`: it drives a real
@@ -110,9 +116,10 @@ git push origin main v0.1.1
 ```
 
 `.github/workflows/release.yml` then checks that the tag and `package.json` agree, runs the
-typecheck and the unit tests on Linux (not `ssh.test`, which has hung there, nor the e2e suites,
-whose flakes would hold a release back: run `bun run test` yourself before a tag), builds on an Apple silicon runner with `bun run dist`, checks the zip
-(its signature, and what is in the app), and publishes a GitHub Release with three files:
+typecheck and the unit tests on Linux (not the e2e suites, whose flakes would hold a release back:
+run `bun run test` yourself before a tag), builds on an Apple silicon runner with `bun run dist`,
+checks the zip (its signature, and what is in the app), and publishes a GitHub Release with three
+files:
 
 - `bicycle42-mac-arm64.zip`, the app
 - `SHA256SUMS`, which `install.sh` checks the zip against
