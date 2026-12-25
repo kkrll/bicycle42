@@ -1608,7 +1608,8 @@ function Score(props: { open: MotionOpen }) {
   type Bar = Late & { id: string; line: number }
   const [late, setLate] = createSignal<Bar | null>(null)
   let held: { id: string; x: number; from: number; line: number; w: number } | null = null
-  /** Let go after a drag: the click that comes with it opens nothing. */
+  /** Let go after a drag: the click that comes with it opens nothing. Spent by the first click
+   *  that reads it, so a drag never costs a row a click of its own kinds. */
   let dragged = false
   createEffect(() => {
     const l = late()
@@ -1662,7 +1663,13 @@ function Score(props: { open: MotionOpen }) {
             class="mdock-lrow mdock-score-row"
             classList={{ on: s.on, late: late()?.id === s.id && !late()!.done }}
             title={`${s.name} on ${s.text}: starts after ${lateOf(s)}ms, lasts ${s.duration}ms; drag its bar to start it earlier or later`}
-            onClick={() => !s.on && !dragged && send({ type: "row", id: s.id })}
+            onPointerDown={() => (dragged = false)}
+            onKeyDown={() => (dragged = false)}
+            onClick={() => {
+              const was = dragged
+              dragged = false
+              if (!s.on && !was) send({ type: "row", id: s.id })
+            }}
           >
             <span class="mdock-lab">
               <span>{s.text}</span>
