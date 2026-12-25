@@ -1,0 +1,36 @@
+name: Set up the app
+description: Node, Bun and the app's packages, at the versions the workflow names.
+
+inputs:
+  node-version:
+    required: true
+    description: Node's version
+  bun-version:
+    required: true
+    description: Bun's version
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+    # What bun has downloaded. One package comes from GitHub's own API, which now and then answers
+    # 504: kept here, it is not asked for again until bun.lock changes.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ inputs.bun-version }}-${{ hashFiles('app/bun.lock') }}
+    # Tried again for the same reason, when it has to be downloaded.
+    - name: Install packages
+      shell: bash
+      working-directory: app
+      run: |
+        for wait in 5 15 0; do
+          bun install --frozen-lockfile && exit 0
+          [ "$wait" = 0 ] || { echo "Trying again in $wait s"; sleep "$wait"; }
+        done
+        exit 1
