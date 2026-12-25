@@ -422,6 +422,12 @@
   color: var(--background);
 }
 
+/* On, the button keeps the accent under the pointer too: the window's buttons turn to the hover's
+   fill, which would leave the ink it puts on the accent unreadable. */
+.mdock .mdock-solo[aria-pressed="true"]:not([data-down]):hover {
+  background: var(--accent);
+}
+
 .mdock .mdock-rate {
   min-width: 32px;
   font-family: var(--font-mono);
@@ -1334,7 +1340,9 @@
   box-shadow: none;
 }
 
-.mdock-chip:not(:disabled):hover {
+/* Hover belongs to the chips not chosen: on the chosen one the accent stays, or its ink is left
+   on the hover's fill. */
+.mdock-chip:not(:disabled):not([aria-pressed="true"]):hover {
   background: var(--hover-fill);
 }
 
