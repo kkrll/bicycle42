@@ -104,6 +104,7 @@ function setup(opts: { fake?: FakeAgent; agentIds?: string[] } = {}) {
 
 const worktrees = (dir: string) => git(dir, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).length
 
+// Caught 2026-12-06: the turn's snapshot came after the take's files, so undo kept a file the take had added.
 test("takes: three takes of one ask, each in its own copy with the owner's uncommitted files, one kept and undone, nothing left", async () => {
   const { dir, data, takes, stopped } = setup()
   const head = git(dir, "rev-parse", "HEAD")
@@ -195,6 +196,7 @@ test("takes: the agent per take is a parameter, each started once; one at a time
   assert.deepEqual(takes.state()!.takes.map((t) => t.agent), ["Fake Agent", "Agent codex", "Agent codex"])
 })
 
+// Caught 2026-12-06: git add was told to leave out an ignored node_modules, which git refuses.
 test("takes: a take whose agent says no address and serves nothing fails, and can't be kept", async () => {
   const fake = fakeAgent()
   fake.onPrompt = async (turn) => {
@@ -212,6 +214,7 @@ test("takes: a take whose agent says no address and serves nothing fails, and ca
   void takes
 })
 
+// Caught 2026-12-06: git add was told to leave out an ignored node_modules, which git refuses.
 test("takes: refused in a folder that is not a git repository, and while takes are open", async () => {
   const { dir, takes } = setup()
   await assert.rejects(takes.start({ dir: tmp("plain"), ask: "x" }), /git repository/)
@@ -219,6 +222,7 @@ test("takes: refused in a folder that is not a git repository, and while takes a
   await assert.rejects(takes.start({ dir, ask: "y" }), /open already/)
 })
 
+// Caught 2026-12-06: git add was told to leave out an ignored node_modules, which git refuses.
 test("takes: what a crash left is removed at the next start", async () => {
   const { dir, data, deps } = setup()
   const first = createTakes(deps)

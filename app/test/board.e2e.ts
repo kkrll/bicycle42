@@ -261,6 +261,7 @@ async function main() {
     const boxes = await until(() => ui(`[...document.querySelectorAll(".board-show-form label")].map((l) => l.textContent.trim().split(" ")[0] + (l.querySelector("input").checked ? "+" : "-")).join()`) as Promise<string>, 2000)
     await ui(`[...document.querySelectorAll(".board-show-form label")].find((l) => l.textContent.trim() === "Dark").querySelector("input").click()`)
     const again = await until(() => (state().board && state().board!.id !== before ? state().board : undefined), 5000)
+    // Caught 2026-12-07: a store's proxy list cannot go to the main process, and a theme's switch did nothing.
     check(
       "Show lists the sizes and themes, and Dark switched off makes the board again: the page's row in light only, the added frames kept",
       boxes === "Phone+,Tablet-,Desktop+,Wide-,Light+,Dark-".replace("Dark-", "Dark+") && !!again && row().map((p) => p.theme).join() === "light,light" && again.panes.filter((p) => p.row === "Added").length === 4 && again.show.themes.join() === "light",

@@ -131,6 +131,7 @@ test("overflow: what sticks out of the element, and what cuts the element off", 
   await page.close();
 });
 
+// Caught 2026-12-23: the overlay's own cursor was given as the page's.
 test("styles: the common ones, one by name, and nothing that carries words or addresses", async () => {
   const { page, f } = await open(`<div id="s" title="private words" style="--secret:hunter2;width:200px;height:80px;font-size:18px;color:rgb(1,2,3);
     background-image:url('https://example.com/a)b.png?token=abc'),linear-gradient(red,blue);filter:url(/x.svg#private) blur(1px)">hidden words</div>`);

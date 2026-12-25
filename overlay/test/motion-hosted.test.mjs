@@ -115,6 +115,7 @@ test("hosted: the view lists what moves, and opening a row says everything the d
   await page.close();
 });
 
+// Caught 2026-11-25: grouping what plays in a state split the unused keyframes' list and lost some.
 test("hosted: a page too large to look at whole says so, lists what plays past where the look stopped, and calls no keyframes unused", async () => {
   // 4,100 elements ahead of everything that moves, and keyframes an element at the end played
   // once and is done with (nothing holds its last frame: the page no longer lists it as playing).
@@ -291,6 +292,7 @@ test("hosted: a frame that only moved the playhead sends the clock and nothing e
   await page.close();
 });
 
+// Caught 2026-11-25: every view read the page's styles again, at each key typed in the note too.
 test("hosted: a keystroke in the note and a step of a keyframe's drag send only what they changed, and read nothing of the page for the list", async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const errors = [];
@@ -892,6 +894,7 @@ test("hosted: a bar of the score dragged is that element's delay, though another
   await page.close();
 });
 
+// Caught 2026-11-25: a round of 628 ms was read as 200.
 test("hosted: what a script moves frame by frame opens: it is watched while it is open, said in words, and sent with what was seen", async () => {
   const { page, f, errors } = await open({ before: `(() => {
     const el = document.createElement("div");
@@ -972,6 +975,7 @@ test("hosted: what a script moves frame by frame opens: it is watched while it i
   await page.close();
 });
 
+// Caught 2026-11-25: an import cycle kept the overlay from starting.
 test("hosted: the list starts with what is in view, the rest after it as elsewhere; scrolled, it is put in order once the scroll is over, and not on the stage", async () => {
   const { page, f, errors, v } = await open({ before: `
     document.querySelector(".cards").style.marginTop = "3000px";
@@ -1259,6 +1263,7 @@ const dimming = (more = "") => open({ before: `
 ` });
 const transitionRow = (v, aside) => v.rows.find((r) => r.kind === "transition" && r.aside === aside).id;
 
+// Caught 2026-12-01: a transition moved to the sent ones was not opened again.
 test("hosted: a trigger the reviewer names (a class on a parent) is a state: it is worn while it is played, and taken off whatever ends it; undone, redone, removed, sent", async () => {
   const { page, f, errors, v } = await dimming();
   const dim = () => f.evaluate(() => document.body.classList.contains("dim"));
@@ -1533,6 +1538,7 @@ test("hosted: recording, the page is used as it is, and the class a script chang
   await page.close();
 });
 
+// Caught 2026-11-25: a sent note, done, opened the transition again and cut Play off.
 test("hosted: what a state changes a property to is changed: a rule where the page says the state, undone, reset and sent with what it was and is; a named trigger's too", async () => {
   const { page, f, errors, v } = await open({ before: `
     const s = document.createElement("style");

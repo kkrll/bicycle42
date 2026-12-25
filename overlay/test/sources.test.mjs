@@ -63,6 +63,7 @@ test("the top-level rules of a stylesheet's text, as offsets", () => {
   assert.deepEqual(ruleStarts("   \n\n  "), []);
 });
 
+// Caught 2026-12-16: a nested rule was looked for by the wrong selector, and its line was wrong.
 test("a rule's line in a <style>: the block it is the n-th of, a nested one by its own selector", () => {
   const node = {}; // (what is counted through is kept per node: any object will do here)
   assert.deepEqual(ruleAt(node, TEXT, 0, ""), { line: 3, column: 1 });

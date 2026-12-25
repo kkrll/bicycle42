@@ -16,6 +16,7 @@ import { bundle, ECHO, endHelpers, fakeHost, helperDir, reader, sleep, until } f
 sshTiming.retryMin = 100
 sshTiming.retryMax = 300
 
+// Caught 2026-12-21: closed during a reconnect, ssh and the helper went on running.
 test("closed while it connects again, at whatever step it is: no connection to the helper and no shared connection is left behind", async () => {
   const h = fakeHost()
   /** The app's connections to the helper still running "there". */

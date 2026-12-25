@@ -295,6 +295,7 @@ async function main() {
     const after = await until(async () => ((await shownNow()) === "none,none" ? "none,none" : ""), 3000)
     const marks = await until(() => js(`document.querySelectorAll("[data-b42h]").length === 0`), 3000)
     check("H holds the hover: what the page's styles and its script show on it stay with the pointer elsewhere", hovered === "inline,inline" && heldShown === "inline,inline", `${hovered} → ${heldShown}`)
+    // Caught 2026-12-07: the document was fetched again at each request, which renumbers its nodes: a held hover never let go.
     check("…and H again lets go: both are gone, and nothing of the hold is left on the page", after === "none,none" && marks === true, `${after || (await shownNow())} ${marks}`)
   }
   await click("#cta")
@@ -916,6 +917,7 @@ async function main() {
 
     // A real States matrix, including the debugger pass after changing the content rows.
     await clickPt(centre(await pageBox("#cta")))
+    // Caught 2026-12-24: page-preload.ts lost the resize flag of `busy`, and an idle selection kept the width from changing.
     check("an idle Edit selection can be checked at another width", !(await page.busy("resize")))
     await withCodeMode(async run => {
       const audit = await run('const a = await b42.audit.run("selection"); return a.scope === "selection" && a.inspected > 0')
@@ -1121,6 +1123,7 @@ async function main() {
     check("the email's style edit reaches the host", edited?.edits?.[0]?.selector === "#preview >>> #email >>> #title" && edited.edits[0].changes?.[0]?.to === "rgb(255, 0, 0)", JSON.stringify(edited?.edits))
     if (edited) {
       await done(edited.id)
+      // Caught 2026-12-17: each nested frame answered for the before picture, not only the edit's own.
       check("the email acknowledges the before picture once", (await showEdits(edited.id, false)).ok)
       check("the email restores the edits and the outer layer", (await showEdits(edited.id, true)).ok && await js('getComputedStyle(document.querySelector("b42-review")).visibility === "visible"'))
     }

@@ -54,6 +54,7 @@ test("a palette's names from Radix, Material, Open Props and Geist are known as 
   assert.deepEqual(in_(suggest([col("--brand", "#e54d2e", undefined, { uses: 9 }), col("--accent", "#e54d2e")], [], []), REFER), [])
 })
 
+// Caught 2026-11-28: a new suggestion joined colours that part in another theme.
 test("shadcn: uses that share a colour in one theme and part in another are not one colour, nor a palette", () => {
   const themed = (name: string, light: string, dark: string) => col(name, light, [at(":root", light), at(".dark", dark)])
   const alias = (name: string, of: string, is: string) => col(name, is, [at(":root", `var(${of})`)])
@@ -100,6 +101,7 @@ test("a reference with a fallback is a reference; a variable is judged rule by r
   assert.match(refer[0]!.say, /^in `\.dark`, `--panel` writes out `#111111`, which is `--gray-900`: make it refer to it, `var\(--gray-900\)`/)
 })
 
+// Caught 2026-11-28: a colour that cannot be read got into the contrast pairs.
 test("contrast: of the pairs the rules make, and those the names make; the worst first", () => {
   assert.ok(Math.abs(contrastOf(lch("#000000"), lch("#ffffff")) - 21) < 1e-6)
   // Black at half strength on white is the grey it is seen as (#808080: 3.98 to 1).
@@ -178,6 +180,7 @@ test("not used: a family is one line, the loose names another", () => {
   assert.equal(families(tomato).ramps[0]!.base, "--tomato")
 })
 
+// Caught 2026-11-28: a change lost the finding of one colour with two names.
 test("the order: by heading as GROUPS has them, and under a heading the heaviest first", () => {
   assert.deepEqual(GROUPS, [
     "Low contrast", "A hair off a palette colour", "Nearly the same colour", "Written out where a variable says it", "A palette colour written out again", "One colour, two names in the palette",

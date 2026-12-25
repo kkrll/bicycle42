@@ -126,6 +126,7 @@ test("Claude Code there is installed there from the app's lockfile at its first 
 })
 
 
+// Caught 2026-12-21: it hung on CI: close() during a reconnect left the link's processes.
 test("the link drops while the Claude Code adapter is installed there: said in a sentence, and npm there is ended and its folder removed once the app no longer writes its lease", { skip: process.platform !== "linux" && "reads /proc" }, async () => {
   const t = boot()
   const registry = await fakeRegistry(path.join(t.h.root, "registry"), fakeAdapterPackages(path.join(t.h.root, "postinstall-ran")))
