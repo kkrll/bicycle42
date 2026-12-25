@@ -35,7 +35,7 @@
     "marked": "^15.0.0",
     "quickjs-emscripten-core": "0.32.0",
     "solid-js": "^1.9.0",
-    "typescript": "^5.9.0",
+    "typescript": "^7.1.2",
     "vite": "^7.0.0",
     "vite-plugin-solid": "^2.11.0",
     "zod": "4.6.7"
