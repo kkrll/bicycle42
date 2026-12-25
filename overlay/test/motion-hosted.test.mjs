@@ -1778,3 +1778,24 @@ test("hosted: Only this draws the gradient the element lies on over the whole vi
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("hosted: a transition opens while a script's sent edit is still being worked on", async () => {
+  const { page, errors, v } = await open({ delay: 3000 });
+  const status = () => page.evaluate(() => window.__harness.notes[0]?.status);
+  const ghost = v.rows.find((r) => r.kind === "transition" && r.aside === "background-color");
+  await act(page, { type: "row", id: rowId(v, "bob") });
+  await view(page, "v.open && v.open.kind === 'script'");
+  await act(page, { type: "timing", what: "duration", value: "1600", done: true });
+  await view(page, "v.open.dirty");
+  await act(page, { type: "send", background: false });
+  await page.waitForFunction(() => window.__harness.notes.length === 1);
+  // (a script's sent edit is kept with no sheet of its own, until its note is done)
+  assert.notEqual(await status(), "done");
+  await act(page, { type: "row", id: ghost.id });
+  const w = await view(page, "v.open && v.open.kind === 'transition'");
+  assert.equal(w.open.name, "transition");
+  assert.match(w.sel, /Book a demo/);
+  assert.notEqual(await status(), "done", "the note is still being worked on: what it sent is still kept");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
