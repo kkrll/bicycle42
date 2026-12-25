@@ -1799,3 +1799,44 @@ test("hosted: a transition opens while a script's sent edit is still being worke
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("hosted: undo and redo take the selection with the animation they open, and nothing opens on an element that is gone", async () => {
+  const { page, f, errors, v } = await open();
+  const shown = () => f.evaluate(() => [".hero h2", ".spinner"].map((s) => getComputedStyle(document.querySelector(s)).visibility).join());
+  const rise = v.rows.findIndex((r) => r.text === "rise");
+  await act(page, { type: "row", id: v.rows[rise + 1].id });
+  await view(page, "v.open && v.open.name === 'rise'");
+  await act(page, { type: "timing", what: "duration", value: "900", done: true });
+  await view(page, "v.open.dirty && v.open.timing.duration === 900");
+  // another element's animation, changed too
+  await act(page, { type: "row", id: rowId(v, "spin") });
+  await view(page, "v.open && v.open.name === 'spin'");
+  await act(page, { type: "timing", what: "duration", value: "1200", done: true });
+  await view(page, "v.open.dirty && v.open.timing.duration === 1200");
+  // (Only this: everything but the selection is hidden, so where it is cannot be missed)
+  await act(page, { type: "isolate", on: true });
+  await view(page, "v.isolate");
+  assert.equal(await shown(), "hidden,visible");
+  await act(page, { type: "undo" });
+  await view(page, "v.open && v.open.timing.duration === 900");
+  // the step before it is the other element's animation: it is selected with it
+  await act(page, { type: "undo" });
+  const w = await view(page, "v.open && v.open.name === 'rise'");
+  assert.equal(w.open.timing.duration, 700);
+  assert.match(w.sel, /Ship calmer interfaces/);
+  assert.equal(await shown(), "visible,hidden");
+  // and forward again, to the animation of the element that was the selection before
+  await act(page, { type: "redo" });
+  const r = await view(page, "v.open && v.open.name === 'spin'");
+  assert.match(r.sel, /\.spinner/);
+  assert.equal(await shown(), "hidden,visible");
+  // its element is taken out of the page: the step it belongs to opens nothing
+  await f.evaluate(() => document.querySelector(".spinner").remove());
+  await act(page, { type: "undo" });
+  await view(page, "v.open && v.open.name === 'rise'");
+  await act(page, { type: "redo" });
+  const x = await view(page, "v.open === null");
+  assert.match(x.sel, /Ship calmer interfaces/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

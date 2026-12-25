@@ -8,6 +8,7 @@ import { draftChanged } from "../draft.js";
 import { apiName, apply, DIRECTION, editKf, FILL, frames, HOW, kfDirty, M, MAX_KF, mq, name, openKf, openScr, openUse, parseKf, pathOf, playsDirty, r1, readList, scan, scriptDirty, serialize, splitTop, svOf, trCss, trDirty, useDirty } from "./model.js";
 import { animOf, applyScript, relayout, openCss, openScript, openTransition, resetScript, seek, syncTransition, useKf, useOf } from "./open.js";
 import { draw, drawList, flash } from "./draw.js";
+import { restage } from "./stage.js";
 import { near, nearAgain, nearDue } from "./near.js";
 import { openFrames } from "./frames.js";
 import { openCanvas } from "./drawn.js";
@@ -51,6 +52,17 @@ export function travel(from, to) {
   const keep = M.open && M.open.kind !== "css" ? M.open : s.open;
   M.open = keep && (keep.kind !== "css" || M.use.has(`${keep.rs}|${keep.name}`)) ? keep : null;
   M.key = null;
+  // (The step was made on another element: it is selected with it, or the dock, the outline and the
+  // stage all say the one it was made on, and hide the animation the step opens.)
+  if (M.open && M.open.rs !== M.selRs) {
+    const el = mq(M.open.rs);
+    if (!el) M.open = null; // (its element is no longer in the page: nothing to open it on)
+    else {
+      M.sel = el;
+      M.selRs = pathOf(el);
+      restage(); // (everything but the selection is hidden)
+    }
+  }
   apply();
   scan();
   draw();
