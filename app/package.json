@@ -1,6 +1,6 @@
 {
   "name": "bicycle42",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -40,5 +40,8 @@
     "vite-plugin-solid": "^2.11.0",
     "zod": "4.6.7"
   },
-  "trustedDependencies": ["electron", "esbuild"]
+  "trustedDependencies": [
+    "electron",
+    "esbuild"
+  ]
 }
