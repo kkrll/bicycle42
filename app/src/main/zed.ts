@@ -2,7 +2,6 @@
 // own remote development, on an ssh host: `zed ssh://[user@]host[:port]/abs/path`. Zed's CLI is run
 // directly with an argv (never a shell). It goes back once Zed has the paths, so a slow or failed start
 // comes back as an error the reviewer can act on.
-import { git } from "./vcs"
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
@@ -105,10 +104,16 @@ export async function projectFile(m: import("./machine").Machine, directory: str
 export async function sourceLines(m: import("./machine").Machine, dir: string, query: string) {
   if (query.length < 4 || query.length > 100 || /[\0\r\n]/.test(query)) return []
   const globs = ["tsx", "jsx", "ts", "js", "vue", "svelte", "astro", "html", "erb", "html.erb", "php", "css", "scss"].map(ext => "*." + ext)
-  const out = await git(m, dir, ["grep", "-n", "-z", "-I", "-F", "--untracked", "--exclude-standard", "--no-textconv",
-    "-e", query, "--", ...globs, ":(exclude)**/node_modules/**", ":(exclude)**/dist/**", ":(exclude)**/.next/**"], 512 * 1024).catch(() => "")
+  // Asked of the machine itself, not through vcs.ts's git() (which throws): git grep prints each
+  // matching line whole, so a common word in a big file outgrows the buffer and it is stopped
+  // partway. What it printed by then is the first hits, which is what the picker shows.
+  const r = await m.run("git", ["-C", dir, "grep", "-n", "-z", "-I", "-F", "--untracked", "--exclude-standard", "--no-textconv",
+    "-e", query, "--", ...globs, ":(exclude)**/node_modules/**", ":(exclude)**/dist/**", ":(exclude)**/.next/**"], { timeout: 10_000, maxBuffer: 512 * 1024 })
+  const records = r.out.split("\n")
+  // Stopped partway (its output too long, or its time up): the last record may be cut in two.
+  if (r.error || r.signal) records.pop()
   const hits = []
-  for (const record of out.split("\n")) {
+  for (const record of records) {
     const [file, n] = record.split("\0", 2)
     if (!file || !n || !/^[1-9]\d*$/.test(n)) continue
     hits.push({ file, line: Number(n) })
