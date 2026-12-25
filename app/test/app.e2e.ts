@@ -3039,6 +3039,16 @@ async function main() {
     const noFacts = await until(async () => (await factRows()) === 0, 3000)
     const factsBack = (await loadedAgain()) === true && (await until(async () => (await factRows()) > 0, 4000))
     check("…and the same for a phone's page and its facts: gone with the renderer, worked out again once it is loaded", facts > 0 && noFacts === true && factsBack === true, `${facts} facts before, ${await factRows()} after`)
+    // Caught 2026-12-25: the window asked again only when its view became none, not when it was none already.
+    // Loaded again before its first facts came: the new page says "none" where there were none, and is asked all the same.
+    const send = page.send
+    let lost = 0
+    page.send = (m) => (!lost && m.type === "panel" && m.panel === "facts" && (m.act as { type?: string }).type === "view" ? void lost++ : send(m))
+    page.reload()
+    await until(async () => lost === 1 && (await factRows()) === 0 && !state().page.loading)
+    page.reload()
+    check("a page loaded again before its first facts came has them in the pane", (await until(async () => (await factRows()) > 0)) === true && lost === 1, `${lost} lost, ${await factRows()} facts`)
+    page.send = send
     await ui(`document.querySelector('[data-device="desktop"]').click()`)
     await until(() => state().page.device === "desktop")
   }
@@ -3168,11 +3178,11 @@ async function main() {
 // ended a run while it was still waiting its turn.
 heavyLockSync("app e2e")
 
-// If something hangs, say so instead of sitting there.
+// If something hangs, say so instead of sitting there. (The suite takes about 85 s: well above it.)
 setTimeout(() => {
-  console.log("FAIL timed out after 90 s")
+  console.log("FAIL timed out after 240 s")
   app.exit(1)
-}, 90_000).unref()
+}, 240_000).unref()
 
 main().catch((err) => {
   console.log("FAIL crashed:", err)
