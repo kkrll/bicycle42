@@ -591,7 +591,9 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
     if (link?.stdin?.writable) link.stdin.write(lineOf(msg))
   }
 
-  function call<T>(method: string, params: Record<string, unknown> = {}, ms = sshTiming.call): Promise<T> {
+  /** `now` is given the answer as it is read, before the line after it: a promise's own reader runs
+   *  only once every line of the same read has been handled. */
+  function call<T>(method: string, params: Record<string, unknown> = {}, ms = sshTiming.call, now?: (result: T) => void): Promise<T> {
     if (closed) return Promise.reject(closedError())
     if (reach.status !== "up" || !link) return Promise.reject(new Error(`Can't reach ${host} now.`))
     const id = ++seq
@@ -602,7 +604,7 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
       return Promise.reject(err)
     }
     return new Promise<T>((resolve, reject) => {
-      const p: Pending = { resolve: resolve as (v: unknown) => void, reject }
+      const p: Pending = { resolve: (v) => (now?.(v as T), resolve(v as T)), reject }
       if (ms) p.timer = setTimeout(() => (pending.delete(id), reject(new Error(`${host} did not answer in ${ms / 1000} s`))), ms)
       pending.set(id, p)
       if (link?.stdin?.writable) link.stdin.write(line)
@@ -817,10 +819,13 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
       return c.exit({ code: null, signal: "SIGTERM" })
     }
     try {
-      const r = await call<{ hid: string; again?: true }>("spawn", { ...c.spawnArgs, owner, launch, key: c.key })
-      starting.delete(c)
-      c.hid = r.hid
-      children.set(r.hid, c)
+      // Known from its answer on: its first output, or its end when it could not start, may be the
+      // very next line.
+      const r = await call<{ hid: string; again?: true }>("spawn", { ...c.spawnArgs, owner, launch, key: c.key }, undefined, ({ hid }) => {
+        starting.delete(c)
+        c.hid = hid
+        children.set(hid, c)
+      })
       // Ended while it was starting: ended now that it has (its exit comes as any other's).
       if (c.ended) return void (await killThere(r.hid))
       // Started by the spawn sent before the link dropped: its output so far went to that link,
