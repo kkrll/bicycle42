@@ -870,7 +870,7 @@ test("a note sent back by the host whose element has gone says why it cannot go,
   await f2.locator("b42-review .card textarea").click();
   await page.keyboard.press("Enter");
   await f2.waitForFunction(() => !document.querySelector("b42-review").shadowRoot.querySelector(".hint").hidden);
-  assert.deepEqual(await hint(), [false, "Its element is not on the page: click one"]);
+  assert.deepEqual(await hint(), [false, "No element is selected for it: click one"]);
   assert.equal(await page.evaluate(() => window.__harness.notes.length), 0);
   // an element clicked is what the note is about: the reason goes, and Enter sends it
   await clickAt(page, f2, ".hero h1");
