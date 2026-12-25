@@ -603,7 +603,14 @@ export function DsSpace() {
     basis = now
     // (The view as it is kept, not through the store that tells who reads what.)
     const v = unwrap(untrack(view))
+    // (Their rows are made again by this: the keys, on a control in one, stay on the same control.)
+    const on = document.activeElement?.closest<HTMLElement>(".ds-sug")
+    const nth = on ? [...on.querySelectorAll("button")].indexOf(document.activeElement as HTMLButtonElement) : -1
     setSuggestions(v ? suggest(v.tokens, v.loose, v.pairs ?? []) : [])
+    if (!on || on.isConnected) return
+    const same = [...list.querySelectorAll<HTMLElement>(".ds-sug")].find((x) => x.dataset.sug === on.dataset.sug)?.querySelectorAll("button")
+    const to = same?.[nth] ?? same?.[0]
+    to ? to.focus({ preventScroll: true }) : backToList()
   }
   const settle = (ms: number) => {
     clearTimeout(settling)
@@ -1219,7 +1226,7 @@ export function DsSpace() {
                     <ul class="ds-sugs">
                       <For each={wide().has(g.title) ? g.all : g.all.slice(0, FEW)}>
                         {(x) => (
-                          <li class="ds-sug" classList={{ picked: picked().has(x.id) }}>
+                          <li class="ds-sug" data-sug={x.id} classList={{ picked: picked().has(x.id) }}>
                             <SugSwatches x={x} />
                             <div class="ds-sug-words">
                               <p class="ds-sug-title">{x.title}</p>
