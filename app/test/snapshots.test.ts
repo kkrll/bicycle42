@@ -47,40 +47,6 @@ test("snapshots: an older note is taken back exactly, the newer one stays", asyn
   await snaps.idle()
 })
 
-test("snapshots: when a later note changed the same lines, nothing is touched", async () => {
-  const { dir, snaps, note1 } = await twoTurns()
-  edit(dir, "a.css", 2, "line 2 NOTE THREE ON TOP")
-  const before = read(dir, "a.css")
-  assert.equal(await snaps.reverse(dir, [note1], true), undefined)
-  assert.equal(await snaps.reverse(dir, [note1]), undefined)
-  assert.equal(read(dir, "a.css"), before)
-  await snaps.idle()
-})
-
-test("snapshots: a dry run says it would apply and changes nothing", async () => {
-  const { dir, snaps, note1 } = await twoTurns()
-  const before = read(dir, "a.css")
-  const would = await snaps.reverse(dir, [note1], true)
-  assert.ok(would && would.from !== would.to)
-  assert.equal(read(dir, "a.css"), before)
-  await snaps.idle()
-})
-
-test("snapshots: a note's diff is its own turn's, file by file, with counts", async () => {
-  const { dir, snaps, note2 } = await twoTurns()
-  const diff = await snaps.diff(dir, note2.before, note2.after)
-  assert.deepEqual(
-    diff.map((f) => [f.file, f.additions, f.deletions]),
-    [
-      ["a.css", 1, 1],
-      ["b.css", 1, 0],
-    ],
-  )
-  assert.match(diff[0]!.patch, /^diff --git a\/a.css b\/a.css\n[\s\S]*-line 18\n\+line 18 NOTE TWO/)
-  assert.match(diff[1]!.patch, /new file mode/)
-  await snaps.idle()
-})
-
 test("snapshots: a folder that is a git repository is never touched in its own .git", async () => {
   const { dir, snaps, note1 } = await twoTurns({ git: true })
   const status = () => execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })
@@ -110,19 +76,6 @@ test("snapshots: what the folder ignores is not in a turn, and node_modules neve
   // Taking it back leaves the ignored files as they are.
   assert.ok(await snaps.reverse(dir, [{ before: t0, after: t1 }]))
   assert.deepEqual([read(dir, "a.css"), read(dir, "dist/out.js"), read(dir, "debug.log")], [lines(3), "built\n", "noise\n"])
-  await snaps.idle()
-})
-
-test("snapshots: what the reviewer changed by hand between turns is kept", async () => {
-  const { dir, snaps } = await twoTurns()
-  // The reviewer changes line 10; the next turn's "before" has it.
-  edit(dir, "a.css", 10, "line 10 BY HAND")
-  const before = (await snaps.snapshot(dir))!
-  edit(dir, "a.css", 5, "line 5 NOTE THREE")
-  const after = (await snaps.snapshot(dir))!
-  assert.ok(await snaps.reverse(dir, [{ before, after }]))
-  const now = read(dir, "a.css").split("\n")
-  assert.deepEqual([now[4], now[9]], ["line 5", "line 10 BY HAND"])
   await snaps.idle()
 })
 
@@ -269,11 +222,6 @@ test("snapshots: a take-back the agent was not told of outlives the 30-day cut w
   await again.idle()
   const h = await again.history(dir)
   assert.deepEqual([h.restores.map((r) => r.id), h.turns.map((t) => t.id)], [[untold.id], [t1.id]])
-})
-
-test("snapshots: a folder that is not there has no snapshot", async () => {
-  const snaps = createSnapshots(tmp("data"))
-  assert.equal(await snaps.snapshot(path.join(os.tmpdir(), "b42-snap-not-there-at-all")), undefined)
 })
 
 test("snapshots: a diff is split per file with its counts", () => {

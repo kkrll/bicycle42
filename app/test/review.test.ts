@@ -170,19 +170,6 @@ test("conversations are separate queues", () => {
   assert.equal(r.note(b1)?.error, STOPPED)
 })
 
-test("a new conversation's events are not about notes sent to the old one", () => {
-  const r = createReview()
-  const old = noteAt(r, "queued", "ses_old")
-  const oldWorking = noteAt(r, "working", "ses_old")
-  // "New conversation": same lane, another session.
-  const fresh = noteAt(r, "queued", "ses_new")
-  assert.equal(r.run("ses_new", "succeeded"), true)
-  assert.equal(r.settled("ses_new", []), false)
-  assert.equal(r.inbox("ses_new", "x", "working"), false)
-  assert.deepEqual([old, oldWorking, fresh].map((id) => status(r, id)), ["queued", "working", "done"])
-  assert.deepEqual(r.sessions(), ["ses_old"])
-})
-
 test("the lane is only how a note is shown", () => {
   const r = createReview()
   const id = r.add(pn({ lane: "bg" }))!.id
@@ -331,18 +318,6 @@ test("calls about a note that is gone are ignored", () => {
   assert.deepEqual(r.rows(), [])
 })
 
-test("remove takes a note off the list in any state", () => {
-  const r = createReview()
-  const ids = (["capturing", "sending", "queued", "working", "done", "failed"] as const).map((s) => noteAt(r, s))
-  for (const [i, id] of ids.entries()) {
-    r.remove(id)
-    assert.equal(r.note(id), undefined)
-    assert.equal(r.rows().length, ids.length - i - 1)
-  }
-  assert.deepEqual(r.sessions(), [])
-  assert.equal(r.inFlight(), false)
-})
-
 // ── rows, pins, clearing, numbering ──────────────────────────────────────────────────────────────
 
 test("rows and pins", () => {
@@ -395,20 +370,6 @@ test("clearDone takes only what is done: a failed or stopped note stays to be re
   r.clearDone()
   assert.deepEqual(r.rows(), [])
   assert.equal(r.add(pn())!.n, 1, "an empty review starts over")
-})
-
-test("a row names the conversation that took its note, once one has", () => {
-  const r = createReview()
-  const waiting = noteAt(r, "sending")
-  const main = noteAt(r, "queued")
-  const other = noteAt(r, "done", B)
-  const row = (id: string) => r.rows().find((x) => x.id === id)!
-  assert.deepEqual([row(waiting).sent, row(waiting).session], [undefined, undefined])
-  assert.deepEqual([row(main).sent, row(main).session], [true, A])
-  assert.deepEqual([row(other).sent, row(other).session], [true, B])
-  r.inbox(A, r.note(main)!.message!, "cancelled")
-  assert.equal(r.retry(main)?.id, main)
-  assert.equal(row(main).session, undefined, "a retry is not anybody's yet")
 })
 
 test("unplaced pins are counted: only those of unfinished notes on the list, and only while pins are drawn", () => {

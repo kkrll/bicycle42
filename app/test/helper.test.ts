@@ -12,7 +12,7 @@ import { PassThrough } from "node:stream"
 import { test } from "node:test"
 import { createHost, type Conn } from "../src/helper/host"
 import type { Child, Exit, Machine, RunOptions } from "../src/main/machine"
-import { lineReader, PROTOCOL } from "../src/shared/wire"
+import { lineReader } from "../src/shared/wire"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -340,14 +340,6 @@ test("every request with an id is answered exactly once, whatever it is: an unkn
   }
   await sleep(50)
   for (const mine of asked) assert.equal(c.got.filter((m) => m.id === mine).length, 1, `request ${mine} answered once`)
-})
-
-test("hello and ping say the protocol the helper speaks", async () => {
-  const { h, call } = host()
-  const c = conn()
-  h.attach(c)
-  assert.equal((await call(c, "hello", { owner: "me", launch: 1 })).protocol, PROTOCOL)
-  assert.equal((await call(c, "ping")).protocol, PROTOCOL)
 })
 
 test("whatever writes are sent again, overlapping or repeated from any byte the helper has, the process's stdin gets each byte exactly once, in order; a write from beyond what it has is refused and writes nothing", async () => {

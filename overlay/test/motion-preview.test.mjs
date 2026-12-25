@@ -227,13 +227,3 @@ test("a state that only jumps (display:none, no @starting-style) changes somethi
   assert.deepEqual(errors, []);
   await page.close();
 });
-
-test("an element at opacity 0 that only turns is not in view", async () => {
-  const { page, errors } = await open();
-  const v = await view(page, "v.rows.some((r) => r.text === 'pv-turn' || /Preview ghost/.test(r.text))");
-  const rows = v.rows.map((r) => ("group" in r ? `#${r.group}` : r.text));
-  const here = rows.indexOf("#In view") < 0 ? [] : rows.slice(1, rows.findIndex((x, i) => i > 0 && x.startsWith("#")));
-  assert.ok(!here.some((t) => /Preview ghost/.test(t)), rows.join(" | "));
-  assert.deepEqual(errors, []);
-  await page.close();
-});

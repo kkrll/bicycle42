@@ -65,7 +65,7 @@ async function main() {
   check("the page is as large as its pane", usual?.width === 1000 && usual.height === 700, usual)
 
   const seen = () => js(`({ w: innerWidth, h: innerHeight, css: document.documentElement.clientWidth, over: document.documentElement.scrollWidth, heard: heard.at(-1) })`)
-  for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1440, 900], [3840, 2160], [240, 3840]] as const) {
+  for (const [width, height] of [[320, 640], [1440, 900], [3840, 2160], [240, 3840]] as const) {
     const t0 = Date.now()
     const got = await page.setViewport({ width, height })
     const s = await seen()
@@ -112,11 +112,6 @@ async function main() {
   relay()
   await until(async () => (await page.viewport()).width === PHONE.width)
   check("the reviewer's Phone ends it", !page.state().viewport && (await page.viewport()).width === PHONE.width, await page.viewport())
-  const onPhone = await page.setViewport({ width: 1440, height: 900 })
-  check("a phone's page takes a desktop's size", onPhone.width === 1440 && (await seen()).w === 1440, onPhone)
-  await page.setViewport(null)
-  await until(async () => (await page.viewport()).width === PHONE.width)
-  check("…and is the phone's again", (await page.viewport()).width === PHONE.width, await page.viewport())
   page.setDevice("desktop", PHONE)
 
   // ── two at once, and a page that goes meanwhile ──

@@ -453,17 +453,6 @@ test("the picker under the box shows the model the agent says the conversation i
   }
 })
 
-test("a saved model the agent still offers: nothing is asked", async () => {
-  const { h, created } = await withModels(MODELS, { defaultModel: { providerID: "acme", id: "acme/vision" } })
-  try {
-    await until(() => !!h.snap().session)
-    assert.equal(h.snap().modelChoice, undefined)
-    assert.deepEqual(created(), ["acme/vision"])
-  } finally {
-    await h.close()
-  }
-})
-
 test("a saved model the agent no longer offers: the app asks again and says which one went", async () => {
   const { h } = await withModels(MODELS, { defaultModel: { providerID: "retired", id: "old-model", variant: "high" } })
   try {

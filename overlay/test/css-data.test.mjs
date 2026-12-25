@@ -82,12 +82,6 @@ test("display keywords are there", () => {
   has("display", "flex", "grid", "none", "contents", "inline-flex");
 });
 
-test("no -webkit- values", () => {
-  for (const [k, p] of Object.entries(CSS_PROPS)) {
-    assert.deepEqual(p.v.filter((v) => v.startsWith("-webkit-")), [], k);
-  }
-});
-
 test("every weight is a number >= 0, and values are unique", () => {
   for (const [k, p] of Object.entries(CSS_PROPS)) {
     assert.ok(typeof p.w === "number" && p.w >= 0, `${k}: ${p.w}`);

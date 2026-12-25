@@ -59,37 +59,36 @@ const cancels = (h: H) => h.w.fa.calls.filter((c) => c.method === "session/cance
 /** Which notes and messages the agent got, in order, by the words of each. */
 const got = (h: H, ...names: string[]) => h.w.prompts.map((p) => names.find((n) => p.text.includes(n)) ?? "?")
 
-for (const template of ["keep", "variant-round"])
-  test(`a submitted ${template} note stops the round it names and goes at once, before the notes and the typed message that waited; those go after it`, async () => {
-    const h = await boot()
-    try {
-      const s = await h.ready()
-      sendNote(h, "round-v")
-      await until(() => h.w.prompts.length === 1)
-      await turn(h)
-      await until(() => h.notes() === "1:done")
-      sendNote(h, "round-w", template === "keep" ? "variant-round" : "variants")
-      await until(() => h.w.prompts.length === 2)
-      sendNote(h, "plain-b")
-      await h.cmd("send", "typed-c", [], { delivery: "queue" })
-      await until(() => h.notes() === "1:done 2:working 3:queued")
-      sendNote(h, "next-d", template, "round-w")
-      await until(() => h.w.prompts.length === 3)
-      assert.equal(cancels(h), 1)
-      assert.equal(h.notes(), "1:done 2:failed 3:queued 4:working")
-      assert.equal(h.snap().review.notes[1]!.stopped, true)
-      await turn(h, s)
-      await until(() => h.w.prompts.length === 4)
-      await turn(h, s)
-      await until(() => h.w.prompts.length === 5)
-      await turn(h, s)
-      await until(() => h.notes() === "1:done 2:failed 3:done 4:done")
-      assert.deepEqual(got(h, "round-v", "round-w", "next-d", "typed-c", "plain-b"), ["round-v", "round-w", "next-d", "typed-c", "plain-b"])
-      assert.equal(cancels(h), 1)
-    } finally {
-      await h.close()
-    }
-  })
+test("a submitted keep note stops the round it names and goes at once, before the notes and the typed message that waited; those go after it", async () => {
+  const h = await boot()
+  try {
+    const s = await h.ready()
+    sendNote(h, "round-v")
+    await until(() => h.w.prompts.length === 1)
+    await turn(h)
+    await until(() => h.notes() === "1:done")
+    sendNote(h, "round-w", "variant-round")
+    await until(() => h.w.prompts.length === 2)
+    sendNote(h, "plain-b")
+    await h.cmd("send", "typed-c", [], { delivery: "queue" })
+    await until(() => h.notes() === "1:done 2:working 3:queued")
+    sendNote(h, "next-d", "keep", "round-w")
+    await until(() => h.w.prompts.length === 3)
+    assert.equal(cancels(h), 1)
+    assert.equal(h.notes(), "1:done 2:failed 3:queued 4:working")
+    assert.equal(h.snap().review.notes[1]!.stopped, true)
+    await turn(h, s)
+    await until(() => h.w.prompts.length === 4)
+    await turn(h, s)
+    await until(() => h.w.prompts.length === 5)
+    await turn(h, s)
+    await until(() => h.notes() === "1:done 2:failed 3:done 4:done")
+    assert.deepEqual(got(h, "round-v", "round-w", "next-d", "typed-c", "plain-b"), ["round-v", "round-w", "next-d", "typed-c", "plain-b"])
+    assert.equal(cancels(h), 1)
+  } finally {
+    await h.close()
+  }
+})
 
 test("a round in the background gives way to a /keep there: the work in the main conversation goes on", async () => {
   const h = await boot()

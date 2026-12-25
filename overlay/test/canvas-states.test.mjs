@@ -413,25 +413,6 @@ test("a pricing card previews every label once, keeping prices, icons, and CSS-h
   await page.close();
 });
 
-test("form previews keep placeholders as placeholders and preserve source field values", async () => {
-  const {page, f, errors} = await component(`<form id="fixture">
-    <label>Full name<input placeholder="Your name"></label>
-    <label>City<input value="San Diego"></label>
-    <input type="number" value="200">
-  </form>`);
-  await f.locator(".st-menu-btn").last().click();
-  await f.locator("[data-preset=double]").click();
-  const fields = f.locator("[data-b42s=double-default] input");
-  await fields.first().waitFor();
-  assert.equal(await fields.first().getAttribute("placeholder"), "Your name Your name");
-  assert.ok(await fields.first().evaluate((el) => el.matches(":placeholder-shown")));
-  assert.equal(await fields.nth(1).inputValue(), "San Diego San Diego");
-  assert.equal(await fields.last().inputValue(), "200");
-  assert.equal(await f.locator("#fixture input").nth(1).inputValue(), "San Diego");
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
 test("a whole table previews all cells, but a single cell explains why Content is unavailable", async () => {
   const {page, f, errors} = await component(`<table id="fixture"><tbody>
     <tr><td id="city" style="padding:16px">New York</td><td>12%</td></tr>

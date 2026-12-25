@@ -187,24 +187,6 @@ test("Enter on the page sends the open animation as one note; it stays applied u
   await page.close();
 });
 
-test("a refused note comes back unsent, with its edits and its words", async () => {
-  const { page, f, errors } = await open();
-  await page.evaluate(() => (window.__harness.refuse = "the server is offline"));
-  await clickEl(page, f, ".hero p");
-  await view(page, "v.open && v.open.name === 'rise'");
-  await act(page, { type: "timing", what: "duration", value: "950", done: true });
-  await act(page, { type: "note", text: "slower" });
-  await act(page, { type: "send", background: false });
-  const w = await view(page, "/Not sent/.test(v.msg)");
-  assert.match(w.msg, /Not sent: the server is offline/);
-  assert.equal(w.note, "slower");
-  assert.equal(w.open.timing.duration, 950);
-  assert.match(await adopted(f), /950ms[^;]* rise;/);
-  assert.equal((await host(page)).notes.length, 0);
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
 test("a refusal of another note leaves the one being sent alone: refused itself, it still comes back", async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const errors = [];

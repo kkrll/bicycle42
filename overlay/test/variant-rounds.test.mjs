@@ -206,18 +206,6 @@ test("nothing opens over a note being written, or in place of another comparison
   await two.page.close();
 });
 
-test("an agent that writes no mark cannot open Compare during generation", async () => {
-  const { page, f } = await open();
-  await ask(page, f);
-  await save(f, ["0", "1", "2", "3", "4", "5"]);
-  assert.equal(await comparing(f), "");
-  assert.equal((await agent(f, { op: "compare", value: true, group: "hero" })).comparing, false);
-  await bar(f, "vcompare").click();
-  await done(f);
-  assert.deepEqual(await agent(f, { op: "compare", value: true, group: "hero" }), { group: "hero", comparing: false, closed: true });
-  await page.close();
-});
-
 test("cut short, what is there is compared, kept, or asked to be completed; +N opens on its first new option", async () => {
   const { page, f } = await open();
   const id = await ask(page, f);

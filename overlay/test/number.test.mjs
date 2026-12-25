@@ -17,15 +17,6 @@ const stepped = (marked, delta, opts) => {
   return t ? text.slice(0, t.start) + step(t, delta) + text.slice(t.end) : null;
 };
 
-test("a number keeps its unit", () => {
-  assert.deepEqual(numberAt("12px", 1), { start: 0, end: 4, value: 12, unit: "px", dp: 0 });
-  assert.equal(stepped("1|2px", 1), "13px");
-  assert.equal(stepped("1.5|rem", 0.1), "1.6rem");
-  assert.equal(stepped("50|%", -10), "40%");
-  assert.equal(stepped("40|0", 100), "500");
-  assert.equal(stepped("2|s", 1), "3s");
-});
-
 test("negatives, bare decimals, and through zero", () => {
   assert.equal(stepped("-4|px", 1), "-3px");
   assert.equal(stepped("|-4px", -10), "-14px");

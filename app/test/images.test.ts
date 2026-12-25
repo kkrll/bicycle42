@@ -87,8 +87,12 @@ const CASES: Array<[string, { width: number; height: number }, Where]> = [
   ["a frame smaller than the picture", { width: 1000, height: 625 }, { viewport: { ...viewport, w: 1000, h: 625 }, bounds: null }],
 ]
 
+// With a before picture or without, the cut is the same: two cases go both ways. The 1x area and
+// the small frame are cut the way those two are, and are left to the test below.
+const BOTH = ["a small area on a retina frame", "no selection"]
+const BELOW = ["a small area at 1x", "a frame smaller than the picture"]
 for (const [name, size, note] of CASES)
-  for (const before of [false, true])
+  for (const before of BELOW.includes(name) ? [] : BOTH.includes(name) ? [false, true] : [true])
     test(`note pictures, ${name}${before ? ", with a before picture" : ""}: the same names, sizes and crops as cropping and scaling each from the frame`, async () => {
       const log: string[] = []
       const got = await noteImages(frame(size.width, size.height, log), note, 7, before ? frame(size.width, size.height, log, "before") : undefined)

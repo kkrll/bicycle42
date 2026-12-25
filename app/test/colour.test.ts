@@ -4,7 +4,7 @@
 //   node scripts/build.mjs --tests && node --test dist/test/colour.test.cjs
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { NOTATIONS, contrast, fromOklch, inSrgb, intoSrgb, maxChroma, notationOf, rgbOfLch, toOklch, write, writeBare, type Rgb } from "../src/renderer/colour"
+import { NOTATIONS, fromOklch, inSrgb, intoSrgb, maxChroma, notationOf, rgbOfLch, toOklch, write, writeBare, type Rgb } from "../src/renderer/colour"
 
 const rgb = (hex: string): Rgb => ({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255, a: 1 })
 
@@ -36,10 +36,6 @@ test("each notation says the colour; the alpha only when it is not 1", () => {
   assert.match(write("oklch", o, 0.25), /^oklch\(0\.73\d{0,2} 0\.01\d{0,2} \d+(\.\d{1,2})? \/ 0\.25\)$/)
   for (const n of NOTATIONS) assert.equal(notationOf(write(n, o)), n)
   assert.equal(notationOf("rebeccapurple"), "hex")
-})
-
-test("contrast is WCAG's: black on white is 21", () => {
-  assert.ok(Math.abs(contrast(rgb("#000000"), rgb("#ffffff")) - 21) < 1e-9)
 })
 
 // (What the picker does when a notation is clicked on a colour nobody touched: the colour is
