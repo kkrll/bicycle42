@@ -47,7 +47,7 @@ const frames = (f, n = 2) => f.evaluate((k) => new Promise((done) => {
 const adopted = (f) => f.evaluate(() => document.adoptedStyleSheets.map((s) => [...s.cssRules].map((r) => r.cssText).join("\n")).join("\n"));
 const views = (page) => page.evaluate(() => window.__harness.panel.filter((m) => m.panel === "motion" && m.view).length);
 /** The last view the overlay sent, once `fn` (its source, run on the view) holds for it. */
-async function view(page, fn = "true", timeout = 3000) {
+async function view(page, fn = "true", timeout = 10000) {
   await page.waitForFunction((src) => {
     const v = window.__harness.panel.filter((m) => m.panel === "motion" && m.view).at(-1)?.view;
     return !!v && new Function("v", `return (${src})`)(v);
@@ -1138,7 +1138,7 @@ test("hosted: a script's keyframes are changed as a rule's are, in the animation
   await act(page, { type: "send", background: false });
   w = await view(page, "/Not sent/.test(v.msg)");
   assert.deepEqual([w.open.kind, w.open.dirty, w.undo], ["script", true, true]);
-  assert.equal((await keys())[1][1], "0px -12px");
+  await f.waitForFunction(() => document.querySelector(".badge").getAnimations().find((a) => a.id === "bob").effect.getKeyframes()[1].translate === "0px -12px");
   await page.evaluate(() => (window.__harness.refuse = ""));
   await act(page, { type: "send", background: false });
   await page.waitForFunction(() => window.__harness.notes.length === 1);

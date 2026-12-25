@@ -2127,7 +2127,7 @@ test("text beside elements, the reviewers' cases: an element put in right before
     b.replaceWith(document.createTextNode("B"));
     window.fresh = [q.childNodes[2], q.childNodes[4]];
   });
-  await settle(f);
+  await f.waitForFunction(() => document.getElementById("k2").childNodes[2].data === "X");
   assert.deepEqual(await nodes("#k2"), ["one", "br", "X", "<!>", ""], "applied again, to the new nodes");
   await act(f, { type: "undo" });
   await frames(f);

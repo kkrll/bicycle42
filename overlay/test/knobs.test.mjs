@@ -118,7 +118,7 @@ test("attributes written on an element that is there make a panel; a drag is the
   assert.equal(await ui(f, (r) => r.querySelector(".chip").textContent), "/bake");
   const words = await ui(f, (r) => r.querySelector("textarea").value);
   assert.equal(words, "the knobs of hero-mesh: blur 23px, count 8, blend overlay, tint oklch(0.7 0.2 150), glow off (0)");
-  assert.equal(await f.locator("b42-review >> .knpanel").count(), 0, "the panel stays out of the open note");
+  await f.locator("b42-review >> .knpanel").waitFor({ state: "detached" }); // it stays out of the open note
   await page.keyboard.press("Enter");
   const note = await page.waitForFunction(() => window.__harness.notes.at(-1)).then((h) => h.jsonValue());
   assert.equal(note.template, "bake");

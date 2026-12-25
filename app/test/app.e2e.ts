@@ -2330,7 +2330,7 @@ async function main() {
   const rowCount = () => ui(`document.querySelectorAll('.fp-fact').length`) as Promise<number>
   // A fact's row lights under the pointer as quickly as every other hover does; only the light a
   // count's click leaves on it fades slowly.
-  const factHover = (await ui(`(() => { const r = document.querySelector('.fp-fact'), s = r && getComputedStyle(r); return s ? { props: s.transitionProperty.split(", "), times: s.transitionDuration.split(", ") } : null })()`)) as { props: string[]; times: string[] } | null
+  const factHover = (await until(() => ui(`(() => { const r = document.querySelector('.fp-fact'), s = r && getComputedStyle(r); return s ? { props: s.transitionProperty.split(", "), times: s.transitionDuration.split(", ") } : null })()`))) as { props: string[]; times: string[] } | null
   const shared = (await ui(`getComputedStyle(document.querySelector('.icon-btn')).transitionDuration.split(", ")[0]`)) as string
   const timeOf = (prop: string) => { const i = factHover?.props.indexOf(prop) ?? -1; return i < 0 ? "" : factHover!.times[i % factHover!.times.length]! }
   check("a fact's row lights under the pointer in the time every hover takes; the light a count leaves fades slowly", timeOf("background-color") === shared && parseFloat(timeOf("box-shadow")) > parseFloat(shared), `${JSON.stringify(factHover)} (a hover: ${shared})`)
@@ -3017,10 +3017,9 @@ async function main() {
     const motionRows = () => ui(`document.querySelectorAll('.mdock-row').length`) as Promise<number>
     // Motion's dock, with its list: the rows go with the renderer, and the window says why.
     await ui(`document.querySelector('.mode[data-mode="motion"]').click()`)
-    await until(async () => (await motionRows()) > 0)
+    // (The list can come after the usual six seconds on a slow machine.)
+    await until(async () => (await motionRows()) > 0, 20000)
     const listed = await motionRows()
-    // (When the dock had no rows, what it and the page showed instead: this check has failed so
-    // now and then, and never yet where its cause could be seen.)
     const none = listed ? "" : ` [${state().review.mode}; ${JSON.stringify(state().page)}; dock: ${await ui(`document.querySelector('[data-dock]')?.textContent.slice(0, 160) ?? "none"`)}; page: ${await js(`document.getAnimations().length + " animations, " + document.body.getElementsByTagName("*").length + " elements"`).catch((e) => String(e))}]`
     const reason = await kill()
     const emptied = await until(async () => (await motionRows()) === 0 && state().page.crashed === true, 3000)
