@@ -332,6 +332,15 @@ export function createShadows(m: Machine, root: string): Shadows {
     return made
   }
 
+  /** One operation on the folder, in its turn. It joins the queue as it is asked for, and all it
+   *  has to look at first is done inside: a wait before joining lets one asked later go first. (A
+   *  turn's "before" then came after the agent's edit, and a turn that undoes the edit was logged.) */
+  const inTurn = <T>(dir: string, step: () => Promise<T>): Promise<T> =>
+    queue.run(dir, async () => {
+      await open(dir)
+      return step()
+    })
+
   const exists = (p: string) => m.stat(p).then(() => true, () => false)
   const logFile = (dir: string) => P.join(shadowOf(dir), "b42.json")
 
@@ -391,9 +400,8 @@ export function createShadows(m: Machine, root: string): Shadows {
     return deleted.filter((_, i) => kept[i])
   }
 
-  async function reverseIn(dir: string, turns: Array<Pick<Turn, "before" | "after"> & { start?: number }>, dry: boolean, was?: Reversal): Promise<Reversal | undefined> {
-    await open(dir)
-    return queue.run(dir, async () => {
+  function reverseIn(dir: string, turns: Array<Pick<Turn, "before" | "after"> & { start?: number }>, dry: boolean, was?: Reversal): Promise<Reversal | undefined> {
+    return inTurn(dir, async () => {
       const now = await snap(dir)
       // The dry run just now found where these files go, and they are as they were then.
       if (!dry && was && was.from === now) return (await move(dir, now, was.to)) ? { from: now, to: was.to, files: was.files } : undefined
@@ -449,34 +457,31 @@ export function createShadows(m: Machine, root: string): Shadows {
   }
 
   return {
-    async snapshot(dir) {
-      try {
-        if ((await m.stat(dir)).kind !== "dir") return undefined
-      } catch (err) {
-        // Not there (any more): no snapshot, and nothing to say.
-        const code = (err as NodeJS.ErrnoException).code
-        if (code === "ENOENT" || code === "ENOTDIR") return undefined
-        throw err
-      }
-      await open(dir)
-      return queue.run(dir, () => snap(dir))
-    },
+    // (Not inTurn: a folder that is not there is not opened.)
+    snapshot: (dir) =>
+      queue.run(dir, async () => {
+        try {
+          if ((await m.stat(dir)).kind !== "dir") return undefined
+        } catch (err) {
+          // Not there (any more): no snapshot, and nothing to say.
+          const code = (err as NodeJS.ErrnoException).code
+          if (code === "ENOENT" || code === "ENOTDIR") return undefined
+          throw err
+        }
+        await open(dir)
+        return snap(dir)
+      }),
 
-    async diff(dir, from, to) {
-      await open(dir)
-      return queue.run(dir, async () => {
+    diff: (dir, from, to) =>
+      inTurn(dir, async () => {
         const flags = ["--no-color", "--no-ext-diff", "--no-renames", from, to]
         const [numstat, patch] = await Promise.all([must(dir, ["diff", "--numstat", "-z", ...flags]), must(dir, ["diff", "-U3", ...flags])])
         return parseDiff(numstat, patch)
-      })
-    },
+      }),
 
     reverse: (dir, turns, dry = false, was) => reverseIn(dir, turns, dry, was),
 
-    async apply(dir, from, to) {
-      await open(dir)
-      return queue.run(dir, () => move(dir, from, to))
-    },
+    apply: (dir, from, to) => inTurn(dir, () => move(dir, from, to)),
 
     readLog: (dir) => readIfThere(logFile(dir)),
     editLog,
@@ -490,8 +495,7 @@ export function createShadows(m: Machine, root: string): Shadows {
     },
 
     async bringBack(dir, restore) {
-      await open(dir)
-      const applied = await queue.run(dir, () => move(dir, restore.to, restore.from))
+      const applied = await inTurn(dir, () => move(dir, restore.to, restore.from))
       if (!applied) return { applied }
       return { applied, history: await editLog(dir, { op: "updateRestore", id: restore.id, change: null }) }
     },
