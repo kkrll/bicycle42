@@ -64,6 +64,10 @@ let parked: Extract<ChatEvent, { type: "reset" }> | undefined
 // (start, below).
 export const [dockViews, setDockViews] = createStore<{ motion?: object; canvas?: object; facts?: FactsView | null; tokens?: TokensView | null }>({})
 
+/** Goes up each time the overlay says it works no facts out, also when that is what it last said:
+ *  a page loaded again before its first facts came is a new overlay, with nothing asked of it. */
+export const [factsNone, setFactsNone] = createSignal(0)
+
 /** From a hosted dock to the overlay: what the reviewer did there. */
 export const dockAct = (act: PanelAct): void => void b42.invoke("panel", act).catch(() => {})
 
@@ -96,7 +100,10 @@ function onPanel(msg: PanelMessage): void {
       // Of a long list, the few items that changed: each in its place in the list here.
       for (const [key, list] of Object.entries(msg.items ?? {})) for (const [at, item] of list) put(msg.panel, key, at, reconcile(item as object))
     })
-  } else if (msg.view === null) setDockViews(msg.panel, null)
+  } else if (msg.view === null) {
+    setDockViews(msg.panel, null)
+    if (msg.panel === "facts") setFactsNone((n) => n + 1)
+  }
   else setDockViews(msg.panel, reconcile(msg.view as object))
 }
 

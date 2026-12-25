@@ -21,7 +21,7 @@ import type { FactItem, FactKind, FactList, FactsAct, FactsView } from "../../..
 import { Counts } from "./chat"
 import { Toggle } from "./connect"
 import { Icon, Kbd } from "./icons"
-import { dockAct, dockViews, factsMarks, keys, setFactsMarks, state } from "./store"
+import { dockAct, dockViews, factsMarks, factsNone, keys, setFactsMarks, state } from "./store"
 import "./facts-pane.css"
 
 const send = (act: FactsAct) => dockAct({ panel: "facts", act })
@@ -63,7 +63,7 @@ createRoot(() => {
     sync()
   })
   // A new page's overlay works nothing out until asked again.
-  createEffect(on(() => dockViews.facts === null, (fresh) => fresh && told.want && send({ type: "view", marks: told.marks }), { defer: true }))
+  createEffect(on(factsNone, () => told.want && send({ type: "view", marks: told.marks }), { defer: true }))
 })
 
 /** While the calling component is mounted, the overlay works the facts out; `marks`: and marks
