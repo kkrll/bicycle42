@@ -517,8 +517,11 @@ test("the rules read again while a value is set: what the page writes is the val
   // The stylesheet replaced (a hot reload), another rule of the same scope before: the rule that
   // writes what the edited one wrote.
   await act(page, { type: "set", name: "--x", value: "7px" });
-  await f.evaluate(() => (document.querySelector("style").textContent = ":root { --x: 9px; } :root { --x: 0px; --o: 4px; } :root { --x: 1px; } :root { --x: 2px; }"));
-  assert.equal(await computed(f, "--x"), "2px");
+  // (Read in the same step: the overlay may set the value again by itself right after.)
+  assert.equal(await f.evaluate(() => {
+    document.querySelector("style").textContent = ":root { --x: 9px; } :root { --x: 0px; --o: 4px; } :root { --x: 1px; } :root { --x: 2px; }";
+    return getComputedStyle(document.documentElement).getPropertyValue("--x").trim();
+  }), "2px");
   await act(page, { type: "refresh" });
   t = await token(page, "--x");
   assert.deepEqual([wheres(t), await computed(f, "--x")], [[":root = 9px", ":root = 0px", ":root = 1px", ":root = 2px [on] [set 7px]"], "7px"]);

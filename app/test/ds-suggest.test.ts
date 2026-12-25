@@ -791,7 +791,7 @@ test("whole page: Material 3, the system colours written out and referring", () 
   ])
 })
 
-test("the cost: two thousand variables in well under a frame or three", () => {
+test("the cost: two thousand variables take no more than a moment", () => {
   const hex = (n: number) => "#" + (n & 0xffffff).toString(16).padStart(6, "0")
   const big: Token[] = []
   for (let f = 0; f < 60; f++)
@@ -814,8 +814,9 @@ test("the cost: two thousand variables in well under a frame or three", () => {
     return performance.now() - t0
   }).sort((a, b) => a - b)
   console.log(`suggest(), 2000 variables: ${times[3]!.toFixed(1)} ms (median of 7)`)
-  // (Measured 30 ms; the bound is loose for a machine that is busy with the other suites.)
-  assert.ok(times[0]! < 150, `${times[0]} ms`)
+  // (Measured 30 ms alone, and up to 200 on GitHub beside five other files. The bound is for work that
+  // grows with the square of the variables, which takes seconds.)
+  assert.ok(times[0]! < 600, `${times[0]} ms`)
 })
 
 
