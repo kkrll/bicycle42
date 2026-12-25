@@ -119,7 +119,6 @@ test("group: style edits on an element show on its copy in the div, and the page
   const { f, errors } = await open();
   await f.evaluate(() => {
     const a = document.querySelectorAll("#plans article");
-    window.__s.C.draft.B.els = {}; // (nothing else)
     window.__s.groupSelection([a[0], a[1]]);
   });
   await frames(f);

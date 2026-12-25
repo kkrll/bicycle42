@@ -76,7 +76,6 @@ const restyles = (r) => r.type !== "attributes" && [r.target, r.target.parentNod
   .some((n) => (n?.nodeName === "STYLE" || n?.nodeName === "LINK") && n !== variantStyle && n !== knobStyle && n !== cursorStyle);
 
 function mount() {
-  if (hostEl && hostEl.isConnected) return;
   hostEl = document.createElement("b42-review");
   hostEl.setAttribute("popover", "manual");
   hostEl.setAttribute("style", "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block");
@@ -217,7 +216,6 @@ function mount() {
 }
 
 window.__b42 = {
-  // Keep the host entry point shared by the existing variant switcher and Code Mode.
   variantCommand(command) {
     if (command.op.startsWith("knobs.")) return knobCommand(command);
     if (command.op.startsWith("canvas.")) return canvasCommand(command);

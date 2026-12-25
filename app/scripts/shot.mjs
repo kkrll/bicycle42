@@ -166,7 +166,7 @@ const SHOTS = [
   { name: "model-honest-top", mock: "honest", query: "&agent=opencode", run: [`document.querySelector(".transcript").scrollTop = 0`], wait: 300 },
   // A model whose name another provider's model has: the chip names its provider.
   { name: "model-chip-twin", mock: "review", query: "&agent=opencode&model=moonshotai/kimi-k3.1-pro", report: `document.querySelector(".pick.model").textContent` },
-  // The list of conversations (review-menu, below, is the list itself: pinned first, counts of
+  // The list of conversations (conversations-list, below, is the list itself: pinned first, counts of
   // notes): a row's own controls, a name being changed, a delete asked about and the archived.
   // A finished note opened: its pictures, what changed in the code, the verdict. Then the
   // repo's line opened, with the commit message the notes suggest.
@@ -204,10 +204,7 @@ const SHOTS = [
   { name: "folder-browse", mock: "folder", run: [click(".folder .folder-actions .btn")], wait: 500 },
   { name: "fresh", mock: "fresh" },
   { name: "review", mock: "review" },
-  // "2 lost" clicked: which notes, and that nothing needs doing.
-  { name: "review-lost", mock: "review", run: [click(".lost-btn")], wait: 300 },
   { name: "review-mac", mock: "review", query: "&platform=darwin" },
-  { name: "review-menu", mock: "review", run: [click(".convo-current")] },
   { name: "review-open", mock: "review", run: [`document.querySelectorAll(".transcript details").forEach((d) => (d.open = true))`] },
   { name: "review-narrow", mock: "review", size: [760, 560] },
   // The sheet of keys, as "?" opens it outside a field (Help ▸ Keyboard Shortcuts too).

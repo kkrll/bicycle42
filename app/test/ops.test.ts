@@ -186,7 +186,6 @@ test("the helper checks the params of the work it does: a root that is not a ful
     ["ops.editLog", { root, dir, edit: { op: "updateRestore", id: "r", change: { from: "x" } } }, /may say only told/],
     ["ops.takeBack", { root, dir, turns: [], restore: { id: "r", session: "s" } }, /takeBack: restore must be \{id, session, time, turns, notes, told\?\}/],
     ["ops.bringBack", { root, dir, restore: { id: "r" } }, /bringBack: restore must be \{id, from, to\}/],
-    ["ops.writeLog", { root, dir, text: "{}" }, /no such call/],
     ["ops.nope", {}, /no such call/],
   ]
   for (const [method, params, want] of cases) {

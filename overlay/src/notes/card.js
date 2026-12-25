@@ -66,7 +66,6 @@ export function setHint(why) {
 
 /** The ↵ in the card's corner: lit when Enter would send. */
 export function drawCardSend() {
-  if (!card) return;
   const shown = S.strokes.length > 0 || S.images.length > 0; // a drawing or a picture: words are optional
   const can = !!(textarea.value.trim() || S.template || shown);
   if (!S.template) {

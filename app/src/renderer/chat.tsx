@@ -506,8 +506,6 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
           }}
         >
           <Show when={live()} fallback={<span class="turn-took">{elapsed() >= 1000 ? `Worked for ${took(elapsed())}` : "Worked"}</span>}>
-            {/* Paused (the agent can't be reached) or waiting for the reviewer's answer: nothing
-                goes on meanwhile; no spinner, no clock. */}
             <Show when={!still()}>
               <Icon name="spinner" />
             </Show>
@@ -520,8 +518,6 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
                       {note().n}
                     </span>
                   </span>
-                  {/* The note's words take the room the time leaves (cut first), and go
-                      altogether where that is under about ten characters (fitWords). */}
                   <span class="turn-note" ref={noteWords} classList={{ hide: !wordsFit() }} title={note().text}>
                     {note().text}
                   </span>
@@ -849,7 +845,6 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
       }}
     >
       <Count count={props.count} note={props.ask.session === state.session?.id ? noteAtWork()?.n : undefined} />
-      {/* A question the buttons answer: "Let the agent edit Hero.tsx?" */}
       {/* A question the buttons answer, in one run of text: "Let the agent edit Hero.tsx?" */}
       <p class="ask-question">
         Let the agent {verb().toLowerCase()}{" "}

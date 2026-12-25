@@ -228,12 +228,12 @@ function rtl(orig) {
 }
 
 /**
- * The words `preset` puts in `s`: null for "original" (or anything not a preset), and for a
+ * The words `preset` puts in `s`: nothing for "original" (or anything not a preset), and for a
  * custom slot with no entry in `custom`: the slot goes back to what it was.
  * @param {Slot} s
  * @param {Preset | "original"} preset
  * @param {{ custom?: Record<string, string> | null, largest?: boolean }} [o]
- * @returns {string | null}
+ * @returns {string | null | undefined}
  */
 export function slotText(s, preset, o = {}) {
   switch (preset) {
@@ -243,7 +243,6 @@ export function slotText(s, preset, o = {}) {
     case "blank": return "";
     case "rtl": return rtl(s.orig);
     case "custom": return o.custom && Object.hasOwn(o.custom, s.key) ? String(o.custom[s.key] ?? "") : null;
-    default: return null;
   }
 }
 

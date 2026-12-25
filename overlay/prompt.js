@@ -595,7 +595,6 @@ const hasMotion = (note) => !!note.motion && typeof note.motion === "object" && 
 export function noteWords(note) {
   const words = template(note) ? `/${note.template} ${note.text}`.trim() : note.text;
   if (words.trim()) return words;
-  // A transition or a script can only be talked about: without words there is nothing to send.
   if (hasMotion(note)) return note.motion.kind === "keyframes" || note.motion.next || note.motion.keyframes || stateValues(note.motion).length ? motionSummary(note.motion) : words;
   if (hasEdits(note) || hasCss(note)) return editsSummary(note.edits, note.css);
   // A drawing or a pasted picture sent without words: named by what it is.
@@ -656,8 +655,6 @@ export function notePrompt(note, n, opts = {}) {
       const made = Number.isInteger(e.copyOf) && e.copyOf !== i ? note.edits[e.copyOf] : undefined;
       if (made?.kind === "duplicate") where.push(madeWords(e, made, e.copyOf + 1));
       else if (typeof e.inCopy === "string" && e.priorKind) where.push((e.wrapper ? "" : "in ") + priorWords(e.priorKind, e.inCopy));
-      else if (typeof e.inCopy === "string" && e.wrap) where.push(`${e.wrapper ? "the new div" : "in the new div"} an earlier note wrapped ${e.inCopy ? quote(e.inCopy) : "an element"} in`);
-      else if (typeof e.inCopy === "string") where.push(e.inCopy ? `in the copy of ${quote(e.inCopy)} an earlier note asked for` : "in a copy an earlier note asked for");
       const at = `[${where.join(", ")}]`;
       if (e.kind !== "style") return void lines.push(`${i + 1}. ${editWords(e)} ${at}`);
       // The CSS as typed, then what it came to, property by property.

@@ -35,11 +35,6 @@
 .board-zoom {
   font-variant-numeric: tabular-nums;
   min-width: 48px;
-  justify-content: center;
-}
-
-.board-close {
-  gap: 8px;
 }
 
 .board-add-wrap {
@@ -73,10 +68,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
 }
 
 .board-show-form legend {
@@ -96,22 +87,18 @@
 
 .board-add-address {
   width: 240px;
-  font: inherit;
   font-size: var(--text-control);
   padding: 4px 8px;
   border: 1px solid var(--background-05);
   border-radius: 6px;
   background: var(--background);
-  color: inherit;
 }
 
 .board-add-form select {
-  font: inherit;
   font-size: var(--text-control);
   border: 1px solid var(--background-05);
   border-radius: 6px;
   background: var(--background);
-  color: inherit;
 }
 
 .board-room {
@@ -183,13 +170,8 @@
   gap: 6px;
   height: 22px;
   padding: 0 2px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
   font-size: var(--text-control);
   text-align: left;
-  cursor: pointer;
   border-radius: 5px;
   min-width: 0;
   overflow: hidden;
@@ -269,14 +251,9 @@
 }
 
 .compare-modes button {
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
   font-size: var(--text-control);
   padding: 3px 10px;
   border-radius: 6px;
-  cursor: pointer;
 }
 
 .compare-modes button[aria-pressed="true"] {

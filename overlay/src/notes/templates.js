@@ -12,7 +12,6 @@ const SLASH = /(^|\s)\/([a-z-]*)$/;
 export function setTemplate(name) {
   S.template = name || null;
   S.menu = null;
-  if (!chip) return;
   chip.hidden = !S.template;
   chip.textContent = S.template ? `/${S.template}` : "";
   const t = S.templates.find((x) => x.name === S.template);
@@ -32,7 +31,6 @@ export function updateMenu() {
 }
 
 export function drawMenu() {
-  if (!menuEl) return;
   menuEl.hidden = !S.menu;
   menuEl.replaceChildren(
     ...(S.menu || []).map((t, i) => {

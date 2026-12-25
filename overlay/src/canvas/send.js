@@ -186,7 +186,6 @@ export function submitCanvas(background) {
     id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     text: C.note.trim(),
     url: location.href,
-    title: document.title,
     viewport: vp(),
     // Described as they are now, but under the selector they had before this batch's class edits.
     // (Not those in a copy: there is no such element in the code, and their edits say so.)
@@ -198,7 +197,6 @@ export function submitCanvas(background) {
     area: null,
     strokes: [],
     bounds: bounds && round(bounds),
-    time: Date.now(),
     ...(background ? { lane: /** @type {const} */ ("bg") } : {}),
     ...(edits.length ? { edits } : {}),
     ...(css ? { css } : {}),

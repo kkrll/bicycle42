@@ -14,7 +14,6 @@ type Session = { id: string; cwd: string; history: Update[]; model: string; effo
 type Turn = {
   session: string
   text: string
-  prompt: Record<string, unknown>[]
   /** Sends an update, and keeps it for the replay. */
   say(update: Update): Promise<void>
   /** Asks the client for a permission; resolves with its answer. */
@@ -67,8 +66,6 @@ export type FakeAgent = {
   options(session: string): unknown[]
 }
 
-/** `byDefault`: the models begin with the agent's default, which names the model it is in its
- *  description, as Claude Code's adapter says "Default (recommended)", "Opus 5.5". */
 const MODELS = [
   { value: "fake/alpha", name: "fake/Alpha", description: "Quick" },
   { value: "fake/beta", name: "fake/Beta" },
@@ -248,7 +245,6 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
           const turn: Turn = {
             session: s.id,
             text,
-            prompt: params.prompt as never,
             async say(update) {
               s.history.push(update)
               await client.notify("session/update", { sessionId: s.id, update: update as never })

@@ -126,7 +126,6 @@ const COMMAND_REPLY: Record<string, string> = {
   review: "I looked over the **3 files** changed since the last commit:\n\n- `Hero.tsx`: the padding change is consistent with the navigation.\n- `PrimaryNavigation.tsx`: hidden below `md`, as asked.\n- `Footer.tsx`: one unused variable, `year`. Worth removing.",
   test: "Ran `npm test`: **42 passed**, none failed. Nothing to fix.",
   explain: "The pricing page is `src/pages/pricing.tsx`. It renders three `PricingCard`s from `src/data/plans.ts`; the highlighted card is the one with `featured: true`.",
-  undo: "Put back `src/components/Hero.tsx` as it was before my last edit.",
   compact: "Summarised the conversation so far. Earlier messages are folded into that summary.",
   init: "Wrote `AGENTS.md` with the build and test commands, the folder layout and the styling conventions (Tailwind, no CSS modules).",
 }
@@ -157,7 +156,6 @@ const AGENTS: MentionOption[] = [
   { kind: "agent", id: "general", label: "general", detail: "Takes on a multi-step task by itself" },
 ]
 
-/** Letters of `query` in order inside `text`, like a file finder. */
 // The known agents' adapters as main pins them (agents.ts); "Always the newest" turned on here.
 const mockLatest = new Set<string>()
 function mockAgent(id: string, latest: boolean): LocalAgent {
@@ -1113,7 +1111,6 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     },
     // `&returning`: no agent is known any more but these were connected to before.
     servers: () => {
-      // The first launch has nothing saved; `&returning` is someone who disconnected.
       if (scenario === "connect" && !params.has("returning")) return []
       const url = "url" in state.connection ? state.connection.url : ""
       const all: Omit<ServerInfo, "current">[] = [
@@ -1668,7 +1665,6 @@ const TRANSITION: NonNullable<MotionView["open"]> = {
   dirty: false,
 }
 
-/** A few of the dock's acts, done to the sample view; the rest change nothing. */
 // ── "This page on this phone", as the overlay would work it out for the pricing page ───────────
 const FACTS: FactsView = {
   viewport: { w: 390, h: 844 },

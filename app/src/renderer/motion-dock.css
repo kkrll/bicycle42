@@ -90,7 +90,6 @@
   border-radius: var(--radius);
   /* Paper set into the dock's card, as the conversation's message box is; pointed at, its edge. */
   background: var(--background);
-  font-size: var(--text-control);
   text-overflow: ellipsis;
   user-select: text;
   /* (A field the focus scrolls to stops short of its scroller's edge, its ring whole.) */
@@ -143,8 +142,6 @@
 .mdock-grp {
   margin: 20px 12px 6px;
   color: var(--muted);
-  font-size: var(--text-control);
-  font-weight: var(--weight-normal);
 }
 
 .mdock-grp:first-child {
@@ -157,12 +154,7 @@
   align-items: center;
   gap: 6px;
   width: calc(100% - 24px);
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 .mdock-grp.fold:hover {
   color: var(--foreground);
@@ -183,7 +175,6 @@
 .mdock-part {
   margin: 20px 12px 0;
   color: var(--muted);
-  font-size: var(--text-control);
 }
 
 .mdock-row {
@@ -568,10 +559,6 @@
   text-align: center;
 }
 
-.mdock-empty p {
-  margin: 0;
-}
-
 .mdock-empty .mdock-or {
   margin-top: 8px;
 }
@@ -589,10 +576,6 @@
   padding: 12px;
   color: var(--muted);
   user-select: text;
-}
-
-.mdock-seen :is(p, dl, dd) {
-  margin: 0;
 }
 
 .mdock-seen > p:first-child {
@@ -1012,14 +995,7 @@
 
 .mdock .mdock-score-row {
   width: 100%;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .mdock-score-row .mdock-lab > span {
@@ -1187,7 +1163,6 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--background);
-  font-size: var(--text-control);
   line-height: 20px;
   tab-size: 2;
   white-space: pre;
@@ -1251,7 +1226,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mdock-msg.warn {

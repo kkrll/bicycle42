@@ -24,9 +24,7 @@ window.addEventListener(
  *  (no trace in this page, or nothing known of it). Answered before dispatchEvent returns. */
 export function ask(el, what) {
   answer = null;
-  try {
-    el.dispatchEvent(new CustomEvent("b42:from", { detail: what, bubbles: true, composed: true }));
-  } catch {}
+  el.dispatchEvent(new CustomEvent("b42:from", { detail: what, bubbles: true, composed: true }));
   const text = answer;
   answer = null;
   if (typeof text !== "string" || text.length > 6000) return null;

@@ -223,9 +223,7 @@ function cssSources(el) {
         if (hits(el, sel)) add(node, text, at, r.selectorText, top < 0 ? "" : r.selectorText);
         if (r.cssRules?.length) walk(r.cssRules, node, text, sel, at);
       } else if (r.cssRules) {
-        try {
-          if (r.media?.mediaText && !matchMedia(r.media.mediaText).matches) continue;
-        } catch {}
+        if (r.media?.mediaText && !matchMedia(r.media.mediaText).matches) continue;
         walk(r.cssRules, node, text, parent, at);
       } else if (r.style && parent && hits(el, parent)) {
         // Declarations written after a rule nested in another: the rule they are in is theirs.

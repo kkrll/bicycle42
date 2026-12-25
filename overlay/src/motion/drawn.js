@@ -16,9 +16,7 @@ const EVERY = 600, MOST = 40, RATE = 4, WATCH = 1000;
 let timer = 0, last = new WeakMap();
 
 const tell = (on) => {
-  try {
-    window.dispatchEvent(new CustomEvent("b42:canvas-watch", { detail: on ? "1" : "0" }));
-  } catch {}
+  window.dispatchEvent(new CustomEvent("b42:canvas-watch", { detail: on ? "1" : "0" }));
 };
 /** The mode is on or off: the page's canvases are counted, or not any more. */
 export function watchCanvases(on) {

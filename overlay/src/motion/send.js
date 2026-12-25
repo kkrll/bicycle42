@@ -84,13 +84,11 @@ export function submit(background) {
     id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     text: words,
     url: location.href,
-    title: document.title,
     viewport: vp(),
     targets: [target],
     area: null,
     strokes: [],
     bounds: target.rect,
-    time: Date.now(),
     ...(background ? { lane: /** @type {const} */ ("bg") } : {}),
     motion,
   };
@@ -246,7 +244,6 @@ function dropSent(b) {
 }
 export function finish(id) {
   if (M.unsent && M.unsent.id === id) M.unsent = null;
-  if (S.quiet === id) S.sel = [];
 }
 /** A sent animation is a preview until the agent is finished with its note. */
 export function dropFinished() {

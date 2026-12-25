@@ -204,9 +204,6 @@ export type PageNote = {
   id: string
   text: string
   url: string
-  /** The page's title, and when the note was made (ms since the epoch). */
-  title?: string
-  time?: number
   viewport: Viewport
   /** What the note is about. Canvas mode: the edited elements. Motion mode: the one that moves. */
   targets: Target[]

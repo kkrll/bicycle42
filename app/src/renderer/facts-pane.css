@@ -31,8 +31,6 @@
   padding: 0 4px 0 12px;
   /* (Its rule a shadow, not a border: what is in it is centred in 36px, on whole pixels.) */
   box-shadow: inset 0 -1px 0 var(--rule);
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   container: pl / inline-size;
@@ -211,10 +209,6 @@
   background: var(--fact-small);
 }
 
-.fp-rows {
-  list-style: none;
-}
-
 /* A row: its words, its number, and a last cell as wide as Note on every row (empty where there
    is none), so every number in the pane ends at the same x. Its hover reaches 6px past the text
    on either side. */
@@ -287,7 +281,6 @@
   width: 100%;
   height: 22px;
   padding: 0;
-  border-color: var(--background-05);
   opacity: 0;
 }
 

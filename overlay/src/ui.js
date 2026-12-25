@@ -7,7 +7,6 @@ export const ICONS = {
   "chevron-left": '<path d="m10 4-4 4 4 4"/>',
   x: '<path d="m4 4 8 8M12 4l-8 8"/>',
   undo: '<path d="M6 3.5 3 6.5l3 3"/><path d="M3 6.5h6.25a3.25 3.25 0 0 1 0 6.5H7"/>',
-  redo: '<path d="m10 3.5 3 3-3 3"/><path d="M13 6.5H6.75a3.25 3.25 0 0 0 0 6.5H9"/>',
   help: '<circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.2a1.9 1.9 0 0 1 3.7.6c0 1.2-1.8 1.5-1.8 2.7"/><path d="M8.1 11.7v.1"/>',
   // The Mac's key symbols, drawn: the page's fonts may not have them, and fallbacks draw specks.
   "⌘": '<path d="M6 6V4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2z"/>',

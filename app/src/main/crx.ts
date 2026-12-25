@@ -161,7 +161,6 @@ export function unpackCrx(crx: Crx, folder: string): string {
   const manifest = JSON.parse(raw.toString("utf8").replace(/^﻿/, "")) as Record<string, unknown>
   const version = typeof manifest.version === "string" ? manifest.version : "0"
   const temp = `${folder}.part-${process.pid}-${Date.now()}`
-  fs.rmSync(temp, { recursive: true, force: true })
   for (const [name, data] of files) {
     // Chrome's own record of the store's hashes: of no use outside Chrome.
     if (name.startsWith("_metadata/")) continue
@@ -171,7 +170,6 @@ export function unpackCrx(crx: Crx, folder: string): string {
   }
   fs.writeFileSync(path.join(temp, "manifest.json"), JSON.stringify(fitManifest(manifest, crx.key), null, 1))
   fs.rmSync(folder, { recursive: true, force: true })
-  fs.mkdirSync(path.dirname(folder), { recursive: true })
   fs.renameSync(temp, folder)
   return version
 }

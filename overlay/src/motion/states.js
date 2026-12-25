@@ -30,9 +30,7 @@ export function styleRules() {
         if (r.cssRules && r.cssRules.length) walk(r.cssRules, sel);
       } else if (r.style && parent && !r.cssRules) out.push([parent, r.style]); // declarations of the rule it is in, after a rule nested there
       else if (r.cssRules) {
-        try {
-          if (r.media && r.media.mediaText && !matchMedia(r.media.mediaText).matches) continue;
-        } catch {}
+        if (r.media && r.media.mediaText && !matchMedia(r.media.mediaText).matches) continue;
         walk(r.cssRules, parent);
       }
     }
