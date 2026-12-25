@@ -6,6 +6,7 @@ import type {
   Answer,
   ChatAssistant,
   ChatItem,
+  ChatMarker,
   ChatPart,
   ChatUser,
   Commands,
@@ -590,10 +591,11 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
 }
 
 /** A conversation only to read (a take's, takes.tsx): what the agent was sent, folded as the
- *  app's own asks are, and each of its turns as the transcript draws them. */
+ *  app's own asks are, each of its turns as the transcript draws them, and the lines between them
+ *  (what was allowed or refused, a run that failed or was stopped). */
 export function ReadTranscript(props: { items: ChatItem[] }) {
   const rows = createMemo(() => {
-    const out: (ChatUser | ChatAssistant[])[] = []
+    const out: (ChatUser | ChatMarker | ChatAssistant[])[] = []
     let run: ChatAssistant[] | undefined
     for (const item of props.items) {
       if (item.kind === "assistant") {
@@ -602,7 +604,7 @@ export function ReadTranscript(props: { items: ChatItem[] }) {
         continue
       }
       run = undefined
-      if (item.kind === "user") out.push(item)
+      if (item.kind === "user" || item.kind === "marker") out.push(item)
     }
     return out
   })
@@ -612,6 +614,10 @@ export function ReadTranscript(props: { items: ChatItem[] }) {
         {(row) =>
           Array.isArray(row) ? (
             <Turn items={row} current={false} />
+          ) : row.kind === "marker" ? (
+            <div class="marker" classList={{ bad: row.tone === "error" }}>
+              <span>{row.text}</span>
+            </div>
           ) : (
             <div class="msg user" data-item={row.id}>
               <Asked title={row.text.split("\n")[0] || "What the agent was sent"} text={row.text} />
