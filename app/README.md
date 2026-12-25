@@ -58,7 +58,8 @@ lines out when you compare. `+N` rounds and notes sent again with Retry are not 
 
 ```bash
 bun run test         # unit and controller tests in Node, then the page view and the whole app in headless Electron with a fake ACP agent
-bun run test:unit    # the Node part alone
+bun run test:unit    # the Node part alone, without building the window or the e2e suites
+node scripts/build.mjs --unit && node scripts/unit.mjs dist/test/store.test.cjs    # one file of it
 bun run check:design # the window's styles against the design system's rules
 ```
 

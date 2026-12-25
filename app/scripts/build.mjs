@@ -13,8 +13,10 @@
 //                 one file, for node 18 or newer there, put at ~/.bicycle42/helper-<version>.js
 //   icon.png      the app icon, when there is one     (copied from ../assets)
 //   test/         with --tests: every test/*.ts bundled to .cjs
+//                 with --unit: the same but for the e2e and real-agent suites, and no renderer/,
+//                 which no unit test reads
 //
-//   node scripts/build.mjs [--tests] [--watch]
+//   node scripts/build.mjs [--tests | --unit] [--watch]
 import { build, context } from "esbuild"
 import { build as viteBuild } from "vite"
 import solid from "vite-plugin-solid"
@@ -27,6 +29,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const dist = path.join(root, "dist")
 const flags = new Set(process.argv.slice(2))
 const watch = flags.has("--watch")
+const unit = flags.has("--unit")
 
 const node = {
   bundle: true,
@@ -73,11 +76,11 @@ const entries = [
   { entryPoints: ["src/ext-worker-preload.ts"], outfile: "dist/ext-worker-preload.cjs", target: "chrome140", sourcemap: false },
   { entryPoints: ["src/ext-page-preload.ts"], outfile: "dist/ext-page-preload.cjs", target: "chrome140", sourcemap: false },
 ]
-if (flags.has("--tests")) {
+if (unit || flags.has("--tests")) {
   // Built afresh: a test whose source is gone must not stay behind and pass on its own old copy
   // (`npm test` runs every dist/test/*.test.cjs).
   fs.rmSync(path.join(root, "dist/test"), { recursive: true, force: true })
-  const tests = fs.readdirSync(path.join(root, "test")).filter((f) => f.endsWith(".ts"))
+  const tests = fs.readdirSync(path.join(root, "test")).filter((f) => f.endsWith(".ts") && !(unit && /\.(e2e|real)\.ts$/.test(f)))
   if (tests.length)
     entries.push({ entryPoints: tests.map((f) => `test/${f}`), outdir: "dist/test", outExtension: { ".js": ".cjs" } })
 }
@@ -118,5 +121,5 @@ if (watch) {
   })
   console.log("watching…")
 } else {
-  await Promise.all([...entries.map((e) => build({ ...node, ...e })), viteBuild(renderer)])
+  await Promise.all([...entries.map((e) => build({ ...node, ...e })), ...(unit ? [] : [viteBuild(renderer)])])
 }
