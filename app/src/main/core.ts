@@ -1004,21 +1004,35 @@ export function createCore(host: Host): Core {
     page?.load(forwardedAt(last) ? "" : last)
   }
 
+  /** Numbers the attempts to start an agent: one that a newer choice, or Disconnect, has overtaken
+   *  lets go of what it started instead of taking over from that choice (startAgent). */
+  let attempt = 0
+
+  /** Ends a client started for an attempt no longer wanted: its process goes, and the window hears
+   *  nothing of it (a client is held open by `listen`, so letting go of it at once ends it). */
+  function abandon(next: Client) {
+    next.listen(() => undefined)()
+  }
+
   /** Runs an ACP agent on this computer (a known one by its id, or any `command`) and uses it as
    *  the agent. Rejects, leaving things as they were, when it can't be started. */
   async function connectAgent(id: string, command?: string[], where?: string) {
-    if (!where) return startAgent(id, command)
+    const mine = ++attempt
+    if (!where) return startAgent(id, command, undefined, mine)
     startingOn.add(where)
     try {
-      return await startAgent(id, command, where)
+      return await startAgent(id, command, where, mine)
     } finally {
-      startingOn.delete(where)
+      // An attempt still starting there behind this one keeps the mark.
+      if (attempt === mine) startingOn.delete(where)
     }
   }
-  async function startAgent(id: string, command?: string[], where?: string) {
+  async function startAgent(id: string, command: string[] | undefined, where: string | undefined, mine: number) {
     const known = KNOWN_AGENTS.find((a) => a.id === id)
     // On another computer: its connection first (made once, kept while one of its agents is in use).
     const m: Machine = where ? await remoteOf(where) : thisMachine()
+    // Overtaken meanwhile, by another agent or by Disconnect: this one is not wanted any more.
+    if (attempt !== mine) return
     // A known agent is started as it is now, never by the line saved when it last was: a pin
     // moved on, "Always the newest" turned on or off, an adapter installed meanwhile. Its pinned
     // adapter is installed there from the app's lockfile first, when it is not yet.
@@ -1031,6 +1045,7 @@ export function createCore(host: Host): Core {
         if (agentStep?.agent === id && agentStep.host === where) (agentStep = undefined), push()
       }
     } else line = command?.length ? command : undefined
+    if (attempt !== mine) return
     if (!line) throw new Error(known ? `${known.name} is not installed on ${m.where}. ${known.install}.` : "Type the command that starts the agent.")
     // A custom command is told apart by the command itself: two are two agents.
     const agent = known ? id : `custom-${crypto.createHash("sha1").update(line.join("\0")).digest("hex").slice(0, 8)}`
@@ -1080,9 +1095,12 @@ export function createCore(host: Host): Core {
     try {
       info = await next.info()
     } catch (err) {
+      // (Not said to the window: the one it shows is the one chosen meanwhile.)
+      if (attempt !== mine) return
       if (same && !backend) (connection = { status: "offline", url, error: say(err), ...signedOut(err, known?.login) }), push()
       throw err
     }
+    if (attempt !== mine) return abandon(next)
     await use(
       next,
       url,
@@ -3552,6 +3570,8 @@ export function createCore(host: Host): Core {
       await reconnectSaved()
     },
     disconnect() {
+      // A start still under way is not wanted any more: it lets go once it answers (startAgent).
+      attempt++
       drop()
       const was = machine
       machine = thisMachine()

@@ -3164,3 +3164,56 @@ test("an agent that will not stop a round is ended and started again, and the /k
     await h.close()
   }
 })
+
+/** A fake agent that takes `ms` to answer `initialize` (one slow to start), and why its process
+ *  ended. */
+function slowAgent(h: H, command: string, ms: number) {
+  const w = h.agents(command)
+  w.fa.startDelay = ms
+  const ends: string[] = []
+  const connect = w.fa.connect.bind(w.fa)
+  w.fa.connect = () => {
+    const t = connect()
+    void t.exited.then((why) => ends.push(why))
+    return t
+  }
+  return { w, ends }
+}
+
+test("an agent that finishes starting after another was chosen meanwhile lets go of it, and the choice stays", async () => {
+  const h = await boot()
+  try {
+    const slow = slowAgent(h, "slow", 500)
+    const started = h.connect("slow")
+    await sleep(50) // it is starting, and answers in a moment
+    await h.connect() // the reviewer's own choice, at once
+    await until(() => h.snap().connection.status === "online")
+    const url = (h.snap().connection as { url?: string }).url
+    await started
+    await sleep(50)
+    assert.equal((h.snap().connection as { url?: string }).url, url, "the window keeps the agent chosen meanwhile")
+    assert.deepEqual(((await h.cmd("servers")) as { command?: string; current: boolean }[]).map((x) => [x.command, x.current]), [[FAKE, true]], "and that one alone is saved")
+    assert.equal(slow.w.creates, 0, "the one overtaken opened nothing")
+    assert.deepEqual(slow.ends.length, 1, "its process ended")
+  } finally {
+    await h.close()
+  }
+})
+
+test("Disconnect during a slow start: the agent it was for does not come back", async () => {
+  const h = await boot()
+  try {
+    const slow = slowAgent(h, "slow", 500)
+    const started = h.connect("slow")
+    await sleep(50)
+    await h.cmd("disconnect")
+    await started
+    await sleep(50)
+    assert.equal(h.snap().connection.status, "unconfigured", "still disconnected")
+    assert.deepEqual(await h.cmd("servers"), [], "nothing of it is saved")
+    assert.equal(slow.w.creates, 0)
+    assert.deepEqual(slow.ends.length, 1, "its process ended")
+  } finally {
+    await h.close()
+  }
+})

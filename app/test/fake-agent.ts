@@ -49,6 +49,8 @@ export type FakeAgent = {
   /** Each "process" ends a moment after it answered `initialize`: a crash at start. A string is
    *  the reason it ends with ("it exited with code 1 (Invalid API key)"). */
   dieAfterInit: boolean | string
+  /** How long it takes to answer `initialize`: an agent slow to start (ms). */
+  startDelay: number
   /** The "process" is seen to exit while its pipes still carry what it wrote (the exit event
    *  comes before its output closes). */
   holdStreams: boolean
@@ -105,6 +107,7 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
     steerOutcome: "injected",
     ignoreCancel: false,
     dieAfterInit: false,
+    startDelay: 0,
     holdStreams: false,
     defaultModel: false,
     models: MODELS,
@@ -139,8 +142,9 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
         return params
       }
       const app = agent({ name: "fake" })
-        .onRequest("initialize", ({ params }) => {
+        .onRequest("initialize", async ({ params }) => {
           record("initialize")(params)
+          if (fake.startDelay) await new Promise((r) => setTimeout(r, fake.startDelay))
           if (fake.dieAfterInit) setTimeout(() => exit(typeof fake.dieAfterInit === "string" ? fake.dieAfterInit : "it exited with code 1"), 5)
           return { protocolVersion: 1, agentCapabilities: fake.capabilities as never, agentInfo: { name: "fake", version: "9.9" }, authMethods: fake.authMethods as never, _meta: { steering: { supported: true } } }
         })
