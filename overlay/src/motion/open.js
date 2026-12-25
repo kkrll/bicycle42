@@ -850,7 +850,6 @@ function preview(el) {
     if (g.el === el && !g.pseudo && hid && ro.vals) for (const p of g.moved) if (p in ro.vals.from && g.frames[0][p]) ro.vals.from[p] = g.frames[0][p];
   }
   if (!anims.length) return;
-  ro.anims = anims;
   ro.anim = anims.find((a) => a.effect.target === el && !a.effect.pseudoElement) || anims[0];
   ro.span = span;
   shown = { ro, anims };

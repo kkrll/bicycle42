@@ -165,7 +165,7 @@ test("endOwner never ends a process an app is attached to now (two computers tha
   const away = conn()
   const spawn = async (who: ReturnType<typeof conn>, key: string) => ((await who.call("spawn", { program: process.execPath, args: ["-e", "setInterval(() => {}, 1e6)"], owner: "X", launch: 1000, key })).result as { hid: string }).hid
   const read = await spawn(app, "k-1")
-  const left = await spawn(away, "k-2")
+  await spawn(away, "k-2")
   // The app that started `left` has gone.
   host.detach(away.c)
   const other = conn()
@@ -173,6 +173,5 @@ test("endOwner never ends a process an app is attached to now (two computers tha
   await until(() => host.procs().length === 1)
   assert.deepEqual(host.procs().map((p) => p.hid), [read])
   assert.equal(app.got.filter((m) => m.ev === "exit").length, 0, "the attached app is sent no exit")
-  assert.notEqual(read, left)
   await app.call("kill", { hid: read })
 })

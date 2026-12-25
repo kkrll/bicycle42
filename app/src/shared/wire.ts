@@ -33,7 +33,6 @@ export const PROTOCOL = 1
  *  for an app that will never ask for it. Helpers from before endOwner answer it "no such call"
  *  (ENOSYS): what they keep ends with its lease (AWAY_HOURS with no app attached), and they end
  *  themselves once nothing is attached and nothing kept. */
-export const LIFECYCLE = ["ping", "hello", "endOwner"] as const
 
 /** The longest line either end takes, in bytes. The largest lines that are meant are a command's
  *  output in `run`'s answer (git at up to 16 MiB in acp.ts, up to 32 MiB of an agent's own CLI in

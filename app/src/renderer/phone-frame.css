@@ -40,30 +40,13 @@
 }
 
 .pf-cutout {
-  display: block;
   background: #000; /* kkrll-ignore: the camera's cut-out is black glass, in either theme */
 }
 
 .pf-signal,
 .pf-wifi,
 .pf-battery {
-  display: block;
   fill: currentColor;
-}
-
-.pf-signal {
-  width: 17px;
-  height: 11px;
-}
-
-.pf-wifi {
-  width: 15px;
-  height: 11px;
-}
-
-.pf-battery {
-  width: 25px;
-  height: 12px;
 }
 
 /* An iPhone with a Dynamic Island: the time and the icons centred in the screen at its sides. */

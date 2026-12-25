@@ -14,7 +14,6 @@ type Session = { id: string; cwd: string; history: Update[]; model: string; effo
 type Turn = {
   session: string
   text: string
-  prompt: Record<string, unknown>[]
   /** Sends an update, and keeps it for the replay. */
   say(update: Update): Promise<void>
   /** Asks the client for a permission; resolves with its answer. */
@@ -49,6 +48,8 @@ export type FakeAgent = {
   /** Each "process" ends a moment after it answered `initialize`: a crash at start. A string is
    *  the reason it ends with ("it exited with code 1 (Invalid API key)"). */
   dieAfterInit: boolean | string
+  /** How long it takes to answer `initialize`: an agent slow to start (ms). */
+  startDelay: number
   /** The "process" is seen to exit while its pipes still carry what it wrote (the exit event
    *  comes before its output closes). */
   holdStreams: boolean
@@ -67,8 +68,6 @@ export type FakeAgent = {
   options(session: string): unknown[]
 }
 
-/** `byDefault`: the models begin with the agent's default, which names the model it is in its
- *  description, as Claude Code's adapter says "Default (recommended)", "Opus 5.5". */
 const MODELS = [
   { value: "fake/alpha", name: "fake/Alpha", description: "Quick" },
   { value: "fake/beta", name: "fake/Beta" },
@@ -105,6 +104,7 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
     steerOutcome: "injected",
     ignoreCancel: false,
     dieAfterInit: false,
+    startDelay: 0,
     holdStreams: false,
     defaultModel: false,
     models: MODELS,
@@ -139,8 +139,9 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
         return params
       }
       const app = agent({ name: "fake" })
-        .onRequest("initialize", ({ params }) => {
+        .onRequest("initialize", async ({ params }) => {
           record("initialize")(params)
+          if (fake.startDelay) await new Promise((r) => setTimeout(r, fake.startDelay))
           if (fake.dieAfterInit) setTimeout(() => exit(typeof fake.dieAfterInit === "string" ? fake.dieAfterInit : "it exited with code 1"), 5)
           return { protocolVersion: 1, agentCapabilities: fake.capabilities as never, agentInfo: { name: "fake", version: "9.9" }, authMethods: fake.authMethods as never, _meta: { steering: { supported: true } } }
         })
@@ -248,7 +249,6 @@ export function fakeAgent(opts: { file?: string } = {}): FakeAgent {
           const turn: Turn = {
             session: s.id,
             text,
-            prompt: params.prompt as never,
             async say(update) {
               s.history.push(update)
               await client.notify("session/update", { sessionId: s.id, update: update as never })

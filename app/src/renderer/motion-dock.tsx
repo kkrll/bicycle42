@@ -549,7 +549,7 @@ export function MotionDock() {
       e.preventDefault()
       return tl!.focus({ preventScroll: true })
     }
-    const grip = t.closest<HTMLElement>(".mdock-key"), seg = t.closest<HTMLElement>("[data-seg]"), trk = t.closest<HTMLElement>(".mdock-kspan, [data-ruler]")
+    const grip = t.closest<HTMLElement>(".mdock-key"), seg = t.closest<HTMLElement>("[data-at]"), trk = t.closest<HTMLElement>(".mdock-kspan, [data-ruler]")
     const now = performance.now(), l = last
     const twice = !!l && now - l.t < 350 && Math.abs(e.clientX - l.x) < 5 && Math.abs(e.clientY - l.y) < 5
     last = twice ? null : { t: now, x: e.clientX, y: e.clientY }
@@ -561,7 +561,7 @@ export function MotionDock() {
       return wantFocus("[data-kval]")
     }
     if (grip || seg) {
-      const at = Number((grip ?? seg)!.dataset.at ?? seg!.dataset.seg), prop = (grip ?? seg)!.dataset.prop || null
+      const at = Number((grip ?? seg)!.dataset.at), prop = (grip ?? seg)!.dataset.prop || null
       const grab = !!grip && !ro()
       send({ type: "select", key: { at, prop }, grab })
       if (grab) {
@@ -1472,7 +1472,6 @@ function Timeline(props: {
                         <i
                           class="mdock-sb"
                           classList={{ on: !k.implied && on(k.at, lane.prop), flat: k.value === next().value, said: !k.implied }}
-                          data-seg={k.implied ? undefined : k.at}
                           data-at={k.implied ? undefined : k.at}
                           data-prop={k.implied ? undefined : lane.prop}
                           title={lane.eases[i()] ?? ""}
@@ -1609,7 +1608,8 @@ function Score(props: { open: MotionOpen }) {
   type Bar = Late & { id: string; line: number }
   const [late, setLate] = createSignal<Bar | null>(null)
   let held: { id: string; x: number; from: number; line: number; w: number } | null = null
-  /** Let go after a drag: the click that comes with it opens nothing. */
+  /** Let go after a drag: the click that comes with it opens nothing. Spent by the first click
+   *  that reads it, so a drag never costs a row a click of its own kinds. */
   let dragged = false
   createEffect(() => {
     const l = late()
@@ -1663,7 +1663,13 @@ function Score(props: { open: MotionOpen }) {
             class="mdock-lrow mdock-score-row"
             classList={{ on: s.on, late: late()?.id === s.id && !late()!.done }}
             title={`${s.name} on ${s.text}: starts after ${lateOf(s)}ms, lasts ${s.duration}ms; drag its bar to start it earlier or later`}
-            onClick={() => !s.on && !dragged && send({ type: "row", id: s.id })}
+            onPointerDown={() => (dragged = false)}
+            onKeyDown={() => (dragged = false)}
+            onClick={() => {
+              const was = dragged
+              dragged = false
+              if (!s.on && !was) send({ type: "row", id: s.id })
+            }}
           >
             <span class="mdock-lab">
               <span>{s.text}</span>

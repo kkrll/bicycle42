@@ -64,10 +64,7 @@ export function problems(text, sheet) {
     if (g.raw || g.text[0] === "@") continue;
     let why = "";
     if (g.head) {
-      let fine = true;
-      try {
-        fine = !sheet || g.depth > 0 || CSS.supports(`selector(${g.text})`);
-      } catch {}
+      const fine = !sheet || g.depth > 0 || CSS.supports(`selector(${g.text})`);
       if (!fine) why = `invalid selector “${short(line(g.text))}”`;
     } else if (sheet && g.depth === 0) why = `“${short(line(g.text))}” is outside a rule`;
     else {

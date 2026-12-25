@@ -47,6 +47,28 @@ test("snapshots: an older note is taken back exactly, the newer one stays", asyn
   await snaps.idle()
 })
 
+// Caught 2026-12-26: a turn's two snapshots ran the other way round over ssh, and a turn that
+// undoes the agent's edit was logged: going back to a checkpoint then left the edit in place.
+test("snapshots: two asked for one after the other are taken in that order, though the first is slower to look at the folder", async () => {
+  const dir = tmp("order")
+  write(dir, "a.css", "one\n")
+  const here = thisMachine()
+  let slow = true
+  const machine = Object.assign(Object.create(here), {
+    stat: async (p: string) => {
+      if (p === dir && slow) (slow = false), await new Promise((r) => setTimeout(r, 200))
+      return here.stat(p)
+    },
+  }) as typeof here
+  const snaps = createSnapshots(tmp("data"), { machine })
+  const first = snaps.snapshot(dir)
+  const second = await snaps.snapshot(dir)
+  write(dir, "a.css", "one, and the agent's edit\n")
+  assert.ok(second)
+  assert.equal(await first, second, "the first was taken before the edit too")
+  await snaps.idle()
+})
+
 test("snapshots: a folder that is a git repository is never touched in its own .git", async () => {
   const { dir, snaps, note1 } = await twoTurns({ git: true })
   const status = () => execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })

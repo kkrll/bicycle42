@@ -16,7 +16,7 @@ export function submit(background, template = S.template) {
   const text = textarea.value.trim();
   // (A drawing or a pasted picture says it without words: prompt.js names such a note.)
   if (!text && !template && !S.strokes.length && !S.images.length) return;
-  if (!hasDraft()) return;
+  if (!hasDraft()) return setHint("No element is selected for it: click one");
   const stale = template === "keep" ? readyKeep() : "";
   if (stale) return setHint(stale);
   // Worked out as the note goes, and not when its card opened: a card closed again stops nothing.
@@ -29,13 +29,11 @@ export function submit(background, template = S.template) {
     id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     text,
     url: location.href,
-    title: document.title,
     viewport: vp(),
     targets,
     area,
     strokes,
     bounds: bounds && round(bounds),
-    time: Date.now(),
     ...(background ? { lane: /** @type {const} */ ("bg") } : {}),
     ...(S.images.length ? { images: S.images } : {}),
     ...(template ? { template } : {}),

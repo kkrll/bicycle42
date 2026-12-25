@@ -11,7 +11,7 @@ import { pool } from "../render.js";
 
 // ── ink ─────────────────────────────────────────────────────────────────────────────────────
 // Pencil strokes: noise nudges the edge, and a fine paper grain cuts small breaks into the line
-// (alpha = 4.4·grain − 1.3), like graphite on paper. Picked in harness/strokes.html.
+// (alpha = 4.4·grain − 1.3), like graphite on paper.
 const PENCIL = `<filter id="b42-pencil" filterUnits="userSpaceOnUse">
   <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="11" result="edge"/>
   <feDisplacementMap in="SourceGraphic" in2="edge" scale="2" xChannelSelector="R" yChannelSelector="G" result="line"/>

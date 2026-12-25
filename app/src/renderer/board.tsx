@@ -241,7 +241,6 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
   const choose = (list: "themes" | "sizes", name: string, on: boolean) => {
     const now: readonly string[] = show()[list]
     const next = on ? [...now, name] : now.filter((x) => x !== name)
-    if (!next.length) return // (one of each stays: a row of nothing is no row)
     // (Copies: the lists are the store's own, proxies, which can't cross to main.)
     stayOpen = true
     act("setBoardShow", { themes: [...show().themes], sizes: [...show().sizes], [list]: next } as BoardShow)

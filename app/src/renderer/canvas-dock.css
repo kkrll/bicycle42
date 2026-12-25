@@ -93,7 +93,6 @@
   height: 20px;
   padding: 0 8px;
   border-radius: calc(var(--radius) - 2px);
-  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -139,10 +138,8 @@
   flex: 0 0 clamp(160px, var(--cd-tree-w, 44%), calc(100% - 220px));
   min-width: 0;
   overflow: hidden auto;
-  outline: none;
   border-right: 1px solid var(--rule);
   font-family: var(--font-mono);
-  font-size: var(--text-control);
 }
 
 /* (The window's ring, inside: the inspector's box cuts what is outside it.) */
@@ -280,12 +277,8 @@
   width: 20px;
   height: 20px;
   margin-left: auto;
-  padding: 0;
-  border: 0;
   border-radius: 4px;
-  background: none;
   color: var(--muted);
-  cursor: pointer;
 }
 
 .cd-teye:hover {
@@ -320,13 +313,9 @@
   gap: 12px;
   height: 26px;
   padding: 0 8px;
-  border: 0;
   border-radius: calc(var(--radius) - 2px);
-  background: none;
   color: var(--foreground);
-  font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 .cd-menu button:hover,
@@ -338,7 +327,6 @@
 .cd-mk {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: var(--text-control);
 }
 
 .cd-tw {
@@ -458,7 +446,6 @@
 .cd-sec {
   display: block;
   margin: 12px 0 4px;
-  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -605,8 +592,6 @@
   border: 0;
   border-radius: calc(var(--radius) - 2px);
   background: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-control);
   text-overflow: ellipsis;
   user-select: text;
 }
@@ -646,7 +631,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: calc(var(--radius) - 2px);
-  font-family: var(--font-mono);
   color: var(--muted);
 }
 
@@ -685,12 +669,6 @@
 
 .cd-sg:hover {
   background: var(--surface);
-}
-
-/* Only the rows in view are drawn (canvas-dock.tsx): this is as tall as all of them, and its
-   padding is the rows above the first one drawn. */
-.cd-sgs {
-  box-sizing: border-box;
 }
 
 /* The widest rows, drawn with no height: the list is as wide as they are, whichever rows show.
@@ -1022,17 +1000,12 @@
   white-space: nowrap;
 }
 
-.cd-ego:disabled {
-  cursor: default;
-}
-
 .cd-elabel {
   flex: none;
   max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--foreground);
-  font-weight: var(--weight-normal);
   line-height: 28px;
 }
 
@@ -1108,11 +1081,6 @@
   border-color: transparent;
   background: var(--accent);
   color: var(--background);
-}
-
-/* (Words, so muted and not faded, as the window's disabled buttons are.) */
-.cd-head .cd-states:disabled {
-  background: none;
 }
 
 .cd-head .cd-help {

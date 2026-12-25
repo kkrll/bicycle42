@@ -6,6 +6,7 @@ import type {
   Answer,
   ChatAssistant,
   ChatItem,
+  ChatMarker,
   ChatPart,
   ChatUser,
   Commands,
@@ -506,8 +507,6 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
           }}
         >
           <Show when={live()} fallback={<span class="turn-took">{elapsed() >= 1000 ? `Worked for ${took(elapsed())}` : "Worked"}</span>}>
-            {/* Paused (the agent can't be reached) or waiting for the reviewer's answer: nothing
-                goes on meanwhile; no spinner, no clock. */}
             <Show when={!still()}>
               <Icon name="spinner" />
             </Show>
@@ -520,8 +519,6 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
                       {note().n}
                     </span>
                   </span>
-                  {/* The note's words take the room the time leaves (cut first), and go
-                      altogether where that is under about ten characters (fitWords). */}
                   <span class="turn-note" ref={noteWords} classList={{ hide: !wordsFit() }} title={note().text}>
                     {note().text}
                   </span>
@@ -590,10 +587,11 @@ function Turn(props: { items: ChatAssistant[]; current: boolean; note?: NoteRow;
 }
 
 /** A conversation only to read (a take's, takes.tsx): what the agent was sent, folded as the
- *  app's own asks are, and each of its turns as the transcript draws them. */
+ *  app's own asks are, each of its turns as the transcript draws them, and the lines between them
+ *  (what was allowed or refused, a run that failed or was stopped). */
 export function ReadTranscript(props: { items: ChatItem[] }) {
   const rows = createMemo(() => {
-    const out: (ChatUser | ChatAssistant[])[] = []
+    const out: (ChatUser | ChatMarker | ChatAssistant[])[] = []
     let run: ChatAssistant[] | undefined
     for (const item of props.items) {
       if (item.kind === "assistant") {
@@ -602,7 +600,7 @@ export function ReadTranscript(props: { items: ChatItem[] }) {
         continue
       }
       run = undefined
-      if (item.kind === "user") out.push(item)
+      if (item.kind === "user" || item.kind === "marker") out.push(item)
     }
     return out
   })
@@ -612,6 +610,10 @@ export function ReadTranscript(props: { items: ChatItem[] }) {
         {(row) =>
           Array.isArray(row) ? (
             <Turn items={row} current={false} />
+          ) : row.kind === "marker" ? (
+            <div class="marker" classList={{ bad: row.tone === "error" }}>
+              <span>{row.text}</span>
+            </div>
           ) : (
             <div class="msg user" data-item={row.id}>
               <Asked title={row.text.split("\n")[0] || "What the agent was sent"} text={row.text} />
@@ -849,7 +851,6 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
       }}
     >
       <Count count={props.count} note={props.ask.session === state.session?.id ? noteAtWork()?.n : undefined} />
-      {/* A question the buttons answer: "Let the agent edit Hero.tsx?" */}
       {/* A question the buttons answer, in one run of text: "Let the agent edit Hero.tsx?" */}
       <p class="ask-question">
         Let the agent {verb().toLowerCase()}{" "}

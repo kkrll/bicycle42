@@ -801,7 +801,6 @@ export type Commands = {
    *  of. Notes that waited together for the agent share a turn, and so a diff. null when it is not
    *  known (no record of the turn was kept), which is not "no file changed" ([]). */
   noteDiff(id: string): FileChange[] | null
-  /** The result is right (or, with false, not looked at after all). */
   /** Takes back what the agent did for a finished note: the app reverses the files from its own
    *  snapshots when that applies cleanly ("restored", which /redo brings back until the next
    *  message); else the agent is asked to reverse its change ("asked"). */
