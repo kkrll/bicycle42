@@ -325,8 +325,6 @@ export function createCore(host: Host): Core {
   let sshStep: { host: string; text: string } | undefined
   /** The step a known agent being started is at, when it has one to say (its adapter installed). */
   let agentStep: { agent: string; host?: string; text: string } | undefined
-  /** Hosts an agent is being started on: their connection is not let go meanwhile. */
-  const startingOn = new Set<string>()
   /** Lets go of another computer no agent in use is on: its connection and forwards end. */
   function letGo(m: Machine) {
     if (m.local || m === machine) return
@@ -1004,21 +1002,44 @@ export function createCore(host: Host): Core {
     page?.load(forwardedAt(last) ? "" : last)
   }
 
-  /** Runs an ACP agent on this computer (a known one by its id, or any `command`) and uses it as
-   *  the agent. Rejects, leaving things as they were, when it can't be started. */
-  async function connectAgent(id: string, command?: string[], where?: string) {
-    if (!where) return startAgent(id, command)
-    startingOn.add(where)
-    try {
-      return await startAgent(id, command, where)
-    } finally {
-      startingOn.delete(where)
+  /** An agent being started. `retry`: the app's own go at the saved one, not a choice. `over`:
+   *  another agent, or Disconnect, took its place meanwhile: it lets go instead of taking over. */
+  type Start = { where?: string; retry: boolean; over?: true }
+  /** Those under way, the oldest first. */
+  const starts = new Set<Start>()
+  const startingOn = (where: string) => [...starts].some((s) => s.where === where)
+
+  /** `won` is in use from now on (none: Disconnect). The others are over, save a choice made after
+   *  it; a retry never wins over a choice. */
+  function overtake(won?: Start) {
+    let after = false
+    for (const s of starts) {
+      if (s === won) after = true
+      else if (!won || s.retry || (!won.retry && !after)) s.over = true
     }
   }
-  async function startAgent(id: string, command?: string[], where?: string) {
+
+  /** Runs an ACP agent on this computer (a known one by its id, or any `command`) and uses it as
+   *  the agent. Rejects, leaving things as they were, when it can't be started. */
+  async function connectAgent(id: string, command?: string[], where?: string, retry = false) {
+    const start: Start = { where, retry }
+    starts.add(start)
+    try {
+      await startAgent(id, command, where, start)
+    } catch (err) {
+      // (What became of one no longer wanted is no news.)
+      if (!start.over) throw err
+    } finally {
+      starts.delete(start)
+      // Its computer was kept for it (leaveSsh).
+      if (start.over && where && !startingOn(where)) void remotes.get(where)?.then(letGo, () => undefined)
+    }
+  }
+  async function startAgent(id: string, command: string[] | undefined, where: string | undefined, start: Start) {
     const known = KNOWN_AGENTS.find((a) => a.id === id)
     // On another computer: its connection first (made once, kept while one of its agents is in use).
     const m: Machine = where ? await remoteOf(where) : thisMachine()
+    if (start.over) return
     // A known agent is started as it is now, never by the line saved when it last was: a pin
     // moved on, "Always the newest" turned on or off, an adapter installed meanwhile. Its pinned
     // adapter is installed there from the app's lockfile first, when it is not yet.
@@ -1031,6 +1052,7 @@ export function createCore(host: Host): Core {
         if (agentStep?.agent === id && agentStep.host === where) (agentStep = undefined), push()
       }
     } else line = command?.length ? command : undefined
+    if (start.over) return
     if (!line) throw new Error(known ? `${known.name} is not installed on ${m.where}. ${known.install}.` : "Type the command that starts the agent.")
     // A custom command is told apart by the command itself: two are two agents.
     const agent = known ? id : `custom-${crypto.createHash("sha1").update(line.join("\0")).digest("hex").slice(0, 8)}`
@@ -1080,9 +1102,12 @@ export function createCore(host: Host): Core {
     try {
       info = await next.info()
     } catch (err) {
-      if (same && !backend) (connection = { status: "offline", url, error: say(err), ...signedOut(err, known?.login) }), push()
+      if (same && !backend && !start.over) (connection = { status: "offline", url, error: say(err), ...signedOut(err, known?.login) }), push()
       throw err
     }
+    // (Held open by `listen`: letting go of it at once ends its process.)
+    if (start.over) return next.listen(() => undefined)()
+    overtake(start)
     await use(
       next,
       url,
@@ -1180,7 +1205,7 @@ export function createCore(host: Host): Core {
     if (connection.status !== "offline") connection = { status: "connecting", url }
     push()
     try {
-      await connectAgent(saved.agent, saved.command, saved.host)
+      await connectAgent(saved.agent, saved.command, saved.host, true)
       retryDelay = RETRY_FIRST_MS
     } catch (err) {
       if (backend || !store.settings().server) return
@@ -3506,7 +3531,7 @@ export function createCore(host: Host): Core {
       for (const [h, p] of remotes)
         void p.then(
           (r) => {
-            if (r === machine || startingOn.has(h) || remotes.get(h) !== p) return
+            if (r === machine || startingOn(h) || remotes.get(h) !== p) return
             remotes.delete(h)
             void r.close()
           },
@@ -3541,7 +3566,9 @@ export function createCore(host: Host): Core {
       store.update((x) => {
         x.servers = (x.servers ?? []).filter((v) => v.id !== id)
         // Not connected, and it was the one last in use: what is here was its own.
-        if (x.current === id) delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects, (x.sites = {})
+        // `current` stays, though nothing in the list has it: the next agent is then not taken
+        // for the first ever, and gets its own repo, page, notes and prefix (enter).
+        if (x.current === id) delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects, (x.sites = {})
       })
       push()
     },
@@ -3552,6 +3579,7 @@ export function createCore(host: Host): Core {
       await reconnectSaved()
     },
     disconnect() {
+      overtake()
       drop()
       const was = machine
       machine = thisMachine()

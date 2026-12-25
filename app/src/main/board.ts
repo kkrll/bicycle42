@@ -86,6 +86,7 @@ export type BoardOptions = {
 
 const SAYS = "b42:board-scroll"
 const TOLD = "b42:board-scroll-to"
+const TYPING = "b42:board-typing"
 const WEB = /^https?:/i
 const IN_PAGE = /^(https?|about|data|blob):/i
 const RADIUS = 6
@@ -211,6 +212,8 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     onPaint?: (image: NativeImage) => void
     /** Its page may have changed since its last picture: a load, a scroll, input in it. */
     touched: boolean
+    /** A field of its page (or a frame of it) has the keyboard (board-preload.ts). */
+    typing: boolean
     /** Kept hidden, no longer live: until this ends it (a view's). */
     keep?: ReturnType<typeof setTimeout>
   }
@@ -393,7 +396,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       view.setBorderRadius(RADIUS)
       view.setVisible(false)
       window.contentView.addChildView(view)
-      r = { kind, view, wc: view.webContents, committed: false, sent: true, ready: false, rect: null, shown: false, timers: [], touched: false }
+      r = { kind, view, wc: view.webContents, committed: false, sent: true, ready: false, rect: null, shown: false, timers: [], touched: false, typing: false }
     } else {
       const size = frameSize(f.spec)
       const scout = new BrowserWindow({ show: false, width: size.width, height: size.height, useContentSize: true, frame: false, webPreferences: { ...webPreferences, offscreen: true } })
@@ -402,7 +405,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       scout.setContentSize(size.width, size.height)
       // (Each paint is a copy of the whole bitmap: few while it loads, only the one asked for kept.)
       scout.webContents.setFrameRate(SCOUT_FPS)
-      r = { kind, scout, wc: scout.webContents, committed: false, sent: true, ready: false, rect: null, shown: false, timers: [], touched: false }
+      r = { kind, scout, wc: scout.webContents, committed: false, sent: true, ready: false, rect: null, shown: false, timers: [], touched: false, typing: false }
       const s = r
       scout.webContents.on("paint", (_e, _dirty, image) => s.onPaint?.(image))
     }
@@ -437,6 +440,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     }
     wc.on("did-navigate", (_e, to) => {
       r.committed = true
+      r.typing = false
       emulate(f)
       theme(f)
       arrived(to)
@@ -475,6 +479,11 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       f.error = "The page's renderer is gone."
       opts.onChange()
     })
+    wc.ipc.on(TYPING, (event, typing: unknown) => {
+      // (A field of the page has the keyboard: the canvas's keys are the page's from then on.)
+      if (event.senderFrame !== wc.mainFrame || typeof typing !== "boolean" || f.r !== r) return
+      r.typing = typing
+    })
     wc.ipc.on(SAYS, (event, at: unknown) => {
       if (event.senderFrame !== wc.mainFrame || typeof at !== "number" || !Number.isFinite(at) || f.r !== r || kind === "scout") return
       const to = Math.min(1, Math.max(0, at))
@@ -500,7 +509,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
         if (input.key === "Escape" || k === "board") {
           event.preventDefault()
           opts.onKey("close")
-        } else if (k === "board-fit" || k === "board-actual") {
+        } else if ((k === "board-fit" || k === "board-actual") && !r.typing) {
           event.preventDefault()
           opts.onKey(k === "board-fit" ? "fit" : "actual")
         }

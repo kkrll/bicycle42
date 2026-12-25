@@ -36,7 +36,7 @@ type Up =
   | { type: "reveal"; y: number | null }
 
 /** What the email's overlay may say to the host (the rest is the owner's to say, or no one's). */
-const FROM_EMAIL = new Set(["pin", "mode", "toggle", "note", "edits-shown", "frame-shown", "panel", "take", "pins-placement"])
+const FROM_EMAIL = new Set(["pin", "mode", "toggle", "note", "edits-shown", "frame-shown", "panel", "element-menu", "take", "pins-placement"])
 
 /** The channel between the preloads: ipcRenderer, or a test's stand-in. */
 export type Wire = {
@@ -441,6 +441,10 @@ export function routeSrcdocs(send: (json: string) => void, wire: Wire = ipcRende
         return tellMode(false)
       }
       case "panel":
+        if (active !== c) return
+        break
+      // (The right-click menu is the one inspector's: the document whose dock draws it.)
+      case "element-menu":
         if (active !== c) return
         break
       case "note": {

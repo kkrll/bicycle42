@@ -235,3 +235,12 @@ test("the host's own picture ending does not give back an email layer a note sti
   host({ type: "captured", id: "n1" })
   assert.equal(last(down, "frame").hold, false)
 })
+
+test("a right-click in an email reaches the host, and only from the document pressed in last", () => {
+  const { up, sent } = setup()
+  up({ type: "element-menu" })
+  assert.equal(sent.filter((m) => m.type === "element-menu").length, 0, "an email whose dock is not shown has no menu")
+  up({ type: "focus" })
+  up({ type: "element-menu" })
+  assert.deepEqual(last(sent, "element-menu"), { type: "element-menu" })
+})
