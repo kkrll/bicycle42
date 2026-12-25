@@ -3217,3 +3217,30 @@ test("Disconnect during a slow start: the agent it was for does not come back", 
     await h.close()
   }
 })
+
+test("forgetting the agent last used leaves nothing of it for the agent connected after it", async () => {
+  const h = await boot()
+  try {
+    await h.connect()
+    await h.cmd("setDirectory", REPO)
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE && !!h.snap().session)
+    h.note("A note")
+    await until(() => h.snap().review.notes.length === 1)
+
+    const [mine] = (await h.cmd("servers")) as Info[]
+    await h.cmd("disconnect")
+    await h.cmd("forgetServer", mine!.id)
+    assert.deepEqual(await h.cmd("servers"), [], "gone from the list")
+
+    await h.connect("fake-agent --second")
+    await until(() => h.snap().connection.status === "online")
+    assert.deepEqual([h.snap().site, h.snap().page.url, h.snap().session], [null, "", null], "no site of the one forgotten")
+    assert.deepEqual(h.snap().review.notes, [], "nor its notes")
+    // Its notes are kept under a prefix of its own, as they are when the one before is not forgotten.
+    await sleep(400) // the store's debounce
+    assert.notEqual(settingsOf(h).prefix, "")
+  } finally {
+    await h.close()
+  }
+})

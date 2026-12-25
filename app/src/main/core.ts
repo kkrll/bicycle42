@@ -3559,7 +3559,9 @@ export function createCore(host: Host): Core {
       store.update((x) => {
         x.servers = (x.servers ?? []).filter((v) => v.id !== id)
         // Not connected, and it was the one last in use: what is here was its own.
-        if (x.current === id) delete x.current, delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects, (x.sites = {})
+        // `current` stays, though nothing in the list has it: the next agent is then not taken
+        // for the first ever, and gets its own repo, page, notes and prefix (enter).
+        if (x.current === id) delete x.folder, delete x.lastUrl, delete x.defaultModel, delete x.projects, (x.sites = {})
       })
       push()
     },
