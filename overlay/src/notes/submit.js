@@ -16,7 +16,7 @@ export function submit(background, template = S.template) {
   const text = textarea.value.trim();
   // (A drawing or a pasted picture says it without words: prompt.js names such a note.)
   if (!text && !template && !S.strokes.length && !S.images.length) return;
-  if (!hasDraft()) return;
+  if (!hasDraft()) return setHint("Its element is not on the page: click one");
   const stale = template === "keep" ? readyKeep() : "";
   if (stale) return setHint(stale);
   // Worked out as the note goes, and not when its card opened: a card closed again stops nothing.

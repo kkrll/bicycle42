@@ -40,7 +40,7 @@ export function styleRules() {
       walk(s.cssRules, "");
     } catch {} // another origin's stylesheet
   }
-  for (const b of M.sent) walk(b.sheet.cssRules, ""); // (what was sent is what the page has now)
+  for (const b of M.sent) if (b.sheet) walk(b.sheet.cssRules, ""); // (what was sent is what the page has now; a script's has no sheet)
   return out;
 }
 

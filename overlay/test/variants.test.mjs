@@ -359,3 +359,19 @@ test("/show-states commands only address state groups alongside ordinary variant
     await page.close();
   }
 });
+
+test("the accent is the pale one on a dark page whose background is an oklch() colour, not an rgb() one", async () => {
+  const { page, f } = await open();
+  const accent = () => f.evaluate(() => document.querySelector("b42-review").style.getPropertyValue("--pa"));
+  await f.waitForFunction(() => document.querySelector("b42-review").style.getPropertyValue("--pa"));
+  assert.equal(await accent(), "#3b4d22", "the sample page is a light one");
+  // (Chromium writes such a background back as an oklch() colour, so there is no rgb() to match)
+  await f.evaluate(() => (document.body.style.background = "oklch(0.141 0.005 285.823)"));
+  assert.match(await f.evaluate(() => getComputedStyle(document.body).backgroundColor), /^oklch\(/);
+  await f.waitForFunction(() => document.querySelector("b42-review").style.getPropertyValue("--pa") === "#fffaa0", null, { timeout: 2000 });
+  // and the same colour written the other way gets the same accent
+  await f.evaluate(() => (document.body.style.background = "rgb(9, 9, 11)"));
+  await f.waitForFunction(() => document.querySelector("b42-review").style.getPropertyValue("--pa") === "#fffaa0", null, { timeout: 2000 });
+  assert.equal(await accent(), "#fffaa0");
+  await page.close();
+});

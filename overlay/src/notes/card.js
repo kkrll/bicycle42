@@ -46,6 +46,7 @@ export function openCard() {
   S.undo = null;
   S.card = true;
   updateCardMeta();
+  setHint(""); // (why the last note did not go is no longer what this one is about)
   if (S.enabled) {
     card.hidden = false;
     textarea.focus({ preventScroll: true });

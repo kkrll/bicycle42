@@ -847,3 +847,38 @@ test("takes open: their number keys work with the keyboard in the page (1..N, 0;
   assert.deepEqual(await takes(), [2, 0, 1]);
   await page.close();
 });
+
+test("a note sent back by the host whose element has gone says why it cannot go, and an element clicked takes it", async () => {
+  const { page, f } = await open();
+  await clickAt(page, f, "#cta");
+  await page.keyboard.type("make it pop");
+  await page.waitForFunction(() => window.__harness.draft?.text === "make it pop");
+  // (what it is about goes before the page comes back: the agent's edit, or another route)
+  await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.querySelector("#cta")?.remove()));
+  await page.click("#reload");
+  await page.waitForTimeout(100);
+  const f2 = await pageFrame(page);
+  const hint = () => f2.evaluate(() => {
+    const h = document.querySelector("b42-review").shadowRoot.querySelector(".hint");
+    return [h.hidden, h.textContent];
+  });
+  await f2.waitForFunction(() => document.querySelector("b42-review").shadowRoot.querySelector("textarea").value === "make it pop");
+  assert.equal(await f2.evaluate(() => !!document.querySelector("#cta")), false);
+  assert.equal(await cardOpen(f2), true, "the words are kept, and with them the card");
+  assert.deepEqual(await hint(), [true, ""]);
+  // Enter sends nothing, and the card says why
+  await f2.locator("b42-review .card textarea").click();
+  await page.keyboard.press("Enter");
+  await f2.waitForFunction(() => !document.querySelector("b42-review").shadowRoot.querySelector(".hint").hidden);
+  assert.deepEqual(await hint(), [false, "Its element is not on the page: click one"]);
+  assert.equal(await page.evaluate(() => window.__harness.notes.length), 0);
+  // an element clicked is what the note is about: the reason goes, and Enter sends it
+  await clickAt(page, f2, ".hero h1");
+  assert.deepEqual(await hint(), [true, ""]);
+  await page.keyboard.press("Enter");
+  await waitNotes(page, 1);
+  const [n] = await notes(page);
+  assert.equal(n.text, "make it pop");
+  assert.match(n.targets[0], /h1/);
+  await page.close();
+});

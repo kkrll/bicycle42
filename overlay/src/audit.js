@@ -60,7 +60,7 @@ function selected() {
 
 // ── colour ──────────────────────────────────────────────────────────────────────────────────
 /** Reads any computed colour as [r, g, b, alpha] in sRGB, or null. */
-function colours() {
+export function colours() {
   const known = new Map();
   let ctx;
   const read = (text) => {
