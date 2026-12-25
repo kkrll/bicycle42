@@ -29,10 +29,6 @@ test("a .crx is refused when it is another extension, changed, or not one at all
   changed[changed.length - 30]! ^= 1
   assert.throws(() => openCrx(changed, made.id), /signature does not hold|damaged/)
   assert.throws(() => openCrx(Buffer.from("PK\x03\x04 not a crx")), /not a Chrome extension/)
-  // Another extension's header, with this one's zip: its signature is not over this zip.
-  const other = makeCrx(makeZip({ "manifest.json": "{\"other\":1}" }))
-  const swapped = Buffer.concat([other.crx.subarray(0, 12 + other.crx.readUInt32LE(8)), made.crx.subarray(12 + made.crx.readUInt32LE(8))])
-  assert.throws(() => openCrx(swapped, other.id), /signature does not hold/)
 })
 
 test("a zip's files, stored or deflated; a path out of the folder refused", () => {

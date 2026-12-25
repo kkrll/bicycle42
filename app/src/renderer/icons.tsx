@@ -50,7 +50,6 @@ const PATHS = {
   copy: "M9 9h11v11H9zM15 9V4H4v11h5",
   skill: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6",
   agent: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0",
-  slash: "M15 4L9 20",
   gauge: "M4.5 17a8.5 8.5 0 1 1 15 0M12 13.5l3.5-4.5M12 15a1.5 1.5 0 1 0 0-3",
   mode: "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5",
   // The settings: a gear of six teeth (eight blur to a ring at 16 px).
@@ -68,10 +67,6 @@ const PATHS = {
   paper: "M6.81 4.5H19.5V13.73H13.73V6.81H6.81ZM4.5 6.81H6.81V13.73H13.73V19.5H4.5Z",
   // Motion mode, and a motion note: a ball, and the lines it leaves behind.
   motion: "M16.5 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM3 9.5h6.5M1.5 12h7M3 14.5h6.5",
-  sound: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10",
-  muted: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",
-  // The facts pane's marks on the page: a viewfinder's corners around what is marked.
-  marks: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M10 10h4v4h-4z",
   // A note that is lost: the same corners, and no element in them.
   lost: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M10 10l4 4M14 10l-4 4",
 } as const

@@ -68,3 +68,19 @@ test("source hints can only open files within the project on its own machine", a
     await assert.rejects(projectFile(m, project, "link"), /outside/)
   }
 })
+
+test("a text search with more matches than fit in a buffer shows its first hits", async (t) => {
+  const { createLocalMachine } = await import("../src/main/machine")
+  const fs = await import("node:fs/promises")
+  const path = await import("node:path")
+  const os = await import("node:os")
+  const m = createLocalMachine()
+  const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "b42-grep-")))
+  t.after(() => fs.rm(project, { recursive: true, force: true }))
+  execFileSync("git", ["init", "-q", project])
+  // A common word in a big file: git grep prints every line whole, far beyond the 512 KB asked for.
+  await fs.writeFile(path.join(project, "big.ts"), "const value = 1 // a line the search for a common word finds, over and over\n".repeat(8000))
+  const hits = await sourceLines(m, project, "const ")
+  assert.equal(hits.length, 20, "the first hits are shown, not none")
+  assert.deepEqual([hits[0], hits[19]], [{ file: "big.ts", line: 1 }, { file: "big.ts", line: 20 }])
+})

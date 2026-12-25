@@ -13,7 +13,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { clock } from "../src/main/core"
 import { type AppState, type ChatEvent } from "../src/shared/types"
-import { SITE, sleep, until, folder, REPO, GONE, boot, type H, turn, lastPrompt, savedSite, savedNote, settingsOf, savedOnce } from "./controller-harness"
+import { FAKE, SITE, sleep, until, folder, REPO, GONE, boot, type H, turn, lastPrompt, savedSite, savedNote, settingsOf, savedOnce } from "./controller-harness"
 
 test("Stop: the working note fails with a way forward, queued ones stay queued, Retry sends anew", async () => {
   const h = await boot()
@@ -1069,3 +1069,104 @@ test("settings from a newer version are left alone, and the user is told", async
     await h.close()
   }
 })
+
+/** A fake agent that takes `ms` to answer `initialize` (one slow to start), and why its process
+ *  ended. */
+function slowAgent(h: H, command: string, ms: number) {
+  const w = h.agents(command)
+  w.fa.startDelay = ms
+  const ends: string[] = []
+  const connect = w.fa.connect.bind(w.fa)
+  w.fa.connect = () => {
+    const t = connect()
+    void t.exited.then((why) => ends.push(why))
+    return t
+  }
+  return { w, ends }
+}
+
+test("an agent that finishes starting after another was chosen meanwhile lets go of it, and the choice stays", async () => {
+  const h = await boot()
+  try {
+    const slow = slowAgent(h, "slow", 500)
+    const started = h.connect("slow")
+    await sleep(50) // it is starting, and answers in a moment
+    await h.connect() // the reviewer's own choice, at once
+    await until(() => h.snap().connection.status === "online")
+    const url = (h.snap().connection as { url?: string }).url
+    await started
+    await sleep(50)
+    assert.equal((h.snap().connection as { url?: string }).url, url, "the window keeps the agent chosen meanwhile")
+    assert.deepEqual(((await h.cmd("servers")) as { command?: string; current: boolean }[]).map((x) => [x.command, x.current]), [[FAKE, true]], "and that one alone is saved")
+    assert.equal(slow.w.creates, 0, "the one overtaken opened nothing")
+    assert.deepEqual(slow.ends.length, 1, "its process ended")
+  } finally {
+    await h.close()
+  }
+})
+
+test("Disconnect during a slow start: the agent it was for does not come back", async () => {
+  const h = await boot()
+  try {
+    const slow = slowAgent(h, "slow", 500)
+    const started = h.connect("slow")
+    await sleep(50)
+    await h.cmd("disconnect")
+    await started
+    await sleep(50)
+    assert.equal(h.snap().connection.status, "unconfigured", "still disconnected")
+    assert.deepEqual(await h.cmd("servers"), [], "nothing of it is saved")
+    assert.equal(slow.w.creates, 0)
+    assert.deepEqual(slow.ends.length, 1, "its process ended")
+  } finally {
+    await h.close()
+  }
+})
+
+test("forgetting the agent last used leaves nothing of it for the agent connected after it", async () => {
+  const h = await boot()
+  try {
+    await h.connect()
+    await h.cmd("setDirectory", REPO)
+    h.page.load(`${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE && !!h.snap().session)
+    h.note("A note")
+    await until(() => h.snap().review.notes.length === 1)
+
+    const [mine] = (await h.cmd("servers")) as Info[]
+    await h.cmd("disconnect")
+    await h.cmd("forgetServer", mine!.id)
+    assert.deepEqual(await h.cmd("servers"), [], "gone from the list")
+
+    await h.connect("fake-agent --second")
+    await until(() => h.snap().connection.status === "online")
+    assert.deepEqual([h.snap().site, h.snap().page.url, h.snap().session], [null, "", null], "no site of the one forgotten")
+    assert.deepEqual(h.snap().review.notes, [], "nor its notes")
+    // Its notes are kept under a prefix of its own, as they are when the one before is not forgotten.
+    await sleep(400) // the store's debounce
+    assert.notEqual(settingsOf(h).prefix, "")
+  } finally {
+    await h.close()
+  }
+})
+
+for (const works of [true, false])
+  test(`the saved agent, slow to come back at launch, ${works ? "does not take over from a choice made meanwhile" : "is still used when the choice made meanwhile can't start"}`, async () => {
+    const h = await boot()
+    try {
+      const slow = slowAgent(h, "slow", 0)
+      await h.connect("slow")
+      const saved = (h.snap().connection as { url?: string }).url
+      slow.w.fa.startDelay = 400
+      await h.relaunch()
+      await sleep(50) // it is on its way back
+      if (!works) h.agents("other").fa.connect = () => { throw new Error("no such program") }
+      const said = await h.connect("other").then(() => "", String)
+      assert.equal(said.includes("no such program"), !works, said)
+      await sleep(600)
+      assert.equal(h.snap().connection.status, "online")
+      assert.equal((h.snap().connection as { url?: string }).url === saved, !works)
+    } finally {
+      await h.close()
+    }
+  })

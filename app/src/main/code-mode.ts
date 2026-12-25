@@ -95,7 +95,6 @@ function workerFile() {
 /** Runs the script and gives back the JSON value it returned (undefined when it returned nothing).
  *  Commands reach `invoke` one at a time, in the order they were asked for. */
 export async function executeCode(code: string, invoke: (command: VariantCommand) => Promise<unknown>): Promise<unknown> {
-  if (typeof code !== "string") throw new Error("The script must be text.")
   if (code.length > LIMITS.code) throw new Error(`The script is too long (the limit is ${LIMITS.code} characters).`)
   const worker = new Worker(workerFile(), {
     workerData: { b42: "code-mode" },

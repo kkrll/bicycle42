@@ -1,8 +1,5 @@
 // A message's pictures, large. One native <dialog> for the whole window: Esc closes it (the
 // browser does that), the arrow keys walk the message's pictures, a click outside closes it.
-//
-// It covers the panel, not the window: the page is a native view that paints over everything on
-// its side of the window, so anything drawn there would sit under it.
 import { mac, setPageCovered } from "./store"
 import { Show, createSignal } from "solid-js"
 import { render } from "solid-js/web"

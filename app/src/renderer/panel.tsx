@@ -809,7 +809,7 @@ function Place(props: { openSettings: () => void }) {
         {/* An agent the app runs on another computer: which one. */}
         <Show when={h()?.host}>{(where) => <span class="place-host">{where()}</span>}</Show>
         <Show when={word()}>
-          <span class="place-word" data-status={status()}>
+          <span class="place-word">
             {word()}
           </span>
         </Show>
@@ -832,7 +832,7 @@ function Place(props: { openSettings: () => void }) {
           </button>
         )}
       </Show>
-      <button class="icon-btn small place-settings" data-action="settings" data-status={status()} aria-label="Settings" title="Settings" onClick={props.openSettings}>
+      <button class="icon-btn small place-settings" data-action="settings" aria-label="Settings" title="Settings" onClick={props.openSettings}>
         <Icon name="gear" />
       </button>
       <Show when={switching()}>

@@ -804,7 +804,6 @@ export function CanvasDock() {
   /** Tell the overlay which rows show: it sends those, and a screenful around them. */
   function reportRows(force = false) {
     treeRaf = 0
-    if (!treeEl) return
     const first = Math.floor(treeEl.scrollTop / ROW), count = Math.max(1, Math.ceil(treeEl.clientHeight / ROW) + 1)
     if (!force && first === shownRows.first && count === shownRows.count) return
     shownRows = { first, count }

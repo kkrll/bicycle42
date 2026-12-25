@@ -4,7 +4,7 @@
 // Same set-up as motion-hosted.test.mjs: the harness is the host and draws the dock.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { serve } from "../scripts/serve.mjs";
 
@@ -16,8 +16,6 @@ const CANDIDATES = [
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
 ].filter(Boolean);
 const executablePath = CANDIDATES.find((p) => existsSync(p));
-/** Where pictures of the stage go, when asked (B42_SHOTS=dir). */
-const SHOTS = process.env.B42_SHOTS || "";
 
 let server, browser, base;
 
@@ -26,7 +24,6 @@ before(async () => {
   server = await serve(0);
   base = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ executablePath, headless: true });
-  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
 
 after(async () => {
@@ -65,7 +62,6 @@ const box = (f, sel) => f.evaluate((s) => {
   const el = document.querySelector(s), r = el.getBoundingClientRect(), cs = getComputedStyle(el);
   return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2, vis: cs.visibility, vw: document.documentElement.clientWidth, vh: document.documentElement.clientHeight };
 }, sel);
-const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` });
 
 async function open() {
   const page = await browser.newPage({ viewport: { width: 1200, height: 820 } });
@@ -90,7 +86,6 @@ test("stage: on by default; it stays through a recording and comes back; switche
   assert.ok(Math.abs(b.cx - b.vw / 2) <= 2 && Math.abs(b.cy - b.vh / 2) <= 2, JSON.stringify(b));
   assert.equal((await box(f, ".menu")).vis, "hidden", "the rest of the page is hidden");
   assert.deepEqual(await marks(f), { chip: true, none: "" });
-  await shot(page, "stage-normal");
   // a press beside the element keeps it: there is nothing else to press on the stage
   await page.mouse.click(30, 790);
   await frames(f);
@@ -144,7 +139,6 @@ test("stage: a parent the page has as display:none is shown, and the dock says s
   // (it nudges 4px up and down, enlarged 4×: the middle is the middle of the whole motion)
   assert.ok(Math.abs(b.cx - b.vw / 2) <= 4 && Math.abs(b.cy - b.vh / 2) <= 10, JSON.stringify(b));
   assert.deepEqual(await marks(f), { chip: true, none: "" });
-  await shot(page, "stage-rescued");
   await act(page, { type: "isolate", on: false });
   await view(page, "!v.isolate");
   assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector(".wrap")).display), "none");
@@ -194,7 +188,6 @@ test("stage: an element nothing shows says so in the middle of the view, and why
   const m = await marks(f);
   assert.match(m.none, /^The element is not visible/);
   assert.match(m.none, /opacity 0/);
-  await shot(page, "stage-not-visible");
   // another element that is seen: the words go
   await act(page, { type: "row", id: rowId(v, "Buy") });
   await view(page, "v.open && v.sel && /Buy/.test(v.sel)");

@@ -24,12 +24,6 @@
   --status-done: #16a34a;
   --status-failed: #dc2626;
 
-  /* Numbers on a pin. Grey and red take a light ink, amber and green a dark one (4.8:1 or
-     better each). The pins keep their colours in both themes, so the inks do too; paper is not
-     light enough on the grey and the red (4.05:1), hence the one white. */
-  --ink-light: #ffffff;
-  --ink-dark: var(--brand-dark);
-
   --font-sans: "Geist Variable", var(--font-sans-stack);
   --font-mono: "JetBrains Mono Variable", var(--font-mono-stack);
   /* Two weights (Geist is variable): strong for titles (a card's, a dock's, a dialog's, the
@@ -50,8 +44,6 @@
   --ink-warn: color-mix(in srgb, var(--status-working) 55%, var(--foreground));
 
   --rule: var(--background-07);
-  --surface: color-mix(in srgb, var(--background-07) 32%, var(--background));
-  --surface-strong: color-mix(in srgb, var(--background-07) 62%, var(--background));
   /* A card: a section of the panel standing a step off the window's own colour (the panel's
      place, notes and conversation). Mixed from the two ends, so it follows the theme. */
   --card: color-mix(in srgb, var(--foreground) 8%, var(--background));
@@ -98,9 +90,6 @@
   --background-07: #dededb;
   --background-05: #c2c2bf;
   --background-03: #8e8e8b;
-  --background-semi: #fbfbfa4d;
-  --background-07-semi: #dededb4d;
-  --background-05-semi: #c2c2bf4d;
 }
 
 /* On the lighter paper the surfaces need a little more weight to read at all. */
@@ -386,7 +375,6 @@ pre,
 .repo-chip,
 .wait-cancel,
 .pick,
-.select,
 .meter,
 summary.tool-row,
 .thinking > summary {
@@ -912,7 +900,6 @@ details[open] > summary > .caret {
   background: var(--foreground);
   color: var(--background);
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   white-space: nowrap;
   pointer-events: none;
   animation: hint-in var(--duration-micro) var(--ease-micro);
@@ -956,7 +943,6 @@ details[open] > summary > .caret {
 }
 
 .modes.stacked .mode-label {
-  font-size: var(--text-control);
   line-height: 1;
 }
 
@@ -1074,7 +1060,6 @@ details[open] > summary > .caret {
   padding: 0 8px;
   border-radius: var(--radius);
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1124,7 +1109,6 @@ details[open] > summary > .caret {
 .count[data-status="done"],
 .count[data-status="stopped"] {
   color: var(--muted);
-  font-weight: var(--weight-normal);
 }
 
 .count[data-status="failed"] .count-dot {
@@ -1138,10 +1122,6 @@ details[open] > summary > .caret {
 .count[data-status="paused"] .count-dot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--status-working);
-}
-
-.strips {
-  flex: none;
 }
 
 .strip {
@@ -1598,10 +1578,6 @@ details[open] > summary > .caret {
 /* Its title is the step's, as big as "Connect an agent" (.connect-card h1), the agent's mark
    before it at the words' size and in their line, so a long name wraps under the mark as words
    do; its lead as far from it, and from the list, as there. */
-.repo-card .folder h1 {
-  display: block;
-}
-
 .repo-card .folder h1 > .mark {
   width: 0.8em;
   height: 0.8em;
@@ -1625,7 +1601,6 @@ details[open] > summary > .caret {
 .chat-empty-lead {
   margin-bottom: 4px;
   font-size: var(--text-ui);
-  font-weight: var(--weight-normal);
   color: var(--foreground);
 }
 
@@ -1672,7 +1647,6 @@ details[open] > summary > .caret {
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--background-05);
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2009,10 +1983,6 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
-.place-word[data-status="offline"] {
-  color: var(--ink-bad);
-}
-
 /* The other computer an agent runs on over ssh, after its name: quieter, and the first to give
    way when the row is short. */
 .place-host {
@@ -2040,7 +2010,6 @@ details[open] > summary > .caret {
 
 .place-agent > .icon,
 .place-folder > .icon {
-  flex: none;
   width: 12px;
   height: 12px;
   margin-left: -3px;
@@ -2081,7 +2050,6 @@ details[open] > summary > .caret {
   border: 1px solid var(--background-05);
   border-radius: 8px;
   background: var(--background);
-  font-weight: var(--weight-normal);
   animation: pop-in var(--duration-enter) var(--ease-entrance);
   transform-origin: top left;
 }
@@ -2107,7 +2075,6 @@ details[open] > summary > .caret {
   outline-offset: -2px;
 }
 
-.agent-pop-row > .icon,
 .agent-pop-row > .mark {
   flex: none;
 }
@@ -2124,12 +2091,7 @@ details[open] > summary > .caret {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: var(--weight-normal);
   color: var(--muted);
-}
-
-.agent-pop-on {
-  color: var(--foreground);
 }
 
 .agent-pop-rule {
@@ -2161,11 +2123,8 @@ details[open] > summary > .caret {
   display: flex;
   align-items: center;
   gap: 4px;
-  /* (No padding of its own: the group's gutter is the notes' badges' left edge under it.) */
-  padding: 0;
   /* A section's name as every pane writes one: in sentence case, the size of the controls. */
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2177,7 +2136,6 @@ details[open] > summary > .caret {
 
 button.note-group-name {
   height: 20px;
-  padding-left: 0;
   border-radius: var(--radius);
 }
 
@@ -2225,7 +2183,6 @@ button.note-group-name:hover {
 }
 
 .note-text {
-  flex: 1;
   justify-self: stretch;
   min-width: 0;
   overflow: hidden;
@@ -2234,7 +2191,6 @@ button.note-group-name:hover {
 }
 
 .note-status {
-  flex: none;
   font-size: var(--text-control);
   color: var(--muted);
 }
@@ -2254,7 +2210,6 @@ button.note-group-name:hover {
 }
 
 .note-lost {
-  flex: none;
   display: inline-grid;
   color: var(--muted);
 }
@@ -2395,7 +2350,6 @@ button.note-group-name:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
@@ -2461,7 +2415,6 @@ button.note-group-name:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: var(--weight-normal);
 }
 
 .row-sub {
@@ -2586,7 +2539,6 @@ button.note-group-name:hover {
 .row-tag {
   margin-left: 8px;
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   color: var(--muted);
 }
 
@@ -2737,17 +2689,10 @@ button.note-group-name:hover {
 
 .menu {
   position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
   z-index: 2;
   max-height: min(320px, 50vh);
   overflow-y: auto;
-  padding: 4px;
   margin: 0 6px;
-  border: 1px solid var(--background-05);
-  border-top: 0;
-  border-radius: 0 0 var(--radius) var(--radius);
   background: var(--background);
   animation: pop-in var(--duration-enter) var(--ease-entrance);
   transform-origin: top left;
@@ -2758,7 +2703,6 @@ button.note-group-name:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
   padding: 0 8px;
   border-radius: var(--radius);
   text-align: left;
@@ -2769,7 +2713,6 @@ button.note-group-name:hover {
   background: var(--surface);
 }
 
-.menu button[aria-checked="true"] .dot:not(.busy),
 .menu button[aria-current="true"] .dot:not(.busy) {
   background: var(--foreground);
 }
@@ -2780,10 +2723,6 @@ button.note-group-name:hover {
 
 .menu time {
   flex: none;
-  min-width: 7ch;
-  text-align: right;
-  font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2797,7 +2736,6 @@ button.note-group-name:hover {
 .transcript-wrap {
   position: relative;
   flex: 1;
-  min-height: 0;
 }
 
 .transcript {
@@ -2850,7 +2788,6 @@ kbd {
   justify-content: center;
   gap: 1px;
   /* One height for every key, drawn symbols only (↵) or letters (Esc). */
-  box-sizing: border-box;
   height: 20px;
   min-width: 24px;
   padding: 0 5px;
@@ -2897,8 +2834,6 @@ kbd {
 .user-note {
   width: 100%;
   text-align: left;
-  font: inherit;
-  color: inherit;
 }
 
 .user-note:hover .user-text {
@@ -2927,7 +2862,6 @@ kbd {
 }
 
 .user-ask > summary > .caret {
-  flex: none;
   margin-top: 2px;
 }
 
@@ -2956,9 +2890,6 @@ kbd {
 }
 
 .user-wait {
-  margin-top: 2px;
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
   color: var(--muted);
   user-select: none;
 }
@@ -3033,7 +2964,6 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: var(--weight-normal);
   color: var(--muted);
   user-select: none;
 }
@@ -3041,18 +2971,15 @@ kbd {
 .jump {
   position: absolute;
   left: 50%;
-  bottom: 8px;
   translate: -50% 0;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
   padding: 0 10px 0 8px;
   border: 1px solid var(--background-05);
   border-radius: 14px;
   background: var(--background);
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   animation: fadeIn var(--duration-enter) var(--ease-entrance);
 }
 
@@ -3068,12 +2995,8 @@ kbd {
   min-height: 28px;
   padding: 0 8px 6px;
   margin: 0 -8px;
-  border: 0;
   border-bottom: 1px solid var(--rule);
-  border-radius: 0;
-  background: none;
   color: var(--muted);
-  font: inherit;
   line-height: var(--text-ui--line-height);
   text-align: left;
   cursor: pointer;
@@ -3087,7 +3010,6 @@ kbd {
 
 .turn-took {
   flex: none;
-  font-weight: var(--weight-normal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3096,11 +3018,6 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* (It turns when open with every other caret: `[aria-expanded="true"] > .caret`.) */
-.turn-head > .caret {
-  flex: none;
 }
 
 /* The steps, opened: the same rows as before, one list under the line. */
@@ -3306,25 +3223,14 @@ details[open] > summary > .caret {
 .diff,
 .output,
 .md pre {
-  overflow-x: auto;
   font-size: var(--text-control);
   line-height: 1.5;
   tab-size: 2;
 }
 
 .diff {
-  max-height: 280px;
-  overflow-y: auto;
   padding: 4px 0;
   border-top: 1px solid var(--rule);
-}
-
-.dl {
-  display: block;
-  width: max-content;
-  min-width: 100%;
-  padding: 0 8px;
-  white-space: pre;
 }
 
 .dl.add {
@@ -3340,8 +3246,6 @@ details[open] > summary > .caret {
 }
 
 .output {
-  max-height: 240px;
-  overflow-y: auto;
   padding: 8px;
   border-radius: var(--radius);
   background: var(--surface);
@@ -3480,8 +3384,6 @@ details[open] > summary > .caret {
 /* ── permissions and questions ────────────────────────────────────────────────────────────── */
 
 .asks {
-  flex: none;
-  max-height: 65%;
   overflow-y: auto;
   border-top: 1px solid var(--rule);
 }
@@ -3511,16 +3413,6 @@ details[open] > summary > .caret {
   font-weight: var(--weight-strong);
 }
 
-.ask-title code {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-control);
-  user-select: text;
-}
-
 .ask-more,
 .ask-text {
   font-size: var(--text-control);
@@ -3531,10 +3423,6 @@ details[open] > summary > .caret {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.ask-diff .diff {
-  max-height: 168px;
 }
 
 .ask-actions,
@@ -3731,16 +3619,10 @@ details[open] > summary > .caret {
 .composer-image {
   width: 56px;
   height: 56px;
-  padding: 0;
   border: 1px solid var(--background-05);
   border-radius: 6px;
   overflow: hidden;
-  background: transparent;
   cursor: pointer;
-}
-
-.composer-image:hover {
-  opacity: 0.6;
 }
 
 .composer-image img {
@@ -3763,57 +3645,6 @@ details[open] > summary > .caret {
   display: flex;
   align-items: center;
   gap: 2px;
-}
-
-.select {
-  position: relative;
-  flex: 0 1 auto;
-  min-width: 56px;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius);
-  color: var(--muted);
-}
-
-.select:hover,
-.select:focus-within {
-  background: var(--surface);
-  color: var(--foreground);
-}
-
-.select select {
-  appearance: none;
-  /* As wide as the chosen option, not the longest one in the list. */
-  field-sizing: content;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 22px 0 6px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  font-size: var(--text-control);
-  text-overflow: ellipsis;
-}
-
-.select option,
-.select optgroup {
-  background: var(--background);
-  color: var(--foreground);
-}
-
-.select > .icon {
-  position: absolute;
-  right: 4px;
-  pointer-events: none;
-}
-
-.icon-btn.send:not(:disabled) {
-  background: var(--foreground);
-  color: var(--background);
-}
-
-.icon-btn.send:not(:disabled):hover {
-  background: var(--muted);
 }
 
 .composer-hint {
@@ -3916,10 +3747,6 @@ details[open] > summary > .caret {
 
 .connect-section + .connect-section {
   margin-top: 8px;
-}
-
-.connect-form h3 {
-  font-weight: var(--weight-normal);
 }
 
 .agent-list {
@@ -4075,11 +3902,6 @@ details[open] > summary > .caret {
   color: var(--muted);
 }
 
-.form-help code {
-  color: var(--foreground);
-  white-space: nowrap;
-}
-
 /* Settings while connected: the connection, then changing it one quiet step away. */
 .dialog-connected {
   display: flex;
@@ -4144,7 +3966,6 @@ details[open] > summary > .caret {
   border-radius: var(--radius);
   list-style: none;
   font-size: var(--text-control);
-  font-weight: var(--weight-normal);
   color: var(--muted);
   cursor: pointer;
 }

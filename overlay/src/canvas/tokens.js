@@ -35,7 +35,6 @@ const probeIn = (host) => {
     probe.style.cssText = "position:absolute;visibility:hidden;width:0;height:0;overflow:hidden;contain:strict";
   }
   if (probe.parentNode !== host) host.appendChild(probe);
-  return probe;
 };
 /** A value's size, to put a scale in order: px for a length (`.5rem`, `calc(4px * 3)`), the number
  *  for a plain number, NaN for anything else. Measured on a hidden element of the layer's own,

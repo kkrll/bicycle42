@@ -2058,7 +2058,6 @@ export function createAcp(opts: AcpOptions): Acp {
         }
         const p = proc
         proc = undefined
-        if (p) died(p, `${name} was stopped`)
         p?.transport.kill()
         save(true)
       }

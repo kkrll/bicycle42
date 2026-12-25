@@ -30,9 +30,7 @@ export function styleRules() {
         if (r.cssRules && r.cssRules.length) walk(r.cssRules, sel);
       } else if (r.style && parent && !r.cssRules) out.push([parent, r.style]); // declarations of the rule it is in, after a rule nested there
       else if (r.cssRules) {
-        try {
-          if (r.media && r.media.mediaText && !matchMedia(r.media.mediaText).matches) continue;
-        } catch {}
+        if (r.media && r.media.mediaText && !matchMedia(r.media.mediaText).matches) continue;
         walk(r.cssRules, parent);
       }
     }
@@ -42,7 +40,7 @@ export function styleRules() {
       walk(s.cssRules, "");
     } catch {} // another origin's stylesheet
   }
-  for (const b of M.sent) walk(b.sheet.cssRules, ""); // (what was sent is what the page has now)
+  for (const b of M.sent) if (b.sheet) walk(b.sheet.cssRules, ""); // (what was sent is what the page has now; a script's has no sheet)
   return out;
 }
 

@@ -328,15 +328,11 @@ function walk() {
   const holds = (kind, cond) => {
     let ok = held.get(kind + cond);
     if (ok === undefined) {
-      try {
-        if (kind === "m") {
-          const mql = matchMedia(cond);
-          asked.set(cond, mql);
-          ok = mql.matches;
-        } else ok = CSS.supports(cond);
-      } catch {
-        ok = false;
-      }
+      if (kind === "m") {
+        const mql = matchMedia(cond);
+        asked.set(cond, mql);
+        ok = mql.matches;
+      } else ok = CSS.supports(cond);
       held.set(kind + cond, ok);
     }
     return ok;

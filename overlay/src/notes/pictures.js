@@ -13,7 +13,6 @@ const IMAGE_SIDE = 1600;
 export function setImages(list) {
   S.images = list;
   drawCardSend();
-  if (!refs) return;
   refs.replaceChildren(
     ...list.map((im, i) => {
       const b = document.createElement("button");

@@ -127,9 +127,7 @@ function apply() {
   if (css !== K.css) knobStyle.textContent = K.css = css;
   for (const g of K.groups) {
     if ((K.told.get(g.id) ?? "") === now.get(g.id)) continue;
-    try {
-      g.el.dispatchEvent(new Event("b42:knobs", { bubbles: true }));
-    } catch {}
+    g.el.dispatchEvent(new Event("b42:knobs", { bubbles: true }));
   }
   K.told = now;
 }
@@ -180,8 +178,6 @@ const said = (k, v) => `${k.name} ${k.type === "toggle" ? (v === "1" ? "on (1)" 
 function keepKnobs(g) {
   if (S.pending || S.card || Notes.hasDraft()) return;
   S.sel = [g.el];
-  S.area = null;
-  S.strokes = [];
   Notes.setTemplate(S.templates.some((t) => t.name === "bake") ? "bake" : null);
   const values = g.knobs.map((k) => said(k, valueOf(g, k))).join(", ");
   Notes.textarea.value = `${S.template ? "" : "Write in "}the knobs of ${g.id}: ${values}${S.template ? "" : ", as plain values, and remove the knob scaffolding"}`;
@@ -193,8 +189,6 @@ function keepKnobs(g) {
 function moreKnobs(g) {
   if (S.pending || S.card || Notes.hasDraft()) return;
   S.sel = [g.el];
-  S.area = null;
-  S.strokes = [];
   Notes.setTemplate(S.templates.some((t) => t.name === "knobs") ? "knobs" : null);
   Notes.textarea.value = S.template ? "" : `Another knob for ${g.id}: `;
   Notes.openCard();

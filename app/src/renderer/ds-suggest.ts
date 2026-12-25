@@ -1388,7 +1388,6 @@ export function stepFor(tokens: readonly Token[], lch: Lch, scope: string | unde
     const ws = t.where.filter((w) => w.lch)
     let is: Lch | undefined
     if (!t.where.length) is = t.lch
-    else if (!ws.length) continue
     else if (new Set(ws.map((w) => keyOf(w.lch!))).size === 1) is = ws[0]!.lch
     else if (scope === undefined) is = last(ws, (w) => plain(w.scope))?.lch
     else is = (last(ws, (w) => w.scope === scope) ?? last(ws, (w) => sameRule(w.scope, scope)))?.lch
