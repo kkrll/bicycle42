@@ -386,6 +386,7 @@ test("gap: dragging the space between flex items writes gap on the parent", asyn
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("a style edit set with the page's variables says which: the note's change names them", async () => {
   const { page, f, errors } = await open();
   await clickAt(page, f, SECOND, 100, 80);
@@ -405,6 +406,7 @@ test("a style edit set with the page's variables says which: the note's change n
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("a computed value the page has a variable for names it; a click writes it as var(); a length only under a name of its kind", async () => {
   const { page, f, errors } = await open();
   const hints = async () => Object.fromEntries((await shown(f)).computed.map((c) => [c.prop, (c.tokens ?? []).join(" ")]));
@@ -497,6 +499,7 @@ test("padding: a child laid over the selection's padding (a badge in its corner)
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("duplicate: mod+D puts a copy right after the selection and selects it; edits in it say so; undo, a re-render and Delete; Reset leaves the page as it began", async () => {
   const { page, f, errors } = await open();
   const start = await pageState(f);
@@ -647,6 +650,7 @@ test("the tree: a row dragged among its siblings is the page's reorder, and the 
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("duplicate, a chain: a copy of a copy shows the source's edits, its descendants' too; deleting the first copy takes the second with what was edited in it, and no other card changes", async () => {
   const { page, f, errors } = await open();
   const names = () => f.evaluate(() => [...document.querySelectorAll("#plans h3")].map((h) => h.textContent).join(" "));
@@ -2023,6 +2027,7 @@ test("a note done forgets its own words only: an unsent edit of other words of t
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("Enter during a drag does nothing: the drag goes on, and no text is edited under it", async () => {
   const { page, f, errors } = await open();
   await clickAt(page, f, SECOND, 100, 80);

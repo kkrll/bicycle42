@@ -232,6 +232,7 @@ test("snapshots: a diff is split per file with its counts", () => {
   ])
 })
 
+// Caught 2026-12-07: one history log that could not be read stopped the whole sweep.
 test("snapshots: a folder not worked in for a month has its whole history taken away, on the day another is used; one with a take-back the agent was not told of waits longer; nothing else is touched", async () => {
   const DAY = 86_400_000
   const { dir, data, snaps } = await twoTurns()

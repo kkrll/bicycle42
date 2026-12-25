@@ -234,6 +234,7 @@ test("a refusal of another note leaves the one being sent alone: refused itself,
   await page.close();
 });
 
+// Caught 2026-11-25: an implied keyframe, chosen, was never selected.
 test("Esc on the page steps back: the keyframe, the animation, then notes mode; nothing is left stopped", async () => {
   const { page, f, errors } = await open();
   await clickEl(page, f, ".sync .spinner");

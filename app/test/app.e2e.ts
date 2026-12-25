@@ -782,6 +782,7 @@ async function main() {
     type Bar = { stacked: boolean; names: number; url: number; fits: boolean }
     win.setSize(760, 900)
     const narrow = (await until(() => ui(`${bar}.stacked && ${bar}`), 3000)) as Bar | false
+    // Caught 2026-12-14: wider gaps in the toolbar left the address 177px.
     check("in a narrow window the modes keep their names, under their icons, with the address at 200px or more", !!narrow && narrow.names === 4 && narrow.url >= 200 && narrow.fits, JSON.stringify(narrow || (await ui(bar))))
     win.setSize(1441, 900)
     const wide = (await until(() => ui(`!${bar}.stacked && ${bar}`), 3000)) as Bar | false
@@ -1633,9 +1634,11 @@ async function main() {
     const p = document.querySelector('.cd-sug')?.getBoundingClientRect()
     return !!p && Math.min(Math.abs(p.top - s.bottom), Math.abs(s.top - p.bottom)) < 10
   })()`)
+  // Caught 2026-12-16: the production build dropped a computed top/bottom, and the list opened far away.
   check("the colour list opens beside the swatch", await paletteGap() === true)
   await ui(`document.querySelector('.cd-comp').scrollBy(0, -26)`)
   await sleep(80)
+  // Caught 2026-12-16: the production build dropped a computed top/bottom, and the list stayed behind.
   check("the colour list follows the row after scrolling", await paletteGap() === true)
   check("the colour swatch offers project colours only", !!projectColours?.items.includes("var(--brand)") && projectColours.items.every((v, i) => v.startsWith("var(") && !!projectColours.swatches[i]), JSON.stringify(projectColours))
   await keyW("ArrowDown")
@@ -2706,6 +2709,7 @@ async function main() {
   const oneRow = await tabHeader()
   win.setSize(1441, 900)
   await until(() => ui(`document.querySelector(".mdock-main").getBoundingClientRect().width < 1100`), 3000)
+  // Caught 2026-11-25: two new buttons came in the document in another order than they are seen in.
   check(
     "Tab goes through the Motion dock's header in the order it is seen, in two rows and in one",
     twoRows.keys === twoRows.seen && oneRow.keys === oneRow.seen && twoRows.keys.split(", ").length >= 9 && /Easing$/.test(twoRows.keys) && /Code, (The one before, The next one, )?Duration/.test(oneRow.keys),
@@ -2820,6 +2824,7 @@ async function main() {
   check("Motion's easings grow out of the button that opened them, as every popover opened by a click", /^pop-in \S+ from (top|bottom) right$/.test(easeIn), easeIn)
   await key(".mdock-tl", "Delete")
   const deleted = await until(async () => (await drawnKeys()) === "100" && !(await popped("")) && !(await ui(`!!document.querySelector(".mdock-kb")`)), 3000)
+  // Caught 2026-11-25: a deleted keyframe stayed drawn: the implied ones were not reactive.
   check(
     "a keyframe deleted with its easings open: the dock draws it gone, and the list and the keyframe's fields with it",
     easeUp === true && deleted === true && werrors.length === 0,
@@ -2942,6 +2947,7 @@ async function main() {
   const shortTracks = await until(async () => (await ui(`!!document.querySelector(".mdock-kb") && innerHeight <= 720`)) && (await ui(tracks)) >= 2, 3000)
   const shortWhy = `${await ui(tracks)} whole; dock ${await ui(`Math.round(document.querySelector(".mdock").getBoundingClientRect().height)`)}, header ${await ui(`Math.round(document.querySelector(".mdock-hd").getBoundingClientRect().height)`)}, timeline ${await ui(`Math.round(document.querySelector(".mdock-tl").getBoundingClientRect().height)`)}`
   await ui(`window.b42.invoke("panel", { panel: "motion", act: { type: "select", key: null } })`)
+  // Caught 2026-11-25: a new strip left less than two whole tracks in a short dock.
   check("a narrow dock in a short window (1000×720) shows at least two tracks whole, a keyframe selected", shortTracks === true, shortWhy)
   // The group's line keeps "Duplicate" whole, also as narrow as the dock beside a phone in this
   // window (298 px): the count goes to its number first.
@@ -3146,6 +3152,7 @@ async function main() {
   app.emit("before-quit")
   const reviews = fs.readdirSync(path.join(profile, "reviews"))
   const review = reviews[0] ? JSON.parse(fs.readFileSync(path.join(profile, "reviews", reviews[0]), "utf8")) : undefined
+  // Caught 2026-11-25: new buttons took the class name of the Motion note's Send, and it no longer sent.
   check("the notes are saved, versioned", reviews.length === 1 && review?.version === 1 && review.notes?.length === 6 && review.notes[3].edits?.[0]?.kind === "style" && review.notes[4].edits?.[0]?.kind === "style" && review.notes[5].motion?.name === "rise", `${reviews.join()}: ${review?.notes?.length} notes`)
 
   siteServer.close()

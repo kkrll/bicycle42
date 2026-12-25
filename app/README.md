@@ -76,6 +76,9 @@ harness. A new test says what mistake in the app makes it fail; the words, pixel
 the app copied into a test are not one. Something waited for is waited for by what it leaves
 (`until`), not by a time that is long enough here.
 
+A test under a `// Caught <date>: …` line has stopped a real mistake: it stays when tests are cut.
+Write the line when a test of yours does (`grep -rn "Caught 20" test ../overlay/test` lists them).
+
 The Electron parts load the pages in `../overlay/harness/`. None of these needs a real agent: the
 controller's tests and the whole app's (`test/app.e2e.ts`) play the fake ACP agent of
 `test/fake-agent.ts` in their own process, a turn at a time (`test/played-agent.ts`, reached

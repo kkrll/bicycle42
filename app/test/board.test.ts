@@ -142,6 +142,7 @@ test("the site's other pages: same-origin links to other paths, each once, a few
   assert.equal(otherPages("http://localhost:5173/", many, 3).length, 3)
 })
 
+// Caught 2026-12-06: `host:port` was read as having a scheme, and good addresses were refused.
 test("the frames the window asks for are checked: web addresses only, http:// added, widths kept sane, a most", () => {
   assert.deepEqual(boardPanes([{ label: " A ", address: "localhost:5173/x", width: 390.4, theme: "dark" }]), [{ label: "A", address: "http://localhost:5173/x", width: 390, theme: "dark" }])
   assert.deepEqual(boardPanes([{ address: "https://example.com", width: 10, theme: "sepia" }]), [{ label: "Pane 1", address: "https://example.com", width: 240 }])
@@ -209,6 +210,7 @@ function shell() {
   return { s, done: () => (Object.assign(console, quiet), s.core.dispose().then(() => fs.rmSync(dir, { recursive: true, force: true }))) }
 }
 
+// Caught 2026-12-06: `host:port` was read as having a scheme, and the board did not open.
 test("the board of the open page is it four ways, a phone's and a desktop's, light and dark, in the page's session; closing it ends its panes", async () => {
   const { s, done } = shell()
   try {

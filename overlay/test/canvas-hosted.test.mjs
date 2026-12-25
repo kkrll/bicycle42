@@ -358,6 +358,7 @@ test("not hosted: no inspector and no bar, on the page or in views; canvas mode 
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("hosted, after a reload: the host is told again, the view comes back with the batch", async () => {
   const { page, f, errors } = await open();
   await clickAt(page, f, SECOND, 100, 80);
@@ -380,6 +381,7 @@ test("hosted, after a reload: the host is told again, the view comes back with t
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("hosted: a host that starts again gets the whole view, changed or not: it asks (\"whole\"), or says again that the pane is its own; the rows it shows are only the tree's part", async () => {
   const { page, f, errors } = await open();
   await clickAt(page, f, SECOND, 100, 80);
@@ -533,6 +535,7 @@ test("hosted, what a frame costs: a scrub sends the styles and the computed valu
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("hosted edits list: opened from the footer, the view lists the unsent edits in words; a row selects, its × removes that one edit as an undo step", async () => {
   const { page, f, errors } = await open();
   const drag = async (x, y, x2, y2) => {

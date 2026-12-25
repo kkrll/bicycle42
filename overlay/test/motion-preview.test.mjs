@@ -140,6 +140,7 @@ test("the way in is timed as the state's rules say (not the element's own way ba
   await page.close();
 });
 
+// Caught 2026-12-01: `display` was read after our own animation had been put on the element.
 test("what enters from display:none moves from its @starting-style; with no state that changes it, no end is made up", async () => {
   const { page, f, errors, v } = await open();
   const o = await openPv(page, v, "pop");

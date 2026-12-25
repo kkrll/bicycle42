@@ -157,6 +157,7 @@ test("S shows the selection alone with its states side by side; the app's forcin
   await page.close();
 });
 
+// Caught 2026-12-06: only the content box was watched, so a padding edit left the copies at the old size.
 test("an edit of the element shows on every copy; a click on a copy edits the element; a state that looks the same is said", async () => {
   const { page, f, errors, cdp } = await open();
   await select(page, f, "#buy");
@@ -259,6 +260,7 @@ test("with the stage up and the page idle, the stage asks for no frames; the lab
   await page.close();
 });
 
+// Caught 2026-12-07: the hold-hover listeners heard their own copy of the event, for ever (several tests caught it).
 test("an attribute the page writes inside the element reaches every copy, and the copies are not made again", async () => {
   const { page, f, errors } = await open();
   await select(page, f, "#buy");
