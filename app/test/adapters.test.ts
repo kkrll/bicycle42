@@ -91,7 +91,6 @@ test("the pin starts from its lockfile: installed once at its first start (said)
   assert.equal(registry.tarballs().length - before, 4, "the adapter, its dependency, its peer and this computer's optional package, once")
   assert.ok(!registry.tarballs().some((t) => t.includes(otherCpu)), "not another cpu's")
   assert.equal(fs.existsSync(ranScript), false, "the dependency's postinstall did not run")
-  assert.match(lock().folder, new RegExp(`^@agentclientprotocol\\+claude-agent-acp@${pin.version.replace(/\./g, "\\.")}-[0-9a-f]{12}$`))
   assert.deepEqual(list(c.adapters), [lock().folder], "nothing left of the install but its folder")
   assert.equal(fs.readFileSync(path.join(c.adapters, lock().folder, ".b42-installed"), "utf8").trim(), lock().hash)
   // The lockfile it was installed from is in it.

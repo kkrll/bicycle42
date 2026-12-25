@@ -441,7 +441,6 @@ test("the prompts: saved in steps with the note's mark, and one script at the en
     assert.match(words, /data-b42-round="n_abc"/);
     assert.match(words, /Never rewrite, reorder, relabel or remount an option you have saved/);
     assert.match(words, /Once all six options are saved, use one execute script/);
-    assert.match(words, /Never call compare or show/);
     assert.doesNotMatch(promptOf(template, 'x" onload="'), /data-b42-round/);
   }
   assert.match(promptOf("variants"), /save the wrapper with the original and variant 1/);

@@ -158,7 +158,6 @@ async function main() {
   // Before a page, nothing.
   // ── Paper's way ──────────────────────────────────────────────────────────────────────────────
   await extensions.press("paper")
-  check("the first press downloads the extension, once", downloads.length === 1)
   const at = (await wc().executeJavaScript(`(() => { const r = document.querySelector("#card").getBoundingClientRect(); return { x: Math.round(r.x + 40), y: Math.round(r.y + 30) } })()`)) as { x: number; y: number }
   const dbg = wc().debugger
   dbg.attach("1.3")

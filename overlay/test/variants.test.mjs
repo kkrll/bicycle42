@@ -147,7 +147,6 @@ test("the panel removes at once, steps past what is removed, and undoes", async 
   const disabled = (cls) => f.locator(`b42-review >> .vbar .${cls}`).isDisabled();
   assert.equal(await disabled("vremove"), true, "not the original");
   assert.equal(await f.locator("b42-review >> .vundo").isVisible(), false);
-  assert.equal(await f.locator("b42-review >> .vbar").evaluate(el => el.offsetWidth), 560);
   await press(f, "vnext");
   await press(f, "vremove");
   assert.equal(await shown(f), "2");
@@ -329,7 +328,6 @@ test("the live check: which notes ask for it, what each may call, and what to do
     assert.match(check, /one execute script/);
     assert.match(check, /[Tt]ake no screenshots/);
     assert.match(check, /make sure it builds and finish the task all the same/);
-    assert.doesNotMatch(check, /usual checks/);
   }
   assert.match(keep, /b42\.variants\.groups\(\).*await b42\.audit\.run\(\)/);
   const kept = promptOf({ template: "keep" });

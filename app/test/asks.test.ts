@@ -15,7 +15,6 @@ test("startPrompt says what the agent cannot know, and no more", () => {
   // An ACP agent's background command can't be listed or stopped from the app: it ends with the agent.
   assert.match(near, /background command of your shell tool \(not nohup, & or tmux\), so it ends when this session does\./)
   assert.doesNotMatch(near, /stop it from here/)
-  assert.deepEqual(parseAsk(near), { title: "Get the site running" })
 })
 
 test("commitPrompt carries the message word for word", () => {

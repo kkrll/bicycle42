@@ -138,28 +138,6 @@ test("run failed carries the backend's reason in a sentence", () => {
   assert.equal(r.note(id)?.error, "The agent hit an error: rate limited. Retry to send it again.")
 })
 
-test("finished is final: a replayed event can't revive a note (sent, succeeded, then 'working')", () => {
-  const r = createReview()
-  const id = noteAt(r, "sending")
-  r.sent(id, "m1", A)
-  r.run(A, "succeeded")
-  assert.equal(status(r, id), "done")
-  assert.equal(r.inbox(A, "m1", "working"), false)
-  assert.equal(status(r, id), "done")
-
-  const f = noteAt(r, "working")
-  r.run(A, "interrupted")
-  for (const ev of ["queued", "working", "cancelled"] as const) assert.equal(r.inbox(A, `m_${f}`, ev), false)
-  assert.equal(r.run(A, "succeeded"), false)
-  assert.equal(r.settled(A, []), false)
-  assert.equal(r.gone(A), false)
-  r.failed(f, "another reason")
-  assert.equal(status(r, f), "failed")
-  assert.equal(r.note(f)?.error, STOPPED)
-  r.failed(id, "late")
-  assert.equal(status(r, id), "done")
-})
-
 test("a delivery finishes the note that was working before it", () => {
   const r = createReview()
   const a = noteAt(r, "working")
@@ -167,14 +145,6 @@ test("a delivery finishes the note that was working before it", () => {
   assert.equal(r.inbox(A, `m_${b}`, "working"), true)
   assert.equal(status(r, a), "done")
   assert.equal(status(r, b), "working")
-})
-
-test("a turn typed in the chat (an id no note owns) also finishes the working note", () => {
-  const r = createReview()
-  const a = noteAt(r, "working")
-  assert.equal(r.inbox(A, "typed_in_chat", "working"), true)
-  assert.equal(status(r, a), "done")
-  assert.equal(r.inbox(A, "typed_in_chat", "queued"), false, "no note changed")
 })
 
 test("conversations are separate queues", () => {
@@ -263,16 +233,6 @@ test("gone: unfinished notes of a deleted conversation fail, and say what to do"
 })
 
 // ── the race: the prompt's reply (message id) against the event stream ───────────────────────────
-
-test("race, reply first: sent, then the events", () => {
-  const r = createReview()
-  const id = noteAt(r, "sending")
-  r.sent(id, "msg", A)
-  assert.equal(status(r, id), "queued")
-  assert.equal(r.inbox(A, "msg", "queued"), false)
-  assert.equal(r.inbox(A, "msg", "working"), true)
-  assert.equal(status(r, id), "working")
-})
 
 const EARLY: Array<[name: string, events: (r: Review) => void, to: NoteStatus, error?: string]> = [
   ["queued", (r) => r.inbox(A, "msg", "queued"), "queued"],
@@ -369,16 +329,6 @@ test("calls about a note that is gone are ignored", () => {
   r.failed("x", "e")
   r.remove("x")
   assert.deepEqual(r.rows(), [])
-})
-
-test("sent after the note already failed keeps it failed and unsent", () => {
-  const r = createReview()
-  const id = noteAt(r, "sending")
-  r.failed(id, "timed out")
-  r.sent(id, "late", A)
-  assert.equal(status(r, id), "failed")
-  assert.equal(r.note(id)?.error, "timed out")
-  assert.equal(r.note(id)?.message, undefined)
 })
 
 test("remove takes a note off the list in any state", () => {

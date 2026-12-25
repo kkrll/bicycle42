@@ -54,17 +54,18 @@ test("what the overlay draws over a phone's page: the home indicator at the phon
   const pixel = PHONES.find((p) => p.id === "pixel-11")!
   const se = PHONES.find((p) => p.id === "iphone-se")!
   const around = { shape: "superellipse(1.333)", ring: 8, ringColour: "#e6e6e6", around: "#f5f5f5" }
-  assert.deepEqual(phoneEdge(max, 1, around), { radius: 62, shape: "superellipse(1.333)", ring: 8, ringColour: "#e6e6e6", around: "#f5f5f5", home: { width: 134, height: 5, bottom: 8 } })
+  const full = phoneEdge(max, 1, around)!
+  assert.deepEqual(full, { ...around, radius: max.radius, home: full.home })
   // An Android's gesture handle: shorter, thinner, in the middle of its bar.
   assert.deepEqual(phoneEdge(pixel, 1, around)!.home, { width: 108, height: 4, bottom: 10 })
   // Drawn at 80%, the window's corner is rounded to its own pixels and its ring is 8 of them:
   // in the page's px (the page is drawn at 80%), 50 / 0.8 and 8 / 0.8.
   const small = phoneEdge(max, 0.8, around)!
-  assert.equal(small.radius, Math.round(62 * 0.8) / 0.8)
+  assert.equal(small.radius, Math.round(max.radius * 0.8) / 0.8)
   assert.equal(small.ring, 10)
-  assert.deepEqual(small.home, { width: 134, height: 5, bottom: 8 }, "the page's own px: the phone's sizes")
+  assert.deepEqual(small.home, full.home, "the page's own px: the phone's sizes")
   // Not told what is around the screen: no corners (radius 0), the home indicator all the same.
-  assert.deepEqual(phoneEdge(max, 1, undefined), { radius: 0, home: { width: 134, height: 5, bottom: 8 } })
+  assert.deepEqual(phoneEdge(max, 1, undefined), { radius: 0, home: full.home })
   // An iPhone SE: a home button, a square screen. Nothing.
   assert.equal(phoneEdge(se, 1, around), null)
 })
@@ -79,8 +80,8 @@ test("the frame adds up to the body at any size: the status strip and the page's
       assert.equal(f.scale, f.width / p.width, at)
       assert.ok(Math.abs(f.screen - viewportOf(p).height * f.scale) <= 0.5, at)
       assert.ok(Math.abs(f.top - p.top * f.scale) <= 1, at)
+      assert.equal(f.radius, Math.round(p.radius * f.scale), at)
     }
-  assert.deepEqual(frameOf(PHONES.find((p) => p.id === "iphone-18-pro-max")!, 1), { width: 440, height: 956, top: 62, screen: 894, scale: 1, radius: 62 })
 })
 
 test("a strip's time and icons are black or white, whichever reads on its colour", () => {

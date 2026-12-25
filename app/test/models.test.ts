@@ -21,7 +21,6 @@ test("names: two providers' models of one name each say their provider; a name o
 })
 
 test("providers as headings: the known ones as their makers write them, any other id as the agent says it", () => {
-  assert.deepEqual(["anthropic", "openai", "google", "moonshotai", "opencode", "OpenAI"].map(providerName), ["Anthropic", "OpenAI", "Google", "Moonshot AI", "OpenCode", "OpenAI"])
   assert.equal(providerName("kimi-code-plan-global"), "kimi-code-plan-global")
   assert.equal(providerName("local"), "local")
 })

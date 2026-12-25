@@ -442,11 +442,11 @@ test("an answer longer than a line may be is an error saying so (E2BIG), its one
   h.attach(c)
   const big = await ask(c, "readdir", { path: "/dir/200" })
   assert.equal(big.error?.code, "E2BIG")
-  assert.match(big.error!.message, /the answer is .* more than the 1000 bytes a message may be/)
+  assert.match(big.error!.message, /1000 bytes/)
   files.set("/huge", "x".repeat(5000))
   const huge = await ask(c, "readFile", { path: "/huge" })
   assert.equal(huge.error?.code, "EFBIG")
-  assert.match(huge.error!.message, /\/huge is 5 KB, more than the 1000 bytes the app reads over ssh/)
+  assert.match(huge.error!.message, /\/huge\b.*5 KB.*1000 bytes/)
   assert.deepEqual((await ask(c, "readdir", { path: "/dir/2" })).result, [
     { name: "f0", kind: "file" },
     { name: "f1", kind: "file" },

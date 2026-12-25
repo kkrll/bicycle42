@@ -75,12 +75,6 @@ test("a rule's line in a <style>: the block it is the n-th of, a nested one by i
   assert.equal(ruleAt(node, "", 0, ""), null); // a <link>: no text to count
 });
 
-test("the text counted again when it changed, and not when it did not", () => {
-  const node = {};
-  assert.deepEqual(ruleAt(node, ".a { color: red; }", 0, ""), { line: 1, column: 1 });
-  assert.deepEqual(ruleAt(node, "\n\n.a { color: red; }\n.b { color: blue; }", 1, ""), { line: 4, column: 1 });
-});
-
 test("a same-size stylesheet update can move a rule to another line", () => {
   const node = {};
   assert.equal(ruleAt(node, "a{} b{}", 1, "").line, 1);

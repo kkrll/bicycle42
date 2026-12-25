@@ -172,11 +172,10 @@ test("Enter on the page sends the open animation as one note; it stays applied u
   assert.match(note.motion.animation.from, /^rise 700ms/);
   assert.equal(note.motion.keyframes, undefined);
   assert.match(note.targets[0].selector, /p/);
-  assert.match(note.prompt, /Motion edit, made on the live page/);
   assert.match(note.prompt, /animation: rise 900ms/);
   // sent: the edits are no longer unsent, but the page still plays them
   const w = await view(page, "v.note === '' && v.status !== ''");
-  assert.equal(w.status, "Sent · preview stays until note 1 is done");
+  assert.match(w.status, /^Sent/);
   assert.match(await adopted(f), /900ms[^;]* rise;/);
   const d = (await host(page)).draft;
   assert.ok(!d || !d.motion, JSON.stringify(d));

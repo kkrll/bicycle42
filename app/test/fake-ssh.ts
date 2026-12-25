@@ -155,6 +155,15 @@ function main() {
   const sessions = path.join(root, "sessions")
   fs.mkdirSync(sessions, { recursive: true })
   const mine = path.join(sessions, String(process.pid))
+  // The connection dropped: what ran there for it ends (its stdin closes, and it is hung up on).
+  // Listened for before the session is said to be there: ended in between, it would stay said.
+  process.on("SIGTERM", () => {
+    try {
+      process.kill(-run.pid!, "SIGHUP")
+    } catch {}
+    fs.rmSync(mine, { force: true })
+    process.exit(255)
+  })
   fs.writeFileSync(mine, command)
   const sent = path.join(root, "sent")
   process.stdin.on("data", (d: Buffer) => {
@@ -167,14 +176,6 @@ function main() {
     if (!fs.existsSync(mute)) process.stdout.write(d)
   })
   run.stderr.pipe(process.stderr)
-  // The connection dropped: what ran there for it ends (its stdin closes, and it is hung up on).
-  process.on("SIGTERM", () => {
-    try {
-      process.kill(-run.pid!, "SIGHUP")
-    } catch {}
-    fs.rmSync(mine, { force: true })
-    process.exit(255)
-  })
   run.on("close", (code, signal) => {
     fs.rmSync(mine, { force: true })
     process.exit(code ?? (signal ? 255 : 0))
