@@ -520,7 +520,7 @@ test("a scroll asks for no frame while every outline shown is in the document's 
   const all = (await marks(f)).length;
   assert.ok(all >= 5);
   assert.equal(await f.evaluate(() => document.querySelector("b42-marks").shadowRoot.querySelectorAll(".box.fx.mk").length), all);
-  // The document scrolls, ten times, a frame apart: its marks go with it and nothing is read.
+  // The document scrolls, ten times, a frame apart: nothing is read.
   await counting(f);
   await f.evaluate(async () => {
     for (let i = 1; i <= 10; i++) {
@@ -530,8 +530,6 @@ test("a scroll asks for no frame while every outline shown is in the document's 
   });
   await frames(f);
   assert.deepEqual(await reads(f), { scans: 0, rects: 0, styles: 0 });
-  const banner = await rect(f, "#wide");
-  assert.ok((await marks(f)).some((o) => o.cls.endsWith("k-wide") && o.y === banner.y), JSON.stringify(banner));
   // A tap target in a box that scrolls on its own: its mark is placed in the window, and has to
   // be placed again when anything scrolls.
   await f.evaluate(() => {

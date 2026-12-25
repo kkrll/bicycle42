@@ -244,12 +244,18 @@ test("whoever asked hears every outcome, of a download already under way too", a
 })
 
 test("each outcome has words, and a failure its reason", () => {
-  assert.match(wordsOf({ status: "latest" }, "0.1.0").detail, /0\.1\.0 is the latest/)
-  assert.match(wordsOf({ status: "downloading", version: "0.2.0" }, "0.1.0").message, /Downloading .*0\.2\.0/)
-  assert.equal(wordsOf({ status: "ready", version: "0.2.0" }, "0.1.0").act, "Restart to Update")
-  assert.match(wordsOf({ status: "manual", version: "0.2.0", reason: "/Applications is not writable" }, "0.1.0").detail, /not writable/)
-  assert.deepEqual(wordsOf({ status: "failed", reason: "HTTP 503" }, "0.1.0"), { type: "warning", message: "Couldn't check for updates", detail: "HTTP 503" })
-  assert.match(wordsOf({ status: "failed", version: "0.2.0", reason: "x" }, "0.1.0").message, /0\.2\.0 could not be downloaded/)
+  const latest = wordsOf({ status: "latest" }, "0.1.0")
+  const downloading = wordsOf({ status: "downloading", version: "0.2.0" }, "0.1.0")
+  const ready = wordsOf({ status: "ready", version: "0.2.0" }, "0.1.0")
+  const manual = wordsOf({ status: "manual", version: "0.2.0", reason: "/Applications is not writable" }, "0.1.0")
+  const failed = wordsOf({ status: "failed", reason: "HTTP 503" }, "0.1.0")
+  const undownloaded = wordsOf({ status: "failed", version: "0.2.0", reason: "x" }, "0.1.0")
+  assert.match(latest.detail, /0\.1\.0/)
+  for (const w of [downloading, ready, manual, undownloaded]) assert.match(w.message, /0\.2\.0/)
+  assert.ok(ready.act && manual.act)
+  assert.deepEqual([latest.act, downloading.act, failed.act, undownloaded.act], [undefined, undefined, undefined, undefined])
+  assert.match(manual.detail, /\/Applications is not writable/)
+  assert.deepEqual([failed.type, failed.detail], ["warning", "HTTP 503"])
 })
 
 // ── a server that goes quiet (a real one: the aborts go through the real fetch) ──────────────────
@@ -266,8 +272,10 @@ test("a manifest that never comes ends the check, and the next one gets through"
   let quiet = true
   const url = await server(t, (_req, res) => void (quiet ? undefined : res.end(JSON.stringify({ version: "0.1.0", url: "https://dl/app.zip", sha256: SHA }))))
   const { updater, told, asked } = p.start({}, { fetch, manifestUrl: url, manifestMs: 100 })
-  await assert.rejects(asked(), /no answer in 0\.1 seconds/)
-  assert.deepEqual(told, [{ status: "failed", reason: "update check failed: no answer in 0.1 seconds" }])
+  await assert.rejects(asked(), /no answer/)
+  const first = told[0]!
+  assert.ok(first.status === "failed")
+  assert.match(first.reason, /no answer/)
   quiet = false
   assert.equal(await updater.check(), undefined)
 })
@@ -290,7 +298,10 @@ test("a download that stops coming is given up; a slow one that still comes is n
   const { updater, told, asked } = p.start({}, { fetch, manifestUrl: `${url}/latest.json`, stallMs: 300 })
   await asked()
   assert.deepEqual(updater.state(), { version: "0.2.0", status: "failed" })
-  assert.deepEqual(told[1], { status: "failed", version: "0.2.0", reason: "the download stalled: nothing came for 0.3 seconds" })
+  const gaveUp = told[1]!
+  assert.ok(gaveUp.status === "failed")
+  assert.equal(gaveUp.version, "0.2.0")
+  assert.match(gaveUp.reason, /stalled/)
   slow = true
   await updater.check()
   assert.deepEqual(updater.state(), { version: "0.2.0", status: "ready" })

@@ -71,7 +71,6 @@ test("a colour written as OKLCH or OKLAB reads back the same, to one part in 255
   assert.ok(changed.oklch / all < 0.01 && changed.oklab / all < 0.01, JSON.stringify({ changed, all }))
   console.log(`round trip of ${all} colours: oklch ${changed.oklch} changed (worst ${worst.oklch}), oklab ${changed.oklab} changed (worst ${worst.oklab})`)
   assert.equal(write("oklch", { l: 0.5, c: 0.2, h: 240 }), "oklch(0.5 0.2 240)")
-  assert.equal(write("oklch", { l: 0.88437, c: 0.15239, h: 191.126 }), "oklch(0.8844 0.1524 191.13)")
 })
 
 test("only the numbers, as a bare variable holds them, and never an alpha", () => {

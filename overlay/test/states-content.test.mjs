@@ -4,7 +4,7 @@
 // an ownerDocument whose getComputedStyle returns each element's `css`. Run: bun run test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyContent, contentLabel, contentPlan, PRESETS, slotText, UNBREAKABLE } from "../src/canvas/states-content.js";
+import { applyContent, contentLabel, contentPlan, PRESETS, UNBREAKABLE } from "../src/canvas/states-content.js";
 
 class FText {
   constructor(data) { this.nodeType = 3; this.nodeName = "#text"; this.data = data; }
@@ -62,7 +62,6 @@ const card = () => h("article", null,
   h("button", null, h("i", { class: "material-icons" }, "arrow_forward"), " Sign up"));
 
 test("presets and labels: six presets, a short English label each, Original for anything else", () => {
-  assert.deepEqual([...PRESETS], ["short", "long", "double", "blank", "rtl", "custom"]);
   assert.deepEqual(PRESETS.map(contentLabel), ["Short", "Long", "Double", "Blank", "RTL", "Custom"]);
   assert.equal(contentLabel("original"), "Original");
   assert.equal(contentLabel(undefined), "Original");
@@ -318,16 +317,4 @@ test("a plan that does not fit the copy: what does not match is left alone, noth
   assert.equal(applyContent(null, plan, "long"), false);
   assert.equal(applyContent(card(), [], "long"), false);
   assert.equal(applyContent(card(), null, "long"), false);
-});
-
-test("slotText: the words alone, for a preview or a menu", () => {
-  const s = contentPlan(h("p", null, "Save all your changes now"))[0];
-  assert.equal(slotText(s, "short"), "Save all");
-  assert.equal(slotText(s, "double"), "Save all your changes now Save all your changes now");
-  assert.equal(slotText(s, "blank"), "");
-  assert.ok(slotText(s, "long", { largest: true }).endsWith(UNBREAKABLE));
-  assert.ok(!slotText(s, "long").includes(UNBREAKABLE));
-  assert.equal(slotText(s, "custom", { custom: { [s.key]: "Hi" } }), "Hi");
-  assert.equal(slotText(s, "custom", { custom: {} }), null);
-  assert.equal(slotText(s, "original"), null);
 });

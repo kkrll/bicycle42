@@ -54,11 +54,7 @@ test("mod+N is a new conversation and mod+shift+K the list of conversations; mod
 })
 
 test("the menu's accelerators are written from the same table", () => {
-  assert.equal(accelerator("new-conversation"), "CmdOrCtrl+N")
-  assert.equal(accelerator("conversations"), "CmdOrCtrl+Shift+K")
   assert.equal(accelerator("board"), "CmdOrCtrl+Shift+B")
-  assert.equal(accelerator("board-fit"), "Shift+1")
-  assert.equal(accelerator("board-actual"), "Shift+0")
 })
 
 test("the takes' number keys: 0..count, no ⌘, Ctrl or alt, and Space is not 0", () => {

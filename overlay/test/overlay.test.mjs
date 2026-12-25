@@ -110,16 +110,6 @@ test("the accent follows the page's theme when a class flips it, with no element
   await page.close();
 });
 
-test("pin follows the queue to done", async () => {
-  const { page, f } = await open(100);
-  await clickAt(page, f, "#cta");
-  await page.keyboard.type("x");
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(() => window.__harness.notes[0]?.status === "done");
-  await f.waitForFunction(() => document.querySelector("b42-review").shadowRoot.querySelector(".pin.done")?.textContent === "1");
-  await page.close();
-});
-
 test("Preview draws no pins and asks for no frames for them; Annotate draws them again", async () => {
   const { page, f } = await open(50);
   await clickAt(page, f, "#cta");

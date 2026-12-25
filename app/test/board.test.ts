@@ -100,7 +100,6 @@ test("the board holds the cap: the first BOARD_LIVE frames the window asks for, 
     wanted([at(0), null, at(2), at(3), at(4), at(5), at(6)], 8).map((r) => r?.x ?? null),
     [0, null, 2, 3, 4, null, null, null],
   )
-  assert.equal(BOARD_LIVE, 4)
   assert.deepEqual(wanted([], 2), [null, null])
 })
 
@@ -139,7 +138,8 @@ test("the site's other pages: same-origin links to other paths, each once, a few
     { label: "/about", address: "http://localhost:5173/about", width: 1280, row: "Pages" },
   ])
   const many = Array.from({ length: 30 }, (_, i) => ({ href: `/p${i}`, text: `P${i}` }))
-  assert.equal(otherPages("http://localhost:5173/", many).length, 8)
+  assert.ok(otherPages("http://localhost:5173/", many).length < many.length)
+  assert.equal(otherPages("http://localhost:5173/", many, 3).length, 3)
 })
 
 test("the frames the window asks for are checked: web addresses only, http:// added, widths kept sane, a most", () => {

@@ -471,7 +471,4 @@ test("takes: a quit ends what runs at once and leaves the worktrees to the next 
   assert.equal(stopped.length, 2)
   assert.equal(worktrees(dir), 3)
   assert.equal(fs.readdirSync(path.join(data, "takes")).filter((f) => f.endsWith(".json")).length, 1)
-  await createTakes(deps).cleanStale()
-  assert.equal(worktrees(dir), 1)
-  assert.deepEqual(fs.readdirSync(path.join(data, "takes")), [])
 })

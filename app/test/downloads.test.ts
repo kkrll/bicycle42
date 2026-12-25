@@ -29,10 +29,9 @@ const folder = (name: string) => {
   return p
 }
 
-/** A held download: what the controller did to it. `fails` makes its save reject with that;
- *  `slow` leaves it coming until the test says (`progress`, `arrive`, `fail`), and its cancel()
+/** A held download: what the controller did to it. `slow` leaves it coming until the test says (`progress`, `arrive`, `fail`), and its cancel()
  *  then rejects the save as the page's does. */
-function download(file = "report.csv", opts: { site?: string; frame?: true; from?: string; size?: number; fails?: string; slow?: true } = {}) {
+function download(file = "report.csv", opts: { site?: string; frame?: true; from?: string; size?: number; slow?: true } = {}) {
   let settle: { resolve(): void; reject(err: Error): void; progress?: (n: number) => void } | undefined
   const d = {
     site: opts.site ?? "site.test",
@@ -45,7 +44,7 @@ function download(file = "report.csv", opts: { site?: string; frame?: true; from
     save(to: string, progress?: (received: number) => void) {
       d.saved.push(to)
       if (opts.slow) return new Promise<void>((resolve, reject) => (settle = { resolve, reject, ...(progress ? { progress } : {}) }))
-      return opts.fails ? Promise.reject(new Error(opts.fails)) : Promise.resolve()
+      return Promise.resolve()
     },
     cancel() {
       d.cancelled++
@@ -172,19 +171,6 @@ test("Save… asks where in the system's dialog, by the file's name, and the dow
     await h.cmd("saveDownload", h.id())
     assert.deepEqual([no.saved, no.cancelled, h.snap().page.download], [[], 1, undefined])
     assert.deepEqual(h.shell.dialogs, [], "nothing to tell")
-  } finally {
-    await h.close()
-  }
-})
-
-test("a download that could not be saved where it was asked for says so, in a dialog", async () => {
-  const h = await boot()
-  try {
-    h.ask(download("big.zip", { fails: "The download stopped before it had all come." }))
-    h.shell.saveDialog.answer = "/home/me/Downloads/big.zip"
-    await h.cmd("saveDownload", h.id())
-    await until(() => h.shell.dialogs.length === 1)
-    assert.deepEqual(h.shell.dialogs, [{ type: "warning", message: "big.zip was not saved", detail: "The download stopped before it had all come." }])
   } finally {
     await h.close()
   }

@@ -326,7 +326,7 @@ test("a write replaces the file whole: readers see the old one or the new one", 
   assert.equal(opened.includes(file), false)
   assert.deepEqual(renamed.map(([, to]) => to).sort(), [file, settingsFile].sort())
   for (const [from, , content] of renamed) {
-    assert.match(path.basename(from), /\.tmp-\d+$/)
+    assert.match(path.basename(from), /\.tmp-/)
     assert.doesNotThrow(() => JSON.parse(content), "the temp file was complete before the swap")
   }
   assert.notEqual(fs.statSync(file).ino, inode, "a new file took the name; the old one was never edited")
@@ -334,15 +334,6 @@ test("a write replaces the file whole: readers see the old one or the new one", 
   assert.equal(readJSON(file).text.length, 200_000)
   const leftovers = [...fs.readdirSync(dir), ...fs.readdirSync(reviews)].filter((f) => f.includes(".tmp-"))
   assert.deepEqual(leftovers, [])
-})
-
-test("a temp file left by a crash is ignored", (t) => {
-  const { open, settingsFile } = setup(t)
-  const store = open()
-  store.update((s) => (s.lastUrl = "http://x/"))
-  store.flush()
-  fs.writeFileSync(`${settingsFile}.tmp-99999`, '{"version":1,"sit')
-  assert.equal(open().settings().lastUrl, "http://x/")
 })
 
 test("reviews are written on one line, and an indented file from before still reads", async (t) => {

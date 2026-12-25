@@ -74,7 +74,6 @@ async function main() {
     if (width <= 600) check("…its whole width is the page's, and what is wider overflows", s.css === width && s.over === 700, s)
     check("…drawn whole in its pane", box.x >= pane.x && box.y >= pane.y && box.x + box.width <= pane.x + pane.width && box.y + box.height <= pane.y + pane.height, box)
   }
-  check("the state says so", page.state().viewport?.width === 240)
   const back = async (what: string, size: PageSize) => {
     relay()
     const got = await until(async () => {

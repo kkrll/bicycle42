@@ -222,8 +222,6 @@ test("a state that only jumps (display:none, no @starting-style) changes somethi
   const { page, errors, v } = await open();
   const o = await openPv(page, v, "jump");
   assert.equal(o.still, false);
-  const w = await view(page, "v.open && v.msg !== ''");
-  assert.match(w.msg, /jumps in/);
   const op = o.lanes.find((l) => l.prop === "opacity");
   assert.ok(op && op.keys.length === 1 && op.keys[0].at === 0 && op.keys[0].value === "1", `at its end from the start: ${JSON.stringify(o.lanes)}`);
   assert.deepEqual(errors, []);

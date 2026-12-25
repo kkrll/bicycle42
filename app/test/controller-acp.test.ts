@@ -54,6 +54,12 @@ function boot() {
     snap,
     notes,
     note,
+    /** What the app has written so far: a file of its data folder, or all of a folder's in one. */
+    onDisk(name: string): string {
+      const at = path.join(dir, name)
+      if (!fs.existsSync(at)) return ""
+      return fs.statSync(at).isDirectory() ? fs.readdirSync(at).filter((f) => f.endsWith(".json")).map((f) => fs.readFileSync(path.join(at, f), "utf8")).join("\n") : fs.readFileSync(at, "utf8")
+    },
     /** Start the agent, open the site, pick its folder; resolves once a conversation is open. */
     async ready() {
       await cmd("connectAgent", { id: "custom", command })
@@ -153,8 +159,9 @@ test("the app crashes with a note under way: started again, the note is stopped 
     await h.ready()
     h.note("HANG here")
     await until(() => h.notes() === "1:working")
-    // Its ledger is on disk as the work left it.
-    await sleep(400)
+    // The agent's ledger, the settings and the note are on disk as the work left them: waited for
+    // there, since a crash writes nothing and each is written a moment behind.
+    await until(() => /"sent":\[\{/.test(h.onDisk("agents")) && h.onDisk("settings.json").includes("acp-agent.cjs") && h.onDisk("settings.json").includes(h.snap().session!.id) && h.onDisk("reviews").includes('"status":"working"'))
     h.crash()
     await until(() => h.snap().connection.status === "online" && !!h.snap().session)
     await until(() => h.notes() === "1:failed")

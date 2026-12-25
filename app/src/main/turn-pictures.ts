@@ -18,11 +18,14 @@ import type { Shots } from "./shots"
  *  drawn, undefined when it did not answer. */
 export type AskFrame = (p: Page, ask?: { hold?: boolean; scroll?: [number, number] }) => Promise<number | undefined>
 
-/** After a turn or a note is done: the dev server's rebuild and the reload that follows (page.ts waits 400 ms). */
-export const AFTER_WAIT = 1200
-/** After the page has loaded: fonts, pictures, an entrance animation. */
-export const AFTER_SETTLE = 700
-export const AFTER_TRIES = 40
+/** The waits before a settled picture (ms), in one place so the tests can shorten them. */
+export const pictureTiming = {
+  /** After a turn or a note is done: the dev server's rebuild and the reload that follows (page.ts waits 400 ms). */
+  wait: 1200,
+  /** After the page has loaded: fonts, pictures, an entrance animation. */
+  settle: 700,
+}
+const AFTER_TRIES = 40
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -62,10 +65,10 @@ export async function settledCapture(p: Page, frame: AskFrame, opts: { scroll?: 
   const { stillHere } = opts
   const frames = p.holdFrames()
   try {
-    await sleep(AFTER_WAIT)
+    await sleep(pictureTiming.wait)
     for (let i = 0; i < AFTER_TRIES && stillHere() && (p.state().loading || (await p.busy())); i++) await sleep(500)
     if (!stillHere() || p.state().loading) return undefined
-    await sleep(AFTER_SETTLE)
+    await sleep(pictureTiming.settle)
     // Asked without holding first: at another width the page is not scrolled for nothing.
     if (!stillHere() || (opts.width !== undefined && (await frame(p)) !== opts.width)) return undefined
     if (!stillHere()) return undefined

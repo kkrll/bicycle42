@@ -72,8 +72,50 @@ export function fakeHost(o: { under?: string } = {}): FakeHost {
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function until(what: () => boolean | Promise<boolean>, ms = 10_000) {
   const end = Date.now() + ms
-  while (!(await what())) {
+  // A file it reads that is not there is "not yet": git replaces one by taking it away and
+  // writing it again, and a look in between found nothing.
+  const holds = async () => {
+    try {
+      return await what()
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err
+      return false
+    }
+  }
+  while (!(await holds())) {
     if (Date.now() > end) throw new Error("timed out")
     await sleep(20)
   }
+}
+
+/** What is waited for, or a failure that says what did not come: a wait with no end holds the whole run. */
+export function within<T>(wait: Promise<T>, what: string, ms = 10_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not come in ${ms / 1000} s`)), ms)))
+  return Promise.race([wait, late]).finally(() => clearTimeout(timer))
+}
+
+/** A program that answers each line of its stdin with "got <line>" and says "ready" first. */
+export const ECHO = `process.stdout.write("ready\\n"); let b = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", (d) => { b += d; let i; while ((i = b.indexOf("\\n")) >= 0) { process.stdout.write("got " + b.slice(0, i) + "\\n"); b = b.slice(i + 1) } })`
+
+export function reader(stream: NodeJS.ReadableStream) {
+  let text = ""
+  // Decoded as a stream: a character cut between two reads is read whole.
+  stream.setEncoding("utf8")
+  stream.on("data", (d: string) => void (text += d))
+  return () => text
+}
+
+export const bundle = () => path.join(__dirname, "..", "helper.cjs")
+export const helperDir = (h: { home: string }) => path.join(h.home, ".bicycle42")
+/** Ends the helpers there (as fixture.end does), keeping their files. */
+export async function endHelpers(h: { home: string }) {
+  for (const f of fs.readdirSync(helperDir(h)))
+    if (f.endsWith(".sock"))
+      await new Promise<void>((resolve) => {
+        const s = net.connect(path.join(helperDir(h), f))
+        s.on("connect", () => s.write(`${JSON.stringify({ id: 1, method: "shutdown" })}\n`))
+        s.on("data", () => (s.destroy(), setTimeout(resolve, 300)))
+        s.on("error", () => resolve())
+      })
 }
