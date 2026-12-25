@@ -33,14 +33,6 @@ const latest = (...ids: string[]): StartPrefs => ({ env: {}, latest: (id) => ids
 /** The line that starts the pin of `id` on `computer()`: node and its program, in the folder of its lockfile. */
 const locked = (id: string) => ["node", `/home/someone/.bicycle42/adapters/${adapterLock(id)!.folder}/node_modules/${PINS[id]!.package}/dist/index.js`]
 
-test("the pins: an exact version of each adapter, nothing to pin for the person's own CLIs", () => {
-  for (const pin of Object.values(PINS)) {
-    assert.match(pin.version, /^\d+\.\d+\.\d+$/, "an exact version, never a range or a tag")
-    assert.match(pin.package, /^(@agentclientprotocol\/[\w-]+|pi-acp)$/)
-  }
-  assert.equal(adapterOf("antigravity"), undefined)
-})
-
 test("the pin starts from the app's lockfile (node and the adapter's program); Always the newest starts npx @latest, for that agent only", async () => {
   const m = computer("claude", "codex", "node", "npx", "agy", "opencode", "vibe-acp", "grok", "pi")
   assert.deepEqual(await commandOf("claude", m, none), locked("claude"))

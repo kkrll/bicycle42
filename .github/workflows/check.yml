@@ -41,14 +41,14 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun run typecheck
 
-  # On Linux, where the unit tests run every day, in two halves at the same time. The e2e suites are
+  # On Linux, where the unit tests run every day, in three parts at the same time. The e2e suites are
   # left out on purpose: their known flakes must not hold a release back.
   unit:
     strategy:
-      # The other half says what it has to say too.
+      # The other parts say what they have to say too.
       fail-fast: false
       matrix:
-        half: [1/2, 2/2]
+        part: [1/3, 2/3, 3/3]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -71,7 +71,7 @@ jobs:
         env:
           UNIT_TIMEOUT_S: 120
           UNIT_CONCURRENCY: 6
-          UNIT_SHARD: ${{ matrix.half }}
+          UNIT_SHARD: ${{ matrix.part }}
         run: |
           node scripts/build.mjs --unit
           node scripts/unit.mjs

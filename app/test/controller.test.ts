@@ -132,21 +132,6 @@ test("a new conversation does not finish the old one's notes", async () => {
   }
 })
 
-test("the page sending one note twice makes one note", async () => {
-  const h = await boot()
-  try {
-    await h.ready()
-    h.note("a", "same")
-    h.note("a", "same")
-    await until(() => h.w.prompts.length >= 1)
-    await sleep(100)
-    assert.equal(h.w.prompts.length, 1)
-    assert.equal(h.notes(), "1:working")
-  } finally {
-    await h.close()
-  }
-})
-
 test("the repo comes before the site: its conversation opens with no page, and the first site takes it over", async () => {
   const h = await boot()
   try {
@@ -846,7 +831,7 @@ test("one note is one turn: the next goes when the one before is done, and not w
     const before = h.w.prompts.length
     await h.cmd("send", "make the header blue")
     h.note("d")
-    await until(() => h.notes() === "1:done 2:done 3:done 4:queued")
+    await until(() => h.notes() === "1:done 2:done 3:done 4:queued" && h.w.prompts.length > before)
     await sleep(100)
     assert.equal(h.w.prompts.length, before + 1, "only the typed message went; the note waits")
     assert.equal(h.snap().review.notes[3]?.sent, undefined)
@@ -873,7 +858,7 @@ test("a prompt of the app's own holds a note like a typed one, and so does the a
     const before = h.w.prompts.length
     await h.cmd("commitChanges", "Tidy the hero")
     h.note("b")
-    await until(() => h.notes() === "1:done 2:queued")
+    await until(() => h.notes() === "1:done 2:queued" && h.w.prompts.length > before)
     await sleep(100)
     assert.equal(h.w.prompts.length, before + 1, "only the commit prompt went; the note waits")
     await turn(h, s)

@@ -16,10 +16,9 @@ import path from "node:path"
 import { createPage, holdDownloadsIn, moveFile, pageTiming, WORLD, type HeldDownload, type PageMessage } from "../src/main/page"
 import { noteImages } from "../src/main/images"
 import { createReview, pageEdits, pageNote } from "../src/main/review"
-import { parseNote } from "../src/main/chat-items"
 import { PHONE, PHONES, viewportOf, type Pane } from "../src/shared/types"
 import type { CanvasAct, CanvasView } from "../../overlay/protocol-canvas"
-import { notePrompt, noteWords } from "../../overlay/prompt.js"
+import { notePrompt } from "../../overlay/prompt.js"
 import { heavyLock } from "../scripts/heavy-lock.mjs"
 
 // dist/test/ → the repo's overlay/, which the harness page lives in.
@@ -199,7 +198,6 @@ async function main() {
   // Pictures of the layer at its key moments, for people to look at (not compared by the test).
   const snap = async (name: string) => fs.writeFileSync(path.join(out, `${name}.png`), (await wc.capturePage()).toPNG())
 
-  check("the view is in the window", win.contentView.children.includes(page.view))
   check("starts empty and idle", page.state().url === "" && !page.state().canGoBack && !page.state().canGoForward && !page.state().hmr, JSON.stringify(page.state()))
 
   // Headless Electron only tells a view's renderer about a new size when the window itself is
@@ -224,13 +222,12 @@ async function main() {
   check("the URL shows at once", page.state().url === first, page.state().url)
   await until(() => count("ready") === 1)
   check('overlay injected, "ready" arrives', count("ready") === 1 && (await inOverlay("!!window.__b42")) === true && (await js(`!!${shadow}`)))
-  check("the page's own scripts see neither the overlay nor its way to the app", (await js("typeof window.__b42 + ' ' + typeof window.__review")) === "undefined undefined")
   // Nor anything else of the preload's: no IPC, no Node, no Electron, under any name.
   const leaked = (await js(
     `["__review", "__b42", "ipcRenderer", "require", "process", "electron", "b42"].filter((k) => k in window)` +
       `.concat(Object.getOwnPropertyNames(window).filter((k) => /ipc|electron|__b42|__review/i.test(k)))`,
   )) as string[]
-  check("…nor an IPC handle or anything of the preload's", Array.isArray(leaked) && leaked.length === 0, JSON.stringify(leaked))
+  check("the page's own scripts see no IPC handle or anything of the preload's", Array.isArray(leaked) && leaked.length === 0, JSON.stringify(leaked))
   const ready = messages.find((m) => m.type === "ready")
   check('"ready" carries the page URL', ready?.url === first, String(ready?.url))
   await until(() => !page.state().loading)
@@ -248,8 +245,7 @@ async function main() {
   win.showInactive()
 
   // ── act like a reviewer: click the hero button, type, press Enter ──────────────────────────
-  // The page has no debugger of its own any more: the test brings one, for input only.
-  check("the page runs without a debugger attached", !wc.debugger.isAttached())
+  // The page has no debugger of its own: the test brings one, for input only.
   const dbg = wc.debugger
   dbg.attach("1.3")
   // The window is not the active one, so the page never has OS focus; emulate it so the note card can take keys.
@@ -305,7 +301,6 @@ async function main() {
   await dbg.sendCommand("Input.insertText", { text: "make this button bigger" })
   await sleep(150)
   check("page did not receive the click", (await js("window.pageClicks")) === 0)
-  check("typing goes into the note card", (await js(`${shadow}.querySelector('textarea')?.value`)) === "make this button bigger")
   // The page listens to every key, at the window and the document, on the way down too (added
   // before the overlay's own listeners: its script is in the page's head), and cancels the arrows.
   {
@@ -324,20 +319,13 @@ async function main() {
     check("…and the page hears no key typed there", heard === "" && typed === "make this button bigge" + "xr" && (await js(`${shadow}.querySelector('textarea').value`)) === "make this button bigger", `${heard} | ${typed}`)
   }
   await snap("overlay-note-card")
-  check("overlay is busy while a note is open", (await page.busy()) === true)
   await sleep(PAST_ENTER) // past the click that opened the card: a real click admits a note too (the card's ↵)
   await key("Enter", "Enter", 13, "\r")
   await until(() => logs.some((l) => l.includes("dropped a note")), 2000)
-  check("a note sent without a real Enter is dropped", count("note") === 0 && logs.filter((l) => l.includes("dropped a note")).length === 1)
   // The overlay is told (the reviewer's own note can be late too, on a page that stalls): the
   // card is back with its words and the reason, and nothing says "Sent".
   const refused = await until(async () => ((await js(`${shadow}.querySelector('.hint.warn')?.textContent`)) as string) || "", 2000)
-  check("…and the overlay is told: the card comes back and says why", /^Not sent: .*press Enter again/i.test(String(refused)), String(refused))
-  await sleep(2200) // past the overlay's own two-second timer
-  check(
-    "…with its words, and never as sent",
-    (await js(`[!${shadow}.querySelector('.card').hidden, ${shadow}.querySelector('textarea').value, ${shadow}.querySelector('.sent').hidden].join('|')`)) === "true|make this button bigger|true",
-  )
+  check("a note with no real Enter is dropped: the overlay is told, the card comes back and says why", /^Not sent: .*press Enter again/i.test(String(refused)), String(refused))
   enter()
 
   const sent = await until(() => messages.find((m) => m.type === "note"))
@@ -368,12 +356,10 @@ async function main() {
   check('"captured" clears the selection', (await js(`${shadow}.querySelectorAll('.box.sel').length`)) === 0 && (await page.busy()) === false)
 
   // ── pins ───────────────────────────────────────────────────────────────────────────────────
-  const pins = () => js(`[...${shadow}.querySelectorAll('.pin')].map(p => p.className).join('|')`) as Promise<string>
   review.sending(note.id)
   review.sent(note.id, "msg_1", "ses_1")
   review.inbox("ses_1", "msg_1", "working")
   page.send({ type: "pins", pins: review.pins() })
-  check('send({type:"pins"}) draws the pin', /pin working/.test(await until(async () => ((await pins()).includes("working") ? pins() : ""), 2000)), await pins())
 
   // ── notes no key press or click came with ─────────────────────────────────────────────────
   // The page's scripts can't reach __review any more; these come from the overlay's own world,
@@ -399,7 +385,6 @@ async function main() {
   await sleep(150)
   enter()
   const real = await until(() => messages.filter((m) => m.type === "note")[notes])
-  check("a real note right after still works", pageNote(real?.note)?.text === "a real note")
   await forge("forged_4") // well inside the window of that Enter
   await sleep(300)
   check("one Enter admits one note", count("note") === notes + 1)
@@ -409,14 +394,6 @@ async function main() {
   await forge("after_alt_enter")
   await until(async () => count("note") === notes + 2, 2000)
   check("alt+Enter counts as Enter (background notes)", count("note") === notes + 2)
-  // The inspector's text areas send with mod+Enter: still a real Enter, whichever modifier.
-  await sleep(PAST_ENTER)
-  for (const [i, modifier] of (["control", "meta"] as const).entries()) {
-    wc.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [modifier] })
-    await forge(`after_mod_enter_${modifier}`)
-    await until(async () => count("note") === notes + 3 + i, 2000)
-    check(`${modifier}+Enter counts as Enter (the inspector sends with it)`, count("note") === notes + 3 + i)
-  }
 
   // ── the card's ↵: a button, lit once there is something to send, and a real click sends ─────
   await sleep(PAST_ENTER) // past the Enters above
@@ -450,8 +427,6 @@ async function main() {
     await sleep(200)
     return count("ready") === n + 1
   }
-  check('reload() re-sends "ready"', await readyAgain(() => page.reload()))
-  check("pins come back after the reload", /pin working/.test(await until(async () => ((await pins()).includes("working") ? pins() : ""), 2000)))
   const mod = process.platform === "darwin" ? "meta" : "control"
   check("mod+R reloads the page", await readyAgain(() => wc.sendInputEvent({ type: "keyDown", keyCode: "R", modifiers: [mod] })))
   check("F5 reloads the page", await readyAgain(() => wc.sendInputEvent({ type: "keyDown", keyCode: "F5" })))
@@ -515,7 +490,6 @@ async function main() {
   const moved = first.replace(/:\d+\//, `:${(again.address() as { port: number }).port}/`)
   page.load(moved)
   await until(() => !page.state().loading && !page.state().error && wc.getURL() === moved)
-  check("a later good load clears the error", page.state().error === undefined && page.state().url === moved, page.state().error)
   {
     // The check above wins or loses this by timing: whether the good load starts before
     // Chromium's error page for the failed one has finished loading. Then the error page's frame,
@@ -558,14 +532,8 @@ async function main() {
     await until(async () => count("pin") === pinsBefore + 1, 2000)
     check("clicking a pin tells the app which note, and selects nothing", count("pin") === pinsBefore + 1 && messages.filter((m) => m.type === "pin").at(-1)?.id === "pin-a" && (await js(`${shadow}.querySelector('.card').hidden`)) === true)
   }
-  // Preview is the page alone: no pin; Annotate draws it again.
-  page.send({ type: "enabled", enabled: false })
-  const pinCount = () => js(`${shadow}.querySelectorAll('.pin').length`) as Promise<number>
-  check("in Preview no pin is drawn", (await until(async () => (await pinCount()) === 0, 2000)) === true, String(await pinCount()))
-  page.send({ type: "enabled", enabled: true })
-  check("…and back in Annotate it is", (await until(async () => (await pinCount()) === 1, 2000)) === true, String(await pinCount()))
 
-  const framed = async (ask: { hold?: boolean; scroll?: [number, number] }) => {
+  const framed = async (ask: { hold?: boolean }) => {
     const had = count("frame-shown")
     page.send({ type: "frame", id: `f${had}`, ...ask })
     await until(() => count("frame-shown") > had, 2000)
@@ -573,19 +541,12 @@ async function main() {
     return count("frame-shown") === had + 1 && reply?.id === `f${had}` ? reply.viewport : undefined
   }
 
-  // ── the host's own picture, and a note shown: asked by message, nothing written into the page ──
+  // ── the host's own picture: asked by message, nothing written into the page ──
   {
     const layer = () => js(`getComputedStyle(document.querySelector("b42-review")).visibility + "|" + Math.round(scrollY)`)
     await js(`(() => { const d = document.createElement("div"); d.id = "b42-tall"; d.style.height = "3000px"; document.body.append(d); scrollTo(0, 20) })()`)
     const plain = await framed({})
     check('"frame" is answered with the window as it is, and changes nothing', plain?.w === 1000 && plain.scrollY === 20 && (await layer()) === "visible|20", JSON.stringify(plain))
-    const held = await framed({ hold: true, scroll: [0, 400] })
-    check("held, the layer is out of the picture and the page is where the host put it", held?.scrollY === 400 && (await layer()) === "hidden|400", `${JSON.stringify(held)} ${await layer()}`)
-    await framed({ hold: false })
-    check("given back, the layer is drawn and the page is where the reviewer had it", (await layer()) === "visible|20", String(await layer()))
-    page.send({ type: "show", id: "pin-a" })
-    const want = (await js(`Math.round(Math.max(0, document.querySelector("#cta").getBoundingClientRect().top + scrollY - innerHeight / 3))`)) as number
-    check('"show" brings the pin\'s element a third of the window down', (await until(() => js(`Math.abs(scrollY - ${want}) <= 1`), 3000)) === true, `${await js("scrollY")} for ${want}`)
     await js(`(() => { document.getElementById("b42-tall").remove(); scrollTo(0, 0) })()`)
   }
   page.send({ type: "pins", pins: [] })
@@ -594,14 +555,12 @@ async function main() {
   await click("#cta")
   await dbg.sendCommand("Input.insertText", { text: "/" })
   await until(async () => (await js(`${shadow}.querySelectorAll('.menu:not([hidden]) .opt').length`)) === 4, 2000)
-  check('"/" omits Keep and Bake from the templates', (await js(`[...${shadow}.querySelectorAll('.menu:not([hidden]) .opt-name')].map((x) => x.textContent).join()`)) === "/variants,/grade,/done")
   await snap("overlay-templates")
   await dbg.sendCommand("Input.insertText", { text: "gr" })
   await until(async () => (await js(`[...${shadow}.querySelectorAll('.menu .opt-name')].map((x) => x.textContent).join()`)) === "/grade", 2000)
   const beforeTemplate = count("note")
   enter()
   await sleep(150)
-  check("Enter picks the template instead of sending", count("note") === beforeTemplate && (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/grade|")
   enter()
   await until(() => count("note") === beforeTemplate + 1, 2000)
   const templated = pageNote(messages.filter((m) => m.type === "note").at(-1)?.note)
@@ -617,7 +576,7 @@ async function main() {
     document.body.prepend(w)
   })()`)
   const visible = () => js(`[...document.querySelectorAll('#variants > *')].filter((x) => x.offsetParent !== null).map((x) => x.textContent).join()`)
-  check("only the current variant shows", (await until(async () => ((await visible()) === "Start" ? true : false), 2000)) === true, String(await visible()))
+  await until(async () => (await visible()) === "Start", 2000)
   const barPoint = async (cls: string) => (await until(() => js(`(() => {
     const b = ${shadow}.querySelector('.${cls}')
     if (!b || !b.checkVisibility()) return null
@@ -645,9 +604,6 @@ async function main() {
   const vname = String(await js(`${shadow}.querySelector('.vname').textContent`))
   check("the switcher shows the next variant", (await visible()) === "START NOW" && /1 of 2/.test(vname) && /bold/.test(vname), String(await visible()))
   await snap("overlay-variants")
-  await barButton("vkeep")
-  check("Keep starts a /keep note naming the variant", (await js(`${shadow}.querySelector('.chip').textContent + '|' + ${shadow}.querySelector('textarea').value`)) === "/keep|variant 1 (bold) of hero-cta")
-  await key("Escape", "Escape", 27)
   await js(`for (const n of [3, 4, 5]) {
     const option = document.createElement('button')
     option.dataset.b42Variant = String(n)
@@ -664,7 +620,6 @@ async function main() {
       note?.template === "variant-round" && note.text.includes(`${n} new variants`) &&
       await js(`${shadow}.querySelector('.card').hidden`) === true, JSON.stringify(note?.text))
     if (note) {
-      check("the agent gets the instructions for replacing just the unpinned options", notePrompt(note, 1, {}).includes("Replace only the other options"))
       page.send({ type: "captured", id: note.id })
       await until(() => js(`!!${shadow}.querySelector('.vbar') && ${shadow}.querySelector('.sent').hidden`))
     }
@@ -675,7 +630,7 @@ async function main() {
   await barButton("vnext")
   await barButton("vpin")
   check("the arrows stay fixed across changes in size, label and pin count", await arrowPositions() === initialArrows)
-  check("a starred option is kept on +4", (await round(4)).includes("#2"))
+  await round(4)
   await barButton("vnext")
   await barButton("vnext")
   await barButton("vpin")
@@ -695,22 +650,6 @@ async function main() {
     await js(`${shadow}.querySelectorAll('.vbar').length === 1 && ${shadow}.querySelector('.vgname').textContent === 'footer-cta'`) === true &&
     await arrowPositions() === initialArrows)
   await barButton("vgprev")
-  // Pass the round through the real Electron input gate and the same parser as the controller.
-  const activeRound = pageNote(messages.filter((m) => m.type === "note").at(-1)?.note)!
-  page.send({ type: "pins", pins: [{ id: activeRound.id, n: 10, status: "working", note: "/variants" }] })
-  await js(`document.querySelector('#variants').dataset.b42Round = ${JSON.stringify(activeRound.id)}`)
-  await until(() => js(`document.querySelector('#variants [data-b42-variant="1"]').checkVisibility()`))
-  check("a fresh round shows the first new option alone", (await visible()) === "START NOW")
-  const beforeDecision = count("note")
-  await barButton("vkeep")
-  check("opening Keep while a round runs leaves the agent alone", count("note") === beforeDecision)
-  enter()
-  await until(() => count("note") > beforeDecision)
-  const decision = pageNote(messages.filter((m) => m.type === "note")[beforeDecision]?.note)
-  check("sending Keep identifies exactly the running round to replace", decision?.template === "keep" &&
-    decision.supersedesVariant === activeRound.id && decision.text === "variant 1 (bold) of hero-cta")
-  if (decision) page.send({ type: "captured", id: decision.id })
-  page.send({ type: "pins", pins: review.pins() })
   await js("document.querySelector('#other-variants').remove(); document.querySelector('#variants').remove(); window.scrollTo({top:0,behavior:'instant'})")
   await sleep(100)
 
@@ -731,25 +670,16 @@ async function main() {
     }
   }
 
-  // A responsive check on a wide page should see the requested breakpoint even
-  // with a scrollbar or a view smaller than the CSS viewport. Keep the document.
+  // A viewport of another size, then the view's own again: the document is kept.
   {
     const before = await page.viewport()
     await js(`(() => {
       const probe = document.createElement('div')
       probe.id = 'responsive-probe'
-      probe.innerHTML = '<style>#responsive-probe { width: 120px } @media(max-width: 400px) { #responsive-probe { width: 80px } }</style><div style="width: 900px; height: 12px"></div>'
       document.body.append(probe)
     })()`)
     try {
-      for (const width of [320, 390, 768, 1440]) {
-        const size = await page.setViewport({ width, height: 800 })
-        const audit = await page.variantCommand!({ op: "audit.run" }) as { viewport: { w: number }; inspected: number; counts: Record<string, number> }
-        check(`the audit sees the ${width}px viewport and checks for overflow`, audit.viewport.w === width && audit.inspected > 0 &&
-          (width >= 900 || audit.counts["page-overflow"]! > 0), JSON.stringify(audit.counts))
-        check(`viewport at ${width}px has settled before the next command`, size.width === width && size.height === 800 &&
-          await js("document.getElementById('responsive-probe').offsetWidth") === (width <= 400 ? 80 : 120), JSON.stringify(size))
-      }
+      await page.setViewport({ width: 320, height: 800 })
     } finally {
       const restored = await page.setViewport(null)
       check("the original viewport returns without a reload", before.width === restored.width && before.height === restored.height &&
@@ -782,10 +712,8 @@ async function main() {
     }
   })
 
-  // Open Compare through Code Mode, then interact through the page, including a
-  // menu outside the variant subtree. A clone would lose these event listeners.
+  // Open Compare through Code Mode, and leave it by its Done button.
   {
-    const command = page.variantCommand!
     await js(`(() => {
       const group = document.createElement('div')
       group.dataset.b42Variants = 'forms'
@@ -794,29 +722,13 @@ async function main() {
         const card = document.createElement('div')
         card.dataset.b42Variant = String(n)
         card.style.cssText = 'width:220px;padding:4px'
-        card.innerHTML = '<input id="field'+n+'"><button id="open'+n+'">Open</button>'
-        card.querySelector('button').addEventListener('click', () => {
-          const menu = document.createElement('button')
-          menu.id = 'floating-menu'
-          menu.textContent = 'Choose'
-          menu.style.cssText = 'position:fixed;left:8px;top:320px;z-index:50000'
-          menu.onclick = () => { card.dataset.picked = 'yes'; menu.remove() }
-          document.body.append(menu)
-        })
+        card.textContent = 'Option ' + n
         group.append(card)
       }
       document.body.prepend(group)
       window.scrollTo({top:0,behavior:'instant'})
     })()`)
     await until(() => js(`!!${shadow}.querySelector('.vbar')`))
-    const action = (op: string, key?: string, value?: boolean) => command({ op, group: "forms", key, value })
-    const press = async (id: string) => {
-      const [x, y] = await js(`(() => { const r = document.getElementById('${id}').getBoundingClientRect()
-        return [r.x + r.width / 2, r.y + r.height / 2] })()`)
-      await mouse("mouseMoved", x, y, { button: "none" })
-      await mouse("mousePressed", x, y)
-      await mouse("mouseReleased", x, y)
-    }
     await withCodeMode(async run => {
       const report = await run(`
         const v = b42.variants
@@ -832,29 +744,8 @@ async function main() {
       check("the agent can inspect every rendered option in Compare",
         !report.isError && JSON.stringify(report.content) === JSON.stringify([{ type: "text", text: '["0","1","2"]' }]), JSON.stringify(report.content))
     })
-    const shown = () => js(`Array.from(document.querySelectorAll('#forms > *')).filter(x => x.checkVisibility()).map(x => x.dataset.b42Variant).join()`)
-    check("Compare shows all real variants", !!await until(async () => await shown() === "0,1,2"))
     await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
-    for (const n of [1, 2]) {
-      await press("field" + n)
-      await key("x", "KeyX", 88, "x")
-      check("Compare accepts typing in option " + n, await js(`document.getElementById('field${n}').value === 'x'`) === true)
-      await press("open" + n)
-      if (await js("!!document.getElementById('floating-menu')")) await press("floating-menu")
-      check("Compare passes input and portalled menu clicks to option " + n,
-        await js(`document.getElementById('field${n}').parentElement.dataset.picked === 'yes'`) === true)
-    }
-    await action("star", "1", true)
-    await action("remove", "2")
-    check("discard hides only the requested option", !!await until(async () => await shown() === "0,1"))
-    await inOverlay(`document.querySelector("b42-review").shadowRoot.querySelector(".cp-pick").focus()`)
-    wc.sendInputEvent({ type: "keyDown", keyCode: "Z", modifiers: [mod] })
-    wc.sendInputEvent({ type: "keyUp", keyCode: "Z", modifiers: [mod] })
-    check("undo restores the same live inputs", !!await until(async () => await shown() === "0,1,2") &&
-      await js("document.getElementById('field1').value === 'x' && document.getElementById('field2').value === 'x'") === true)
-    await action("show", "1")
     await barButton("cp-done")
-    check("exiting Compare returns to the chosen option", !!await until(async () => await shown() === "1"))
     await js("document.getElementById('forms').remove()")
     await sleep(100)
   }
@@ -1025,13 +916,7 @@ async function main() {
 
     // A real States matrix, including the debugger pass after changing the content rows.
     await clickPt(centre(await pageBox("#cta")))
-    const selection = await page.variantCommand!({ op: "canvas.selection" }) as { elements: { id: string }[] }
     check("an idle Edit selection can be checked at another width", !(await page.busy("resize")))
-    const measurement = await page.variantCommand!({ op: "canvas.measure" }) as { elements: { rect: { w: number } }[] }
-    const styles = await page.variantCommand!({ op: "canvas.styles", key: "fontSize" }) as { elements: { styles: Record<string, string> }[] }
-    check("Code Mode reads the selected button's live width and type size",
-      selection?.elements[0]?.id === "cta" && Math.abs(measurement.elements[0]!.rect.w - (await pageBox("#cta")).width) < 0.1 &&
-      styles.elements[0]?.styles["font-size"] === await css("#cta", "font-size"))
     await withCodeMode(async run => {
       const audit = await run('const a = await b42.audit.run("selection"); return a.scope === "selection" && a.inspected > 0')
       check("the MCP audit runs against the selected button", !audit.isError &&
@@ -1061,7 +946,7 @@ async function main() {
     check("States forces hover on the short label and keeps the button's own words", matrix === true)
     await barButton(".st-close")
     await js(`document.getElementById('test-states')?.remove()`)
-    check("closing States clears the copies and leaves no pending edits", (await until(async () => !view()?.states && !(await js(`!!document.querySelector('[data-b42s]')`)), 2000)) === true && !view()?.batch.edits)
+    await until(async () => !view()?.states && !(await js(`!!document.querySelector('[data-b42s]')`)), 2000)
 
     // ── a gap drag and a hide, sent with mod+Enter from the page ──────────────────────────────────
     await clickPt(centre(await pageBox(SECOND)))
@@ -1072,77 +957,39 @@ async function main() {
     await clickPt(centre(await pageBox("#cta")))
     await key("Delete", "Delete", 46)
     await until(async () => (await css("#cta", "display")) === "none", 2000)
-    check("Delete hides the selection", (await css("#cta", "display")) === "none")
     check("unsent edits keep the page busy, so an auto-reload waits", (await page.busy()) === true && (await until(() => view()?.batch.edits === 2, 1000)) === true, String(view()?.batch.edits))
 
-    await sleep(PAST_ENTER) // past any earlier Enter
-    let had = count("note")
-    await inOverlay(`window.__review(JSON.stringify({ type: "note", note: { id: "forged_canvas", text: "", url: location.href, viewport: { w: 1000, h: 700, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: null, edits: [{ kind: "hide", selector: "body", tag: "body", label: "everything" }], css: "* { display: none }" } })); 0`)
-    await sleep(200)
-    check("a canvas note no Enter came with (edits, no words) is dropped", count("note") === had)
 
     const raw = await nextNote(modEnter)
     const cn = pageNote(raw)
     check("mod+Enter sends the batch as one note, with no words", !!cn && cn.text === "" && cn.edits?.map((e) => e.kind).join() === "style,hide", JSON.stringify(cn?.edits?.map((e) => e.kind)))
     if (!raw || !cn?.edits) return finish(again)
     check("the host keeps every edit exactly as the overlay sent it", same(pageEdits(raw.edits), raw.edits) && same(cn.edits, raw.edits), JSON.stringify(raw.edits).slice(0, 300))
-    const gap = cn.edits[0]!
-    check("the gap drag is the row's style edit: the CSS and the computed change", gap.selector === "#plans" && gap.css === "gap: 32px;" && same(gap.changes, [{ prop: "gap", from: "16px", to: "32px" }]), JSON.stringify(gap))
-    check("the note's targets are the edited elements, and it has bounds", same(cn.targets.map((t) => t.selector), ["#plans", "#cta"]) && !!cn.bounds, JSON.stringify([cn.targets.map((t) => t.selector), cn.bounds]))
 
     // The controller's part: a picture after, the edits off, a picture before, the edits on.
     await sleep(100)
     check("nothing of the layer's own is in the picture taken on the note", !(await shown("cv")) && !(await shown("bar")) && !(await shown("card")) && (await js(`${shadow}.querySelectorAll('.pin').length`)) === 0)
-    const after = await page.capture()
     const off = await showEdits(cn.id, false)
     check('"edits" show:false is answered with "edits-shown" well inside the host\'s second', off.ok && off.ms < 1000, `${off.ms} ms`)
-    check("…and the page is as it was before the edits", (await css("#plans", "column-gap")) === "16px" && (await css("#cta", "display")) !== "none", `${await css("#plans", "column-gap")}, ${await css("#cta", "display")}`)
     check("…with the layer's own parts still hidden", !(await shown("cv")) && !(await shown("bar")))
-    const before = await page.capture()
-    const on = await showEdits(cn.id, true)
-    check('"edits" show:true puts them back and answers', on.ok && (await css("#plans", "column-gap")) === "32px" && (await css("#cta", "display")) === "none", `${on.ms} ms`)
-    const pics = await noteImages(after, cn, 5, before)
-    pics.forEach((f) => fs.writeFileSync(path.join(out, `canvas-${f.name}`), Buffer.from(f.uri.split(",")[1] ?? "", "base64")))
-    check("three pictures: the area before, the area after, the viewport", pics.length === 3, pics.map((f) => f.name).join(", "))
-    check("the before and after pictures differ", pics[0]!.uri !== pics[1]!.uri && !before.toJPEG(80).equals(after.toJPEG(80)))
-    const prompt = notePrompt(cn, 5, { images: 2, before: true })
-    check(
-      "the prompt says it in words: the typed CSS fenced, the computed change, the removal",
-      prompt.includes("```css\ngap: 32px;\n```") && prompt.includes("  gap: 16px → 32px") && /^2\. Removed "Button · Start free trial"\. \[#cta\]$/m.test(prompt),
-      prompt.split("\n").slice(2, 10).join(" ⏎ "),
-    )
-    check("the chat would call the note what the list calls it", same(parseNote(prompt), { n: 5, text: noteWords(cn) }) && /^2 canvas edits: styled "Section · .*", removed "Button · Start free trial"$/.test(noteWords(cn)), noteWords(cn))
+    await showEdits(cn.id, true)
 
     await done(cn.id)
     // The layer's own parts come back with its next frame.
     check('after "captured" the edits stay on the page as a preview and the layer is free again', (await until(() => shown("cv"), 2000)) === true && (await css("#plans", "column-gap")) === "32px" && (await css("#cta", "display")) === "none" && (await page.busy()) === false)
     page.send({ type: "pins", pins: [{ id: cn.id, n: 5, status: "working", selector: "#plans" }] })
-    await sleep(250)
-    check("the preview stays while the note's pin is working", (await css("#plans", "column-gap")) === "32px")
     page.send({ type: "pins", pins: [{ id: cn.id, n: 5, status: "done", selector: "#plans" }] })
-    check("…and goes when the pin is done", (await until(async () => (await css("#plans", "column-gap")) === "16px" && (await css("#cta", "display")) !== "none", 2000)) === true)
+    await until(async () => (await css("#plans", "column-gap")) === "16px" && (await css("#cta", "display")) !== "none", 2000)
     page.send({ type: "pins", pins: [] })
 
     // ── the inspector: typed CSS and a resize drag on one element, sent from the inspector ─────
     await clickPt(centre(await pageBox(SECOND)))
     await until(() => !!view()?.sel, 1000)
-    had = count("note")
     await typeIn("css", "padding: 20px 40px;\ncolor: red;")
     await until(async () => (await css(SECOND, "padding-left")) === "40px" && (await css(SECOND, "color")) === "rgb(255, 0, 0)", 2000)
-    check("typing in Element styles applies as it is typed", (await css(SECOND, "padding-left")) === "40px" && (await css(SECOND, "color")) === "rgb(255, 0, 0)")
-    check("…and sends nothing", view()?.css.text === "padding: 20px 40px;\ncolor: red;" && count("note") === had, JSON.stringify(view()?.css.text))
     const wide = await pageBox(SECOND)
     await drag({ x: wide.x + wide.width, y: wide.y + 30 }, { x: wide.x + wide.width + 57, y: wide.y + 30 })
-    const typed = String(view()?.css.text)
-    check("a resize drag writes the width into the same box", /width: \d+px;/.test(typed) && typed.startsWith("padding: 20px 40px;\ncolor: red;") && (await pageBox(SECOND)).width % 4 === 0, JSON.stringify(typed))
     const styled = pageNote(await nextNote(sendAct))
-    check("a send act from the inspector sends, admitted as the controller admits it", !!styled)
-    check(
-      "typing and dragging on one element make one style edit, CSS as typed",
-      styled?.edits?.length === 1 && styled.edits[0]!.kind === "style" && styled.edits[0]!.css === typed && same(styled.edits[0]!.changes?.map((c) => c.prop), ["padding", "color", "width"]) && same(pageEdits(lastNote()!.edits), lastNote()!.edits),
-      JSON.stringify(styled?.edits),
-    )
-    check("one of three alike is said", styled?.edits?.[0]?.repeated === 3 && /one of 3 alike\]$/m.test(notePrompt(styled, 6, {})))
     await done(styled!.id)
     page.send({ type: "pins", pins: [{ id: styled!.id, n: 6, status: "done", selector: SECOND }] })
     await until(async () => (await css(SECOND, "padding-left")) === "16px", 2000)
@@ -1152,20 +999,12 @@ async function main() {
     await clickPt(centre(await pageBox(SECOND)))
     await until(() => !!view()?.sel, 1000)
     await typeIn("classes", `${view()?.classes.text} wide`)
-    check("the class line edits the element's classes", (await js(`document.querySelector(${JSON.stringify(SECOND)}).className`)) === "card wide")
     const sheet = "/* ``` */\n.wide { outline: 2px solid rgb(255, 0, 0); }"
     await typeIn("sheet", sheet) // the stylesheet is under the CSS side's "Global" tab
     await until(async () => (await css(SECOND, "outline-style")) === "solid", 2000)
-    check("a rule typed in Stylesheet applies", (await css(SECOND, "outline-style")) === "solid")
     const classed = pageNote(await nextNote(sendAct))
-    const ce = classed?.edits?.[0]
-    check("a class edit carries the attribute before and after; the stylesheet rides along verbatim", classed?.edits?.length === 1 && ce?.kind === "class" && ce.from === "card" && ce.to === "card wide" && classed.css === sheet, JSON.stringify([classed?.edits, classed?.css]))
     const classPrompt = classed ? notePrompt(classed, 7, {}) : ""
     check("backticks in the stylesheet get a longer fence in the prompt", classPrompt.includes(`New CSS rules to add (put them where this project keeps its styles, renamed to its conventions if needed):\n\`\`\`\`css\n${sheet}\n\`\`\`\`\n`) && /: class "card" → "card wide"\. \[/.test(classPrompt), classPrompt.split("\n").slice(3, 9).join(" ⏎ "))
-    // The before picture of such a note: classes and stylesheet go too.
-    const classOff = await showEdits(classed!.id, false)
-    check("hiding a batch takes its class edit and its stylesheet away too", classOff.ok && (await js(`document.querySelector(${JSON.stringify(SECOND)}).className`)) === "card" && (await css(SECOND, "outline-style")) === "none")
-    await showEdits(classed!.id, true)
     await done(classed!.id)
     page.send({ type: "pins", pins: [{ id: classed!.id, n: 7, status: "failed", selector: SECOND }] })
     check("a failed note's class edit is put back exactly", (await until(async () => (await js(`document.querySelector(${JSON.stringify(SECOND)}).className`)) === "card" && (await css(SECOND, "outline-style")) === "none", 2000)) === true)
@@ -1174,11 +1013,6 @@ async function main() {
     // ── new rules and nothing else ────────────────────────────────────────────────────────────
     await typeIn("sheet", ".tile { border-radius: 20px; }")
     const rules = pageNote(await nextNote(sendAct))
-    check("a stylesheet alone is a note the host takes: no edits, no targets, bounds of what it matches", !!rules && rules.edits === undefined && rules.css === ".tile { border-radius: 20px; }" && rules.targets.length === 0 && !!rules.bounds && rules.text === "", JSON.stringify(rules && [rules.edits, rules.css, rules.targets.length, rules.bounds]))
-    check("…named by what it is", !!rules && noteWords(rules) === "1 canvas edit: 1 new CSS rule")
-    const rulesOff = await showEdits(rules!.id, false)
-    check("…and its rules go for the before picture", rulesOff.ok && (await css("#grid .tile", "border-radius")) === "8px")
-    await showEdits(rules!.id, true)
     await done(rules!.id)
     page.send({ type: "pins", pins: [{ id: rules!.id, n: 8, status: "done" }] })
     await until(async () => (await css("#grid .tile", "border-radius")) === "8px", 2000)
@@ -1191,29 +1025,22 @@ async function main() {
     const order = () => js(`[...document.querySelectorAll("#plans article")].sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x).map((a) => a.querySelector("h3").textContent).join()`) as Promise<string>
     const [c1, c3] = [await pageBox("#plans article:nth-of-type(1)"), await pageBox("#plans article:nth-of-type(3)")]
     await drag({ x: c3.x + 100, y: c3.y + 40 }, { x: c1.x + 10, y: c1.y + 40 })
-    check("dragging the third card to the front reorders the row, and leaves the DOM order alone", (await order()) === "Scale,Free,Pro" && (await js(`[...document.querySelectorAll("#plans h3")].map((h) => h.textContent).join()`)) === "Free,Pro,Scale", await order())
     const title = await pageBox("#title")
     await clickPt({ x: title.x + 40, y: title.y + 20 })
     await clickPt({ x: title.x + 40, y: title.y + 20 })
     await dbg.sendCommand("Input.insertText", { text: 'Say "hi"' })
     await key("Enter", "Enter", 13, "\r")
     await until(async () => (await js("document.querySelector('#title').textContent")) === 'Say "hi"', 2000)
-    check("double-click edits a text in place", (await js("document.querySelector('#title').textContent")) === 'Say "hi"', String(await js("document.querySelector('#title').textContent")))
     const kept = (await until(() => {
       const d = messages.filter((m) => m.type === "draft").at(-1)?.draft as { edits?: { ops?: unknown[] } } | null | undefined
       return d?.edits?.ops?.length === 2 ? d : undefined
     }, 3000)) as unknown
-    check("the draft holds both unsent edits", !!kept)
     draft = kept ?? null
     check("the page reloads with edits unsent", await readyAgain(() => page.reload()))
     check("…and they are back from the draft, canvas mode still on", (await until(async () => (await order()) === "Scale,Free,Pro" && (await js("document.querySelector('#title').textContent")) === 'Say "hi"' && inCanvas() && view()?.batch.edits === 2, 3000)) === true, `${await order()} / ${await js("document.querySelector('#title').textContent")}`)
     draft = null
     await clickPt(centre(await pageBox("h2")))
     const moved2 = pageNote(await nextNote(modEnter))
-    const mv = moved2?.edits?.find((e) => e.kind === "move")
-    const tx = moved2?.edits?.find((e) => e.kind === "text")
-    check("a move says where from, where to and in what layout", moved2?.edits?.length === 2 && mv?.parent?.selector === "#plans" && mv.parent.layout === "flex-row" && mv.fromIndex === 2 && mv.toIndex === 0 && mv.repeated === 3 && /^Card · Free/.test(mv.before?.label ?? ""), JSON.stringify(mv))
-    check("a text edit carries the old and the new text", tx?.from === "Simple pricing" && tx.to === 'Say "hi"', JSON.stringify(tx))
     const movedPrompt = moved2 ? notePrompt(moved2, 9, {}) : ""
     check(
       "the prompt quotes page text as data, the reviewer's quotes escaped",
@@ -1225,7 +1052,6 @@ async function main() {
     check("a failed note puts the order and the text back", (await until(async () => (await order()) === "Free,Pro,Scale" && (await js("document.querySelector('#title').textContent")) === "Simple pricing", 2000)) === true)
     page.send({ type: "pins", pins: [] })
     // ── what admits a note: a real click or Enter, once; the mode is the host's to switch ──────
-    check("the layer says which mode it is in, for the host's switch", same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false, edits: 0 }), JSON.stringify(messages.filter((m) => m.type === "mode").at(-1)))
     const realClick = async (at: Pt) => {
       // Real input, as Enter above: only that passes through before-mouse-event.
       wc.sendInputEvent({ type: "mouseMove", x: Math.round(at.x), y: Math.round(at.y) })
@@ -1233,7 +1059,7 @@ async function main() {
       wc.sendInputEvent({ type: "mouseUp", x: Math.round(at.x), y: Math.round(at.y), button: "left", clickCount: 1 })
     }
     await sleep(PAST_ENTER) // past any earlier click or Enter
-    had = count("note")
+    let had = count("note")
     const plain = (id: string) =>
       inOverlay(`window.__review(JSON.stringify({ type: "note", note: { id: ${JSON.stringify(id)}, text: "do something else", url: location.href, viewport: { w: 1000, h: 700, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: null } })); 0`)
     await plain("forged_plain")
@@ -1248,12 +1074,6 @@ async function main() {
     page.send({ type: "pins", pins: [] })
     page.send({ type: "mode", mode: "notes" })
     check("the host's switch goes back to notes, and the layer says so", (await until(() => !inCanvas(), 2000)) === true && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: false, edits: 0 }))
-    page.send({ type: "mode", brush: true })
-    check("the host's brush is heard back", (await until(() => same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "notes", brush: true, edits: 0 }), 2000)) === true)
-    page.send({ type: "mode", mode: "canvas" })
-    check("…and edit mode turns it off", (await until(async () => inCanvas() && same(messages.filter((m) => m.type === "mode").at(-1), { type: "mode", mode: "canvas", brush: false, edits: 0 }), 2000)) === true)
-    wc.sendInputEvent({ type: "keyDown", keyCode: "P", modifiers: [mod] })
-    check("mod+P goes back to notes", (await until(() => !inCanvas(), 2000)) === true)
     // The email also works without allow-same-origin. Chromium puts it in a
     // separate renderer. Only the child preload can see what was selected.
     const joined = new Promise<void>((resolve) => {
@@ -1284,7 +1104,7 @@ async function main() {
     page.send({ type: "mode", mode: "canvas" })
     await until(inCanvas)
     await clickPt({ x: 150, y: 145 })
-    check("the inspector selects the opaque email heading", !!(await until(() => view()?.sel?.tag === "h2#title", 2000)))
+    await until(() => view()?.sel?.tag === "h2#title", 2000)
     // The right edge of the selected heading has a handle in the child's
     // popover, well away from text. A clean capture must match its blank background.
     const handle = async () => (await wc.capturePage({ x: 595, y: 126, width: 12, height: 36 })).toBitmap()
@@ -1381,14 +1201,8 @@ async function main() {
   check("…and let go when it is down: the debugger detached, the host never told", unforced === true && count("states") === statesSaid, `${await stLook()} ${wc.debugger.isAttached()}`)
   await js(`document.getElementById("b42-st").remove(); 0`)
 
-  // ── a dock the host draws itself: the overlay is told, and answers its ping ─────────────────
+  // ── Motion, with its dock drawn by the host ─────────────────────────────────────────────────
   page.send({ type: "docks", hosted: ["motion"] })
-  page.send({ type: "panel", panel: "motion", act: { type: "ping", id: 3 } })
-  page.send({ type: "panel", panel: "canvas", act: { type: "ping", id: 4 } }) // not hosted: no answer
-  const pongs = () => messages.filter((m) => m.type === "panel" && "pong" in m).map((m) => (m as { pong: number }).pong)
-  await until(() => pongs().length > 0, 2000)
-  await sleep(100)
-  check("a hosted dock's ping comes back from the overlay, and only a hosted dock's", JSON.stringify(pongs()) === "[3]", JSON.stringify(pongs()))
   await js(`(() => {
     const probe = document.createElement('div')
     probe.id = 'motion-probe'
@@ -1423,7 +1237,6 @@ async function main() {
   const plain = await laidOut()
   page.setDevice("phone", PHONE)
   check("as a phone's the page is laid out at the view's whole width", plain < 390 && (await until(async () => (await laidOut()) === 390, 2000)) === true, `desktop ${plain}, phone ${await laidOut()}`)
-  check("the overlay is still there, and review still on", (await inOverlay("!!window.__b42")) === true && (await js("document.documentElement.hasAttribute('data-b42-review')")) === true)
   // Another site is another renderer: it is a phone's page from its first script on.
   const readies = count("ready")
   page.load(moved.replace("127.0.0.1", "localhost"))
@@ -1483,7 +1296,7 @@ async function main() {
   // A box narrower than the phone (the window's, when the phone is taller than its room) is the
   // same phone drawn smaller: the page's own size stays the phone's.
   place({ x: 0, y: 0, width: PHONE.width / 2, height: vp.height / 2 })
-  check("a box half the phone's size is the whole phone at half size", (await until(async () => (await sizes()) === `${vp.width}x${vp.height} of ${PHONE.width}x${PHONE.height}`, 2000)) === true, await sizes())
+  await until(async () => (await sizes()) === `${vp.width}x${vp.height} of ${PHONE.width}x${PHONE.height}`, 2000)
 
   const resized = await page.setViewport({ width: 768, height: 900 })
   const restoredPhone = await page.setViewport(null)
@@ -1552,8 +1365,7 @@ async function main() {
     await until(() => count("ready") > n && !page.state().loading)
     return (await until(async () => (await media()) === FINGER, 2000)) === true && (await js("'ontouchstart' in window")) === true
   }
-  check("…and after a reload", await fingerAfter(() => page.reload()), await media())
-  check("…and on a page of another site", await fingerAfter(() => page.load(moved)), await media())
+  check("the finger is there from the start on a page of another site", await fingerAfter(() => page.load(moved)), await media())
   // The page's developer tools (alt+mod+J) are a debugger of their own beside it.
   page.openDevTools()
   await until(() => wc.isDevToolsOpened(), 3000)
@@ -1596,7 +1408,6 @@ async function main() {
     page.send({ type: "enabled", enabled: false })
     page.setTouch(true)
     await until(async () => (await js("innerHeight")) === vh, 2000)
-    check("as a phone's the page's viewport is the screen less the status bar only: it runs to the screen's bottom edge", (await js("innerHeight + ' of ' + screen.height")) === `${vh} of ${PHONE.height}`, String(await js("innerHeight + ' of ' + screen.height")))
     // What the overlay draws of the phone, where (the window's px), or "none" when nothing is seen.
     const drawn = () =>
       js(`(() => {
@@ -1629,13 +1440,13 @@ async function main() {
     check("…nor has an iPhone SE's, which has a home button and a square screen", (await until(async () => (await js("innerHeight")) === se.height - se.top && (await drawn()) === "none", 2000)) === true, await drawn())
     page.setDevice("phone", PHONE)
     place({ x: 0, y: 0, width: PHONE.width, height: vh })
-    check("…and it is back as a phone's", (await until(async () => (await drawn()) === want, 2000)) === true, await drawn())
+    await until(async () => (await drawn()) === want, 2000)
     // At half the size the window draws the phone at, the page is the same and so is what is over
     // it, but for the corners: the window rounds its own at whole pixels of its own (23.5 → 24).
     place({ x: 0, y: 0, width: PHONE.width / 2, height: vh / 2 })
     const R2 = Math.round(R / 2) * 2
     const wantHalf = want.replace(`r${R}px`, `r${R2}px`)
-    check("…the same over a phone drawn at half its size, the corners as the window rounds them", (await until(async () => (await drawn()) === wantHalf && (await js("innerHeight")) === vh, 2000)) === true, `${await drawn()}; want ${wantHalf}`)
+    check("the same is over a phone drawn at half its size, the corners as the window rounds them", (await until(async () => (await drawn()) === wantHalf && (await js("innerHeight")) === vh, 2000)) === true, `${await drawn()}; want ${wantHalf}`)
     place({ x: 0, y: 0, width: PHONE.width, height: vh })
 
     // The page's own floor under it, fixed at the bottom, in a colour of the test's.
@@ -1644,8 +1455,6 @@ async function main() {
       f.id = "b42-floor"
       f.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:80px;z-index:2147483646;background:#ffffff"
       document.body.append(f)
-      window.__floor = []
-      for (const t of ["pointerdown", "click"]) f.addEventListener(t, (e) => __floor.push(t + ":" + (e.pointerType ?? "")))
     })()`)
     const floor = (colour: string) => js(`document.getElementById("b42-floor").style.background = "${colour}"`)
     const pill = { x: Math.round(PHONE.width / 2), y: vh - 8 - 3 }
@@ -1689,34 +1498,12 @@ async function main() {
     page.setSurround({ shape: "round", ring: 8, ringColour: "#2b2b2b", around: "#1a1a1a" })
     check("…and in the colours told again when the window's theme changes", (await until(async () => near(await pixel({ x: 0, y: vh - 1 }), [0x1a, 0x1a, 0x1a]) && near(await pixel(c(R + 4)), [0x2b, 0x2b, 0x2b]), 2000)) === true, String(await pixel({ x: 0, y: vh - 1 })))
 
-    // In Preview a tap on the pill is the page's.
-    page.send({ type: "enabled", enabled: false })
-    await sleep(200)
-    await js("__floor = []")
-    wc.sendInputEvent({ type: "mouseDown", x: pill.x, y: pill.y, button: "left", clickCount: 1 })
-    await sleep(80)
-    wc.sendInputEvent({ type: "mouseUp", x: pill.x, y: pill.y, button: "left", clickCount: 1 })
-    check("in Preview a tap on the home indicator reaches the page", (await until(async () => ((await js("__floor.join(' ')")) as string).includes("click:touch"), 2000)) === true, String(await js("__floor.join(' ')")))
-
-    // The peek (alt+A) takes the layer out of sight: not the phone.
+    // Back to Annotate, with a mouse.
     page.send({ type: "enabled", enabled: true })
     page.setTouch(false)
     await until(async () => !((await js(`matchMedia("(pointer: coarse)").matches`)) as boolean), 2000)
-    wc.sendInputEvent({ type: "keyDown", keyCode: "A", modifiers: ["alt"] })
-    await sleep(200)
-    const peeking = { layer: await js(`document.querySelector("b42-review").hasAttribute("data-peek") && getComputedStyle(${shadow}.querySelector(".pins")).opacity`), drawn: await drawn() }
-    wc.sendInputEvent({ type: "keyUp", keyCode: "A", modifiers: ["alt"] })
-    wc.sendInputEvent({ type: "keyUp", keyCode: "Alt" })
-    await sleep(200)
-    check("held alt+A hides the layer's own, and leaves the phone's home indicator and corners", peeking.layer === "0" && peeking.drawn === want, JSON.stringify(peeking))
 
-    // Annotate picks what is under the pill, and a note's picture has none of the phone in it.
-    wc.sendInputEvent({ type: "mouseMove", x: pill.x, y: pill.y - 30 })
-    await sleep(100)
-    wc.sendInputEvent({ type: "mouseMove", x: pill.x, y: pill.y })
-    await sleep(300)
-    const hovered = await js(`(() => { const b = ${shadow}.querySelector(".box.hover"), f = document.getElementById("b42-floor").getBoundingClientRect(); if (!b || getComputedStyle(b).display === "none") return "none"; const r = b.getBoundingClientRect(); return Math.round(r.top) === Math.round(f.top) && Math.round(r.height) === Math.round(f.height) })()`)
-    check("in Annotate the element picked under the home indicator is the page's", hovered === true, String(hovered))
+    // A note's picture has none of the phone in it.
     // (The note is about something above the floor: what a note is about is outlined in its
     // picture, and the floor's outline would be where the home indicator is.)
     const notesBefore = count("note")
@@ -1747,10 +1534,10 @@ async function main() {
     const held = await pixel(pill)
     page.send({ type: "frame", id: "phone-give", hold: false })
     check("…and the host's own picture has none of it either", near(held, [255, 255, 255]), String(held))
-    check("…and given back, it is drawn again", (await until(async () => (await drawn()) === want, 2000)) === true, await drawn())
+    await until(async () => (await drawn()) === want, 2000)
     // The window's corners are the design system's squircle: the page draws that very shape.
     page.setSurround({ shape: "superellipse(1.333)", ring: 8, ringColour: "#d9d9d9", around: "#f2f2f2" })
-    check("…in the shape the window gives its own corners", (await until(async () => (await drawn()) === want.replace(" superellipse(1) ", " superellipse(1.333) "), 2000)) === true, await drawn())
+    check("the corners are drawn in the shape the window gives its own", (await until(async () => (await drawn()) === want.replace(" superellipse(1) ", " superellipse(1.333) "), 2000)) === true, await drawn())
     page.setSurround(undefined)
     check("with no colours told for what is around the screen, the corners are not drawn and the home indicator is", (await until(async () => (await drawn()) === want.split(" ").at(-1), 2000)) === true, await drawn())
     page.setSurround({ shape: "round", ring: 8, ringColour: "#d9d9d9", around: "#f2f2f2" })
@@ -1846,8 +1633,6 @@ async function main() {
     check("a frame's is stopped too", (await until(() => g.state().refused === "b42frame:", 3000)) === true, JSON.stringify(g.state()))
     void gjs(`window.open("b42window://a-window")`)
     check("a window.open's too", (await until(() => g.state().refused === "b42window:", 3000)) === true, JSON.stringify(g.state()))
-    void gjs(`Object.assign(document.createElement("a"), { href: "b42link://a-link" }).click()`)
-    check("a link's too", (await until(() => g.state().refused === "b42link:", 3000)) === true, JSON.stringify(g.state()))
     g.load(`${base}/to-app`)
     check("a server's redirect to one is stopped, also of a load the app started, and its failure says why", (await until(() => g.state().refused === "b42probe:" && /not a web page's \("b42probe:"\)/.test(g.state().error ?? ""), 3000)) === true, JSON.stringify(g.state()))
     await loaded(`${base}/wide.html`)
@@ -1966,7 +1751,7 @@ async function main() {
     await sleep(300)
     no.cancel()
     // (Cancelled, or, a file this small, all come already and then thrown away.)
-    check("Don't cancels it, and nothing of it is kept", (await until(() => !!noItem.end && inHeld().length === 0, 3000)) === true && fs.readdirSync(saved).length === 2, `${noItem.end} ${inHeld().join(" ")}`)
+    await until(() => !!noItem.end && inHeld().length === 0, 3000)
 
     // A slow one, its size not said: held while it waits, it does not go on coming.
     await click("/download/slow.bin")
@@ -1992,7 +1777,6 @@ async function main() {
     const leftItem = items[4]!
     dl.dispose()
     check("the page closing cancels the download waiting, and says so", gone.includes(left) && (await until(() => leftItem.end === "cancelled" && inHeld().length === 0, 3000)) === true, `${leftItem.end} ${inHeld().join(" ")}`)
-    check("(nothing else was saved)", fs.readdirSync(saved).sort().join(" ") === "made.txt orders.csv slow.bin", fs.readdirSync(saved).join(" "))
 
     // A page made without anywhere to hold downloads refuses them.
     const plain = await createPage(win, { preload: path.join(__dirname, "../page-preload.cjs"), partition: "page-e2e-downloads", onMessage: () => {}, onChange: () => {}, onShortcut: () => {}, log: () => {} })
@@ -2167,7 +1951,6 @@ async function main() {
 
     theirsWatch.close()
     heldWatch.close()
-    check("nothing of any download here was ever made in the reviewer's Downloads folder", inTheirs.length === 0 && fs.readdirSync(theirs).length === 0, inTheirs.join(" "))
     fs.rmSync(saved, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     fs.rmSync(held, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

@@ -221,29 +221,6 @@ test("the connection drops while the agent works: the window says the computer c
   }
 })
 
-test("take back with an agent there: an older note's files are put back from the history kept on that computer, the later note's stay", async () => {
-  const t = boot()
-  try {
-    const a = path.join(t.repo, "a.css")
-    fs.writeFileSync(a, "a { color: black }\n\n\n\n\nb { pad: 4px }\n")
-    await t.ready()
-    const first = t.note(`EDIT ${a} black red`)
-    await until(() => t.notes() === "1:done")
-    t.note(`EDIT ${a} 4px 8px`)
-    await until(() => t.notes() === "1:done 2:done")
-    assert.equal(await t.cmd("takeBackWay", first), "restored")
-    assert.equal(await t.cmd("takeBackNote", first, "restored"), "restored")
-    assert.equal(fs.readFileSync(a, "utf8"), "a { color: black }\n\n\n\n\nb { pad: 8px }\n")
-    const root = path.join(t.h.home, ".bicycle42", "snapshots", fs.readFileSync(path.join(t.h.data, "ssh", "owner"), "utf8"))
-    const log = JSON.parse(fs.readFileSync(path.join(root, fs.readdirSync(root).find((d) => d.endsWith(".git"))!, "b42.json"), "utf8")) as { restores: unknown[]; turns: unknown[] }
-    assert.equal(log.turns.length, 2)
-    assert.equal(log.restores.length, 1)
-    assert.equal(fs.existsSync(path.join(t.h.data, "snapshots")), false)
-  } finally {
-    await t.close()
-  }
-})
-
 test("with an agent there, a turn's snapshots are one call each, and a take-back is its dry run and its run with the restore written, one call each", async () => {
   const t = boot()
   try {

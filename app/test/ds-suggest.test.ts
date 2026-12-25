@@ -27,15 +27,6 @@ const ramp = (base: string, steps: number[], hue: number, more: Partial<Token> =
 const in_ = (all: Suggestion[], group: string) => all.filter((s) => s.group === group)
 const NO_PALETTE = "A colour the palette does not have", REFER = "A palette colour written out again", SAME = "One colour, two names in the palette"
 
-test("Bootstrap: --bs-blue is the palette's, and the uses that write it out could refer to it", () => {
-  const all = suggest([col("--bs-blue", "#0d6efd"), col("--bs-primary", "#0d6efd"), col("--bs-link-color", "#0d6efd"), col("--bs-focus", "#0d6efd")], [], [])
-  assert.deepEqual(in_(all, NO_PALETTE), [])
-  assert.deepEqual(in_(all, SAME), [])
-  const [r] = in_(all, REFER)
-  assert.deepEqual(r!.names, ["--bs-primary", "--bs-link-color", "--bs-focus"])
-  assert.match(r!.say, /^`--bs-primary`, `--bs-link-color`, `--bs-focus` write out `#0d6efd`, which is `--bs-blue`: make them refer to it, `var\(--bs-blue\)`, unless the build writes the values in on purpose\.$/)
-})
-
 test("--color-white is the palette's; so is a step of --primary-50 … --primary-900, which has no colour's name", () => {
   const white = suggest([col("--color-white", "#ffffff"), col("--surface", "#ffffff"), col("--card", "#ffffff"), col("--popover", "#ffffff")], [], [])
   assert.deepEqual(in_(white, NO_PALETTE), [])

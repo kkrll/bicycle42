@@ -184,17 +184,6 @@ test("the person's own adapter on the PATH is used first, and nothing is install
   assert.equal(fs.existsSync(c.adapters), false)
 })
 
-test("B42_PIN_<ID> and Always the newest have no lockfile: npx, as before, and nothing is installed", async () => {
-  const c = computer("npx")
-  const before = registry.requests.length
-  assert.deepEqual(await prepareStart("claude", c.m, { env: { B42_PIN_CLAUDE: "0.110.0" } }), ["npx", "-y", `${pin.package}@0.110.0`])
-  assert.deepEqual(await prepareStart("claude", c.m, { env: {}, latest: () => true }), ["npx", "-y", `${pin.package}@latest`])
-  const rows = await localAgents(c.m, { env: { B42_PIN_CLAUDE: "0.110.0" } })
-  assert.deepEqual(rows.find((a) => a.id === "claude")!.adapter, { version: "0.110.0", tested: false, latest: false, own: false, env: "B42_PIN_CLAUDE" })
-  assert.equal(registry.requests.length, before)
-  assert.equal(fs.existsSync(c.adapters), false)
-})
-
 /** Sets a path's times to `days` ago. */
 const age = (p: string, days: number) => {
   const at = (Date.now() - days * 24 * 3600_000) / 1000

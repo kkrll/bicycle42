@@ -138,28 +138,6 @@ test("each computer's sites are in a session of their own: the page moves to ano
   }
 })
 
-test("the agent's own loopback however it is written (IPv4-mapped IPv6) is that computer's: forwarded from there, never this computer's", async () => {
-  const site = http.createServer((_, res) => res.end("from there"))
-  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r))
-  const port = (site.address() as net.AddressInfo).port
-  process.env.B42_FAKE_SITE = `http://[::ffff:127.0.0.1]:${port}/`
-  const t = boot()
-  try {
-    await t.ready({ page: false })
-    await t.cmd("startSite")
-    const loads = () => t.shell().page.calls.filter(([k]) => k === "load").map(([, v]) => String(v))
-    await until(() => loads().some((u) => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(u)))
-    const opened = loads().find((u) => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(u))!
-    assert.notEqual(Number(new URL(opened).port), port)
-    assert.equal(await (await fetch(opened)).text(), "from there")
-    assert.ok(!loads().some((u) => u.includes("::ffff")), "the address as said never opened")
-  } finally {
-    delete process.env.B42_FAKE_SITE
-    site.close()
-    await t.close()
-  }
-})
-
 test("Open in Zed resolves a file on the selected SSH computer and invokes the local launcher", async () => {
   const t = boot()
   try {

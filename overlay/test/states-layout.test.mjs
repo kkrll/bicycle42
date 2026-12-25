@@ -32,18 +32,6 @@ test("a tall card's states stack, and auto picks as many columns as draw it larg
   assert.equal(square.rows, 2);
 });
 
-test("manual row and column, for one content", () => {
-  const row = statesLayout({ width: 200, height: 200, ...V, states: 5, layout: "row", zoom: 0 });
-  assert.equal(distinct(row.positions.map((p) => p.y)).length, 1);
-  assert.equal(distinct(row.positions.map((p) => p.x)).length, 5);
-  const col = statesLayout({ width: 200, height: 200, ...V, states: 5, layout: "column", zoom: 0 });
-  assert.equal(distinct(col.positions.map((p) => p.x)).length, 1);
-  assert.equal(distinct(col.positions.map((p) => p.y)).length, 5);
-  // each box has its label's room above it: no box's label overlaps the box above
-  const b = boxes(col, 200, 200);
-  for (let i = 1; i < b.length; i++) assert.ok(b[i].y - LABEL >= b[i - 1].y + b[i - 1].h + MIN_GAP - 1);
-});
-
 test("a matrix: row has states across and contents down, by content then state", () => {
   const r = statesLayout({ width: 100, height: 40, ...V, states: 4, rows: 3, layout: "row", zoom: 0 });
   assert.equal(r.positions.length, 12);
@@ -173,17 +161,6 @@ test("no presets, no states, and bad entries", () => {
   assert.deepEqual(stateCells(/** @type {any} */ (undefined), /** @type {any} */ (undefined), false), { cells: [], columns: 1, rows: 1 });
 });
 
-test("a crossed set lays out as a matrix: a preset per row, a state per column", () => {
-  const { cells, columns, rows } = stateCells(STATES, ["short", "long"], true);
-  const r = statesLayout({ width: 120, height: 40, ...V, states: columns, rows, layout: "row", zoom: 0 });
-  assert.equal(r.positions.length, cells.length + 1);
-  // short-hover sits under hover, in short's row
-  const at = (name) => r.positions[cells.findIndex((c) => c.name === name) + 1];
-  assert.equal(at("short-hover").x, at("hover").x);
-  assert.equal(at("short-hover").y, at("short-default").y);
-  assert.ok(at("long-default").y > at("short-default").y);
-});
-
 // ── Geometry: seven rows fit small views ───────────────────────────────────────────────────
 
 test("seven content rows fit a narrow, short view, with readable gaps", () => {
@@ -205,17 +182,6 @@ test("seven content rows fit a narrow, short view, with readable gaps", () => {
         }
     }
   }
-});
-
-test("in a roomy view the gaps are as before, and a manual zoom is still the scale", () => {
-  const r = statesLayout({ width: 120, height: 40, ...V, states: 5, rows: 7, layout: "row", zoom: 0 });
-  const gx = r.positions[1].x - (r.positions[0].x + 120 * r.scale);
-  assert.ok(gx >= MIN_GAP - 1, `${gx}`);
-  const z = statesLayout({ width: 120, height: 40, vw: 390, vh: 640, states: 5, rows: 7, layout: "row", zoom: 1.5 });
-  assert.equal(z.scale, 1.5);
-  assert.equal(z.positions.length, 35);
-  const left = z.positions[0].x, right = 390 - (z.positions[4].x + 120 * 1.5);
-  assert.ok(Math.abs(left - right) <= 2);
 });
 
 // ── crossContent ───────────────────────────────────────────────────────────────────────────

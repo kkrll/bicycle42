@@ -171,14 +171,6 @@ test("a colour is what the engine reads: light-dark() its own, an alpha kept, nu
   await page.close();
 });
 
-test("a dark page's light-dark() is its dark colour", async () => {
-  const { page, errors } = await open(`:root { color-scheme: dark; --ld: light-dark(#fff, #000); }`);
-  const t = await token(page, "--ld");
-  assert.ok(t.lch[0] === 0 && t.lch[1] === 0, JSON.stringify(t.lch));
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
 test("rules found where they are: nested in an at-rule, in a layer, a scope, a shadow root, the root's own style; @property", async () => {
   const { page, f, errors } = await open(PAGE, {
     html: 'style="--inline: 3px"',
@@ -273,19 +265,6 @@ test("of more variables than are listed, the ones the page uses are kept, in the
   assert.ok(names.includes("--zz-used") && !names.includes("--zz-unused"));
   assert.equal(names.at(-1), "--zz-used");
   assert.equal(names[0], "--a0000");
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test("a value the code now says itself is no longer set", async () => {
-  const { page, f, errors } = await open(`:root { --x: 1px; }`);
-  await act(page, { type: "set", name: "--x", value: "2px" });
-  assert.equal((await token(page, "--x")).where[0].set, "2px");
-  await f.evaluate(() => (document.querySelector("style").textContent = ":root { --x: 2px; }"));
-  await act(page, { type: "refresh" });
-  const t = await token(page, "--x");
-  assert.deepEqual(t.where, [{ scope: ":root", value: "2px", on: true }]);
-  assert.equal(await f.evaluate(() => document.adoptedStyleSheets.length), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });

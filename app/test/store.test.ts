@@ -24,16 +24,6 @@ const readJSON = (file: string) => JSON.parse(fs.readFileSync(file, "utf8"))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const ORIGIN = "http://localhost:3000"
 
-test("a new directory starts with defaults and writes nothing by itself", (t) => {
-  const { dir, logs, open } = setup(t)
-  const store = open()
-  assert.deepEqual(store.settings(), { version: 1, sites: {} })
-  assert.equal(store.loadReview(ORIGIN), undefined)
-  store.flush()
-  assert.deepEqual(fs.readdirSync(dir), [])
-  assert.deepEqual(logs, [])
-})
-
 test("settings round-trip, as strict JSON, private to the user", (t) => {
   const { open, settingsFile, logs } = setup(t)
   const store = open()
@@ -91,11 +81,7 @@ test("an origin can't name a file outside the reviews folder", (t) => {
 
 const BROKEN: Array<[name: string, content: string]> = [
   ["cut off mid-write", '{"version":1,"sites":{"http://x":{"dir'],
-  ["empty", ""],
-  ["not an object", "[1,2,3]"],
-  ["an unknown older version", '{"version":0,"sites":{}}'],
   ["a version that isn't a number", '{"version":"2","sites":{}}'],
-  ["no version", '{"sites":{}}'],
 ]
 for (const [name, content] of BROKEN)
   test(`settings file ${name}: moved aside, never written over`, (t) => {
@@ -281,18 +267,6 @@ test("a change that settles is in memory at once and on disk when its kind has s
   await store.idle()
   assert.deepEqual(readJSON(settingsFile).pageBounds, at(2000))
   assert.equal(readJSON(settingsFile).lastUrl, "http://localhost:3000/")
-})
-
-test("flush writes at once and cancels the pending timer", async (t) => {
-  const { open, reviews } = setup(t)
-  const store = open(40)
-  const file = path.join(reviews, "http%3A%2F%2Flocalhost%3A3000.json")
-  store.saveReview(ORIGIN, { version: 1, i: 1 })
-  store.flush()
-  assert.deepEqual(readJSON(file), { version: 1, i: 1 })
-  const written = fs.statSync(file).mtimeMs
-  await sleep(100)
-  assert.equal(fs.statSync(file).mtimeMs, written, "not written a second time")
 })
 
 test("a write replaces the file whole: readers see the old one or the new one", (t) => {

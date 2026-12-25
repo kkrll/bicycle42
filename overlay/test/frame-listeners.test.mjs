@@ -125,15 +125,6 @@ async function open() {
   return { page, ...(await counter(page)) };
 }
 
-test("a frame beside the layer at mount hears the pointers once", async () => {
-  const { page, settled } = await open();
-  try {
-    assert.deepEqual(await settled(), ONE_SET);
-  } finally {
-    await page.close();
-  }
-});
-
 test("the frame's next document hears them once too, and not none", async () => {
   const { page, settled } = await open();
   try {

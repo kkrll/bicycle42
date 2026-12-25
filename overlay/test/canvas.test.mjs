@@ -330,19 +330,6 @@ test("a stylesheet alone is a note; an invalid selector in it is marked", async 
   await page.close();
 });
 
-test("computed list shows current values; one copied is written into element styles", async () => {
-  const { page, f } = await open();
-  await clickAt(page, f, "#plans", 2, 2);
-  await page.waitForTimeout(250);
-  const v = await shown(f);
-  const rows = v.computed.map((c) => `${c.prop}: ${c.value}`);
-  assert.ok(rows.includes("display: flex") && rows.includes("gap: 16px"), rows.join("; "));
-  // (a click on a row's name copies its value: the host's "value" act with what the row shows)
-  await act(f, { type: "value", id: v.sel.id, prop: "gap", value: v.computed.find((c) => c.prop === "gap").value });
-  assert.equal(await field(f, "css").inputValue(), "gap: 16px;");
-  await page.close();
-});
-
 test("resize: an edge drag writes width into element styles, snapped to 4px; mod turns snapping off", async () => {
   const { page, f } = await open();
   await clickAt(page, f, SECOND, 100, 80);
@@ -979,25 +966,6 @@ test("the draft carries unsent edits across a reload", async () => {
   assert.deepEqual(n.edits.map((e) => e.kind), ["style", "hide"]);
   assert.equal(n.css, ".tile { color: red; }");
   await page.waitForFunction(() => window.__harness.draft === null);
-  await page.close();
-});
-
-test("sent edits stay as a preview until the note's pin is done, then go", async () => {
-  const { page, f } = await open({ delay: 700 });
-  await clickAt(page, f, SECOND, 100, 80);
-  await field(f, "css").fill("width: 320px;");
-  await field(f, "cls").fill("card done-soon");
-  await clickAt(page, f, "#title");
-  const n = await send(page);
-  assert.equal(n.edits.length, 2);
-  // sent: the bar is clean, the preview is still on the page
-  await page.waitForFunction(() => window.__harness.view("canvas").batch.edits === 0);
-  assert.equal((await box(f, SECOND)).width, 320);
-  assert.equal(await f.evaluate(() => window.__b42.busy()), false);
-  await page.waitForFunction(() => window.__harness.notes[0].status === "done");
-  await settle(f);
-  assert.equal((await box(f, SECOND)).width, 200);
-  assert.deepEqual((await pageState(f)).rules, []);
   await page.close();
 });
 

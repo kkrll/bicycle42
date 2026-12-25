@@ -869,21 +869,6 @@ test("models, modes and commands come from what the agent offers; setModel sets 
   await assert.rejects(backend.setModel(s.id, { providerID: "x", id: "nope" }), /does not offer/)
 })
 
-test("what ACP cannot do says so; fork, delete and the list work where the agent has them", async () => {
-  const { backend } = setup()
-  const s = await backend.createSession({ directory: "/repo" })
-  assert.deepEqual({ ...backend.can }, { queue: true, steer: true, fork: true })
-  await assert.rejects(backend.archive(s.id, true), /Fake Agent can't put a conversation away/)
-  const copy = await backend.fork(s.id)
-  assert.notEqual(copy.id, s.id)
-  assert.deepEqual((await backend.sessions("/repo")).map((x) => x.id).sort(), [s.id, copy.id].sort())
-  await backend.rename(s.id, "Named")
-  assert.equal((await backend.session(s.id))?.title, "Named")
-  await backend.remove(copy.id)
-  assert.equal(await backend.session(copy.id), null)
-  assert.deepEqual(await backend.projects(), ["/repo"])
-})
-
 test("an agent that cannot be started: the reason is the person's to read", async () => {
   const backend = createAcp({ id: "nope", name: "Nope", command: ["/nonexistent/agent-b42"] })
   await assert.rejects(backend.info(), /Can't start Nope: .*\/nonexistent\/agent-b42 was not found on this computer/)

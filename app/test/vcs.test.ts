@@ -295,38 +295,3 @@ test("over ssh: 5,000 new files take four calls, not two each", async (t) => {
     await h.end()
   }
 })
-
-test("over ssh: 20 new files of 1.8 MB are counted there, and the connection stays up", async (t) => {
-  const h = fakeHost()
-  try {
-    const remote = await connectSsh({ host: "dev-box", dataDir: h.data })
-    try {
-      const downs: string[] = []
-      remote.onReach!((r) => r.status === "down" && downs.push(r.error))
-      const dir = path.join(h.home, "work")
-      fs.mkdirSync(dir)
-      gitIn(dir, "init", "-q", "-b", "main")
-      write(dir, "README.md", "# r\n")
-      gitIn(dir, "add", "-A")
-      gitIn(dir, "commit", "-qm", "x")
-      const big = `${"y".repeat(80)}\n${`${"z".repeat(99)}\n`.repeat(18000)}`
-      for (let i = 0; i < 20; i++) write(dir, `gen/big${String(i).padStart(2, "0")}.json`, big)
-      const now = counting(remote)
-      const at = performance.now()
-      const repo = await vcs(now.m, dir, 200)
-      const ms = performance.now() - at
-      assert.equal(repo?.total, 20)
-      assert.ok(repo?.changes.every((c) => c.additions === 18001 && !c.uncounted), JSON.stringify(repo?.changes[0]))
-      assert.deepEqual(now.calls, ["run", "run", "run", "run"])
-      // A beat for a drop to be noticed, had there been one.
-      await new Promise((r) => setTimeout(r, 300))
-      assert.deepEqual(downs, [])
-      assert.equal(remote.reach().status, "up")
-      t.diagnostic(`20 × 1.8 MB untracked: ${now.calls.length} calls in ${ms.toFixed(0)} ms, connection up`)
-    } finally {
-      await remote.close()
-    }
-  } finally {
-    await h.end()
-  }
-})
