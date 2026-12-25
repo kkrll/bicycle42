@@ -63,14 +63,12 @@ jobs:
       # and Chromium's sandbox then refuses to start; this lets it.
       - name: Let Electron's sandbox start
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # Six files at once on four processors: most of a test's time is spent waiting (for a process,
-      # an ssh, a timer). A file's own tests go one after another, so one long file is what the whole
-      # run waits for: split it rather than add to it.
+      # A file's own tests go one after another, so one long file is what the whole run waits for:
+      # split it rather than add to it.
       # A hang prints what was still running and what kept each test file alive (unit.mjs).
       - name: Unit tests
         env:
           UNIT_TIMEOUT_S: 120
-          UNIT_CONCURRENCY: 6
           UNIT_SHARD: ${{ matrix.part }}
         run: |
           node scripts/build.mjs --unit

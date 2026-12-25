@@ -4,7 +4,8 @@
 //   node scripts/unit.mjs [dist/test/some.test.cjs ...]
 //
 // UNIT_SHARD=1/2 runs every second file, from the first (CI: a machine for each part).
-// UNIT_CONCURRENCY is how many files run at once (node's own: the processors, less one).
+// UNIT_CONCURRENCY is how many files run at once, two more than there are processors without it: most
+// of a test's time is spent waiting (for a process, an ssh, a timer).
 //
 // Why: node --test runs each file in a child process that reports over a pipe. With
 // --test-force-exit the child calls process.exit() as soon as its tests are done, and what it
@@ -60,7 +61,7 @@ const child = spawn(
   process.execPath,
   [
     "--test",
-    ...(process.env.UNIT_CONCURRENCY ? [`--test-concurrency=${process.env.UNIT_CONCURRENCY}`] : []),
+    `--test-concurrency=${process.env.UNIT_CONCURRENCY ?? os.availableParallelism() + 2}`,
     `--require=${hangReport}`,
     "--test-reporter=spec", "--test-reporter-destination=stdout",
     `--test-reporter=${path.join(root, "scripts", "unit-ledger.mjs")}`, `--test-reporter-destination=${ledgerFile}`,

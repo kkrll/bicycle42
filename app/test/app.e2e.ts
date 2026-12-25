@@ -1068,7 +1068,9 @@ async function main() {
       await ui(`document.querySelector('${picker}')?.close()`)
       await until(() => page.view.getVisible())
       await ui(`document.querySelector('.cd-trow.on').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true}))`)
-      await ui(`[...document.querySelectorAll('.cd-menu button')].find(b => b.textContent.includes('Open in Zed'))?.click()`)
+      const zedItem = `[...document.querySelectorAll('.cd-menu button')].find(b => b.textContent.includes('Open in Zed'))`
+      await until(() => ui(`!!${zedItem}`))
+      await ui(`${zedItem}?.click()`)
       check("the tree context menu opens the component in Zed", (await until(() => args() === siteDir + "\n" + component + ":3")) === true, args())
       const shortcut = () => ui(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', code: 'KeyO', ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, shiftKey: true }))`)
       fs.renameSync(component, component + ".bak")
