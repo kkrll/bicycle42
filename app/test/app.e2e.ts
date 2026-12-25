@@ -2574,10 +2574,21 @@ async function main() {
   await ui(`document.querySelector('.composer textarea').focus()`)
   await windowDbg.sendCommand("Input.insertText", { text: "tighter please" })
   const footNotes = state().review.notes.length
+  // (A picture too: Edit's note takes words alone.)
+  await ui(`(async () => {
+    const data = new DataTransfer()
+    const blob = await new Promise((resolve) => document.createElement("canvas").toBlob(resolve))
+    data.items.add(new File([blob], "reference.png", { type: "image/png" }))
+    document.querySelector(".composer textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+  })()`)
+  await until(() => ui(`!!document.querySelector(".composer-image")`))
   await ui(`document.querySelector('.composer .send').click()`)
   const footSent = await until(() => state().review.notes.length === footNotes + 1, 4000)
   const footNote = state().review.notes.at(-1)
   check("the message box's Send makes the note, with the words typed in it", footSent === true && footNote?.text === "tighter please" && footNote.edits?.[0]?.startsWith("Styled") === true, `${state().review.notes.length - footNotes} new: ${JSON.stringify(footNote)}`)
+  check("…a picture beside those words is not lost: it stays in the box, and a line says so", (await ui(`!!document.querySelector(".composer-image") && document.body.textContent.includes("Your pictures stay in the box: Edit's note goes without them.")`)) === true)
+  await ui(`document.querySelector(".composer-image")?.click()`)
+  await until(() => ui(`!document.querySelector(".composer-image")`))
   check("…and the footer is empty again, and says it was sent", (await until(() => ui(`document.querySelector('.cd-head .cd-count').textContent === "No edits" && /^Sent/.test(document.querySelector('.cd-foot .cd-msg')?.textContent ?? "")`))) === true)
   await ui(`document.querySelector('.mode[data-mode="edit"]').click()`)
   await until(() => state().review.mode === "edit")
@@ -2759,6 +2770,12 @@ async function main() {
   // A keyframe dragged in the window: the page's keyframes follow.
   const mgrip = (await ui(`(() => { const r = document.querySelector('.mdock-kspan[data-lane="opacity"] .mdock-key[data-at="100"]').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)) as { x: number; y: number }
   const wmouse = (type: "mouseDown" | "mouseMove" | "mouseUp", x: number) => win.webContents.sendInputEvent({ type, x, y: mgrip.y, button: "left", clickCount: 1 })
+  // The bar between two keyframes is the first one's: a press on it selects that keyframe.
+  const barX = (await ui(`(() => { const r = document.querySelector('.mdock-kspan[data-lane="opacity"] .mdock-sb[data-at="0"]').getBoundingClientRect(); return Math.round(r.x + r.width / 2) })()`)) as number
+  wmouse("mouseMove", barX)
+  wmouse("mouseDown", barX)
+  wmouse("mouseUp", barX)
+  check("a press on a lane's bar selects the keyframe it starts from", (await until(() => ui(`document.querySelector('.mdock-kspan[data-lane="opacity"] .mdock-key.on')?.dataset.at === "0"`))) === true)
   wmouse("mouseMove", mgrip.x)
   wmouse("mouseDown", mgrip.x)
   for (let i = 1; i <= 6; i++) {
