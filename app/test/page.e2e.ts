@@ -1437,7 +1437,7 @@ async function main() {
     const se = PHONES.find((p) => p.id === "iphone-se")!
     page.setDevice("phone", se)
     place({ x: 0, y: 0, width: se.width, height: se.height - se.top })
-    check("…nor has an iPhone SE's, which has a home button and a square screen", (await until(async () => (await js("innerHeight")) === se.height - se.top && (await drawn()) === "none", 2000)) === true, await drawn())
+    check("…nor has an iPhone SE's, which has a home button and a square screen", (await until(async () => (await js("innerHeight")) === se.height - se.top && (await drawn()) === "none", 2000)) === true, `${await drawn()}, ${await js("innerHeight")} of ${se.height - se.top} tall`)
     page.setDevice("phone", PHONE)
     place({ x: 0, y: 0, width: PHONE.width, height: vh })
     await until(async () => (await drawn()) === want, 2000)
