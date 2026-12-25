@@ -151,7 +151,8 @@ async function main() {
   const roomWidth = (await ui(`document.querySelector(".board-room")?.clientWidth`)) as number
   // (The window draws a picture a moment after it is taken.)
   const pictures = async () => (await ui(`document.querySelectorAll(".board-frame img").length`)) as number
-  await until(async () => (await pictures()) >= 4)
+  // (A frame whose page changed is taken again, and has no picture for that moment.)
+  await until(async () => (await pictures()) >= 4 && row().every((p) => p.shot), 20000)
   const imgs = await pictures()
   check(
     "a room too narrow for a frame to be live: every frame of the row still gets its picture, drawn",

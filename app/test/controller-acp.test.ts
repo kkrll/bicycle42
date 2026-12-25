@@ -247,7 +247,8 @@ test("the snapshot before a turn comes too late: the message goes anyway, and it
     // Because the adapter said so (turnUntrusted), not by luck: the first turn is logged untrusted, the second not.
     const root = path.join(h.dir, "snapshots")
     const log = JSON.parse(fs.readFileSync(path.join(root, fs.readdirSync(root).find((d) => d.endsWith(".git"))!, "b42.json"), "utf8")) as { turns: Array<{ untrusted?: true }> }
-    assert.deepEqual(log.turns.map((t) => !!t.untrusted), [true, false])
+    // (The asking is a turn too, there once it is done.)
+    assert.deepEqual(log.turns.slice(0, 2).map((t) => !!t.untrusted), [true, false])
   } finally {
     timing.beforeTurn = was
     await h.close()
