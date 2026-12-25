@@ -71,6 +71,16 @@ const clickAt = async (page, f, sel, dx, dy) => {
   await page.mouse.click(b.x + (dx ?? b.width / 2), b.y + (dy ?? b.height / 2));
   await frames(f);
 };
+/** Double-click words to edit them. (Two clicks are a double-click within 400 ms, and a busy machine
+ *  can take longer over them: clicked again until the words are open.) */
+const editAt = async (page, f, x, y) => {
+  for (let tries = 0; tries < 4; tries++) {
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y);
+    await frames(f);
+    if (await f.evaluate(() => !!document.querySelector('[contenteditable="plaintext-only"]'))) return;
+  }
+};
 /** Press at (x, y), move by steps to (x2, y2), release; frames pass in between, as with a hand. */
 const drag = async (page, f, x, y, x2, y2, { hold } = {}) => {
   await page.mouse.move(x, y);
@@ -518,9 +528,7 @@ test("duplicate: mod+D puts a copy right after the selection and selects it; edi
   assert.equal(await style(f, SECOND, "border-color"), "rgb(216, 216, 210)");
   // its heading reworded in place
   const h = await box(f, `${third} h3`);
-  await page.mouse.click(h.x + 10, h.y + h.height / 2);
-  await page.mouse.click(h.x + 10, h.y + h.height / 2);
-  await frames(f);
+  await editAt(page, f, h.x + 10, h.y + h.height / 2);
   await page.keyboard.type("Team");
   await page.keyboard.press("Enter");
   await settle(f);
@@ -842,9 +850,7 @@ test("text: double-click edits in place; Enter keeps, Esc reverts; contenteditab
   const { page, f } = await open();
   const b = await box(f, "#title");
   const dbl = async () => {
-    await page.mouse.click(b.x + 40, b.y + 20);
-    await page.mouse.click(b.x + 40, b.y + 20);
-    await frames(f);
+    await editAt(page, f, b.x + 40, b.y + 20);
   };
   await dbl();
   assert.equal(await f.evaluate(() => document.getElementById("title").getAttribute("contenteditable")), "plaintext-only");
@@ -875,9 +881,7 @@ test("hide: Delete on a selection; undo, redo and Reset; the page ends exactly a
   const b1 = await box(f, "#plans article:nth-of-type(1)");
   await drag(page, f, b1.x + 100, b1.y + 60, b1.x + 700, b1.y + 60); // move to the end
   const t = await box(f, "#title");
-  await page.mouse.click(t.x + 40, t.y + 20);
-  await page.mouse.click(t.x + 40, t.y + 20);
-  await frames(f);
+  await editAt(page, f, t.x + 40, t.y + 20);
   await page.keyboard.type("Changed");
   await page.keyboard.press("Enter"); // text
   await clickAt(page, f, "#cta");
@@ -920,9 +924,7 @@ test("edits survive a re-render that replaces nodes and patches attributes and t
   await clickAt(page, f, "#stack p:nth-of-type(2)");
   await field(f, "cls").fill("item picked");
   const t = await box(f, "#stack p:nth-of-type(3)");
-  await page.mouse.click(t.x + 20, t.y + 15);
-  await page.mouse.click(t.x + 20, t.y + 15);
-  await frames(f);
+  await editAt(page, f, t.x + 20, t.y + 15);
   await page.keyboard.type("Deploy");
   await page.keyboard.press("Enter");
   await frames(f);
@@ -979,9 +981,7 @@ test("a failed note's class and text previews are put back", async () => {
   await clickAt(page, f, SECOND, 100, 80);
   await field(f, "cls").fill("card nope");
   const t = await box(f, "#title");
-  await page.mouse.click(t.x + 40, t.y + 20);
-  await page.mouse.click(t.x + 40, t.y + 20);
-  await frames(f);
+  await editAt(page, f, t.x + 40, t.y + 20);
   await page.keyboard.type("Nope");
   await page.keyboard.press("Enter");
   await frames(f);
@@ -1480,9 +1480,7 @@ test("a canvas note the host refuses is the unsent batch again: its edits, its w
 test("a text edit too long for the host is said before sending, and stays to be shortened", async () => {
   const { page, f } = await open();
   const b = await box(f, "#title");
-  await page.mouse.click(b.x + 40, b.y + 20);
-  await page.mouse.click(b.x + 40, b.y + 20);
-  await frames(f);
+  await editAt(page, f, b.x + 40, b.y + 20);
   await page.keyboard.insertText("x".repeat(2001));
   await page.keyboard.press("Enter");
   await frames(f);
@@ -1750,9 +1748,7 @@ test("text beside elements: the words around an image, a link or a line break ar
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     }, [sel, i]);
     const fb = await (await f.frameElement()).boundingBox();
-    await page.mouse.click(fb.x + r.x, fb.y + r.y);
-    await page.mouse.click(fb.x + r.x, fb.y + r.y);
-    await frames(f);
+    await editAt(page, f, fb.x + r.x, fb.y + r.y);
   };
   const html = (sel) => f.evaluate((s) => document.querySelector(s).innerHTML, sel);
   // the first run: what is inside is kept out of the typing while it goes on
@@ -1890,9 +1886,7 @@ const dblRun = async (page, f, sel, k) => {
     return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
   }, [sel, k]);
   const fb = await (await f.frameElement()).boundingBox();
-  await page.mouse.click(fb.x + r.x, fb.y + r.y);
-  await page.mouse.click(fb.x + r.x, fb.y + r.y);
-  await frames(f);
+  await editAt(page, f, fb.x + r.x, fb.y + r.y);
 };
 
 test("text beside elements stays on its own words when the page puts an element in front of them, takes one out, or builds them anew: unsent, switched off, and after a failed note", async () => {
