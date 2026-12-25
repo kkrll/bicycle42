@@ -6,8 +6,6 @@
 import { parseAsk } from "./asks"
 import type { ChatImage, ChatMarker, ChatUser, Refused } from "../shared/types"
 
-export type Warn = (msg: string, data?: unknown) => void
-
 // ── reading untrusted JSON ──────────────────────────────────────────────────────────────────────
 
 export type Raw = Record<string, unknown>

@@ -300,9 +300,6 @@ src/renderer/paths.ts   a path under the home folder as ~, and cut in the middle
   behind the project's name, where it has no row for a new conversation.
 - **One site = one folder = one conversation** (plus a background one for `alt+Enter` notes).
   Stored in `settings.json` under the app's user-data folder; notes are in `reviews/`.
-- **The chat is built by one path** (`apply` in `acp.ts`) from the agent's live updates and from
-  the replay `session/load` sends, so a re-read after the agent's process starts again gives the
-  same items with the same ids and never duplicates or reorders anything.
 - **A conversation's pictures are not in the chat.** Each is a `b42-img://pic/<conversation>/<message>/<file>`
   address (`pictures.ts`), served by main through `protocol.handle` in the app window's session
   only: from the note's own picture on disk, else from the bytes the message carried (decoded on
@@ -648,9 +645,6 @@ for. `--bump` takes them out with the version they were for, and says so.
   "Paused", and the box keeps Send
   instead of Stop: the run Stop would end went with the process. A message sent then is queued
   as any is offline, and starts the agent again at once (failing with the reason if it can't).
-  A dev server the agent starts is a background command of its own shell tool, which ACP gives
-  the client no way to list or stop: it lives as long as the agent's process. The request to get
-  the site running says so (`startPrompt`).
 - **One conversation model, two ways in.** Each conversation opened in the process is kept as
   ChatItems, built by one path (`apply`) from the live `session/update` notifications and from
   the replay `session/load` sends, so a re-read in a new process gives the same items, ids and
@@ -806,10 +800,6 @@ for. `--bump` takes them out with the version they were for, and says so.
 | `replyPermission` | the answer to `session/request_permission`, as the option of that kind |
 | `answerQuestion`, `dismissQuestion` | the answer to `elicitation/create` (form): accept, decline |
 | `listen` | the `session/update` notifications; the process's life as `connection` |
-
-`test/acp.real.ts` drives a real agent through it (`node dist/test/acp.real.cjs claude haiku`,
-after `node scripts/build.mjs --tests`): a note-like turn, the queue, Stop, steer, the repo, and a
-re-read from a new process against the stream. It spends the agent's tokens; not part of `bun run test`.
 
 ## The page as a phone's, and docks the window draws
 

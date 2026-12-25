@@ -433,7 +433,6 @@ function setMarks(on) {
 
 // ── what the host's pane asks ───────────────────────────────────────────────────────────────
 function act(a) {
-  if (!a || typeof a !== "object") return;
   acted();
   switch (a.type) {
     case "view":

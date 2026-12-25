@@ -478,7 +478,6 @@ export function nameProblem(nm) {
   return "";
 }
 function rename(k, nm) {
-  if (nameProblem(nm)) return false;
   M.kf.delete(k.name);
   for (const [id, u] of [...M.use])
     if (u.name === k.name) {
@@ -490,7 +489,6 @@ function rename(k, nm) {
   k.name = nm;
   M.kf.set(nm, k);
   M.held = null;
-  return true;
 }
 /** The name typed in the band, for keyframes made here. */
 export function setName(v, done) {

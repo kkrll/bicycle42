@@ -104,7 +104,6 @@ const motionOn = async (page) => {
     window.__b42.receive({ type: "docks", hosted: ["motion"] });
     window.__b42.receive({ type: "mode", mode: "motion" });
   });
-  await page.waitForFunction(() => document.documentElement.hasAttribute("data-b42-review"));
 };
 /** A card that bobs forever (the none+bob baseline is the page with it and no overlay). */
 const bob = ({ page }) => page.addStyleTag({ content: "#c7 { animation: bob 1.2s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-6px); } }" });

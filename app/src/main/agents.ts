@@ -209,12 +209,6 @@ export const KNOWN_AGENTS: readonly Known[] = [
   },
 ]
 
-/** This computer's environment with its login shell's PATH: what a started agent is given. */
-export const agentEnv = () => thisMachine().agentEnv()
-
-/** Where `program` is on that PATH, or undefined. */
-export const which = (program: string, env?: Record<string, string | undefined>) => thisMachine().which(program, env)
-
 /** A way to start a known agent: its line, and for the pin from its lockfile, that lockfile
  *  (installed on that computer at its first start: `prepareStart`). */
 type Way = { line: string[]; lock?: AdapterLock }

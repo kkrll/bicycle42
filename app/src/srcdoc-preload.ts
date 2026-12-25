@@ -206,8 +206,6 @@ type Capture = { owner: string; held: string[]; timer: ReturnType<typeof setTime
 
 const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.min(100000, Math.max(0, Math.floor(n))) : 0)
 
-// Each isolated email keeps its DOM, selection and undo stack. Only the active
-// document drives the inspector. Only the top preload speaks to the host.
 export function routeSrcdocs(send: (json: string) => void, wire: Wire = ipcRenderer, wait = WAIT_MS) {
   const children = new Map<string, Child>()
   let active: Child | undefined

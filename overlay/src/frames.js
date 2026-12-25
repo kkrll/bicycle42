@@ -141,7 +141,6 @@ export function liftNote(frame, note, prefix, viewport) {
     if (item) item.selector = prefix + item.selector;
   };
   note.url = location.href;
-  note.title = document.title;
   note.viewport = viewport;
   box(note.bounds);
   box(note.area);

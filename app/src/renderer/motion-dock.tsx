@@ -549,7 +549,7 @@ export function MotionDock() {
       e.preventDefault()
       return tl!.focus({ preventScroll: true })
     }
-    const grip = t.closest<HTMLElement>(".mdock-key"), seg = t.closest<HTMLElement>("[data-seg]"), trk = t.closest<HTMLElement>(".mdock-kspan, [data-ruler]")
+    const grip = t.closest<HTMLElement>(".mdock-key"), seg = t.closest<HTMLElement>("[data-at]"), trk = t.closest<HTMLElement>(".mdock-kspan, [data-ruler]")
     const now = performance.now(), l = last
     const twice = !!l && now - l.t < 350 && Math.abs(e.clientX - l.x) < 5 && Math.abs(e.clientY - l.y) < 5
     last = twice ? null : { t: now, x: e.clientX, y: e.clientY }
@@ -561,7 +561,7 @@ export function MotionDock() {
       return wantFocus("[data-kval]")
     }
     if (grip || seg) {
-      const at = Number((grip ?? seg)!.dataset.at ?? seg!.dataset.seg), prop = (grip ?? seg)!.dataset.prop || null
+      const at = Number((grip ?? seg)!.dataset.at), prop = (grip ?? seg)!.dataset.prop || null
       const grab = !!grip && !ro()
       send({ type: "select", key: { at, prop }, grab })
       if (grab) {
@@ -1472,7 +1472,6 @@ function Timeline(props: {
                         <i
                           class="mdock-sb"
                           classList={{ on: !k.implied && on(k.at, lane.prop), flat: k.value === next().value, said: !k.implied }}
-                          data-seg={k.implied ? undefined : k.at}
                           data-at={k.implied ? undefined : k.at}
                           data-prop={k.implied ? undefined : lane.prop}
                           title={lane.eases[i()] ?? ""}

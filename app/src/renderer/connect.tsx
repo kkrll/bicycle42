@@ -259,7 +259,7 @@ function ConnectForm(props: { onDone?: () => void; onBusy?: (busy: boolean) => v
     leave()
   })
   const [error, setError] = createSignal("")
-  /** Which row an error belongs to: an agent's id, "custom", or "" for the form. */
+  /** Which row an error belongs to: an agent's id, or "custom". */
   const [errorAt, setErrorAt] = createSignal("")
   // The ACP agents this computer can run, each said installed or not.
   const [agents, { refetch: reloadAgents }] = createResource(() => b42.invoke("localAgents").catch(() => [] as LocalAgent[]))
@@ -380,7 +380,6 @@ function ConnectForm(props: { onDone?: () => void; onBusy?: (busy: boolean) => v
               value={custom()}
               onInput={(e) => setCustom(e.currentTarget.value)}
               onKeyDown={(e) => {
-                // Enter here starts this command.
                 if (e.key !== "Enter") return
                 e.preventDefault()
                 startCustom()
@@ -414,7 +413,6 @@ function ConnectForm(props: { onDone?: () => void; onBusy?: (busy: boolean) => v
               value={sshHost()}
               onInput={(e) => setSshHost(e.currentTarget.value)}
               onKeyDown={(e) => {
-                // Enter here connects to that computer.
                 if (e.key !== "Enter") return
                 e.preventDefault()
                 reach()
@@ -479,11 +477,6 @@ function ConnectForm(props: { onDone?: () => void; onBusy?: (busy: boolean) => v
             </For>
           </ul>
         </section>
-      </Show>
-      <Show when={error() && !errorAt()}>
-        <p class="form-error" role="alert">
-          {error()}
-        </p>
       </Show>
     </form>
   )
@@ -772,7 +765,6 @@ export function SettingsDialog(props: { onClose: () => void }) {
     return m ? `${m.name}${d!.variant ? ` · ${d!.variant}` : ""}` : "none chosen"
   }
   let dialog!: HTMLDialogElement
-  // Opened from the agent switcher's "Connect another agent": at the connect form, once.
   const opening = settingsAt()
   setSettingsAt(undefined)
   onMount(() => {

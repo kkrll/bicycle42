@@ -133,7 +133,6 @@ function docLayer(want) {
 }
 
 export function render() {
-  if (!root) return;
   readView();
   // A batch hidden for the host's "before" picture counts as a capture: no chrome in that picture.
   const capturing = !!S.pending || Canvas.hiding();
@@ -262,7 +261,6 @@ let idleTimer = 0;
 let lastInput = 0;
 let raf = 0; // the frame asked for, 0 when none is
 export function active() {
-  // With review off, input asks for nothing (and there are no pins: Preview draws none).
   if (!S.enabled) return;
   lastInput = performance.now();
   kick();

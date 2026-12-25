@@ -64,7 +64,7 @@ function chip(on) {
 /** Hold the hover of `el`. `from`: "pointer" (the pointer is on it: the page knows) or "tree". */
 export function hold(el, from) {
   if (H.el) release();
-  if (!el || !el.isConnected || el === document.documentElement || el === document.body) return false;
+  if (!el || !el.isConnected || el === document.documentElement || el === document.body) return;
   H.el = el;
   H.chain = [];
   for (let a = el; a && a.nodeType === 1; a = a.parentElement) H.chain.push(a); // the element first
@@ -72,7 +72,6 @@ export function hold(el, from) {
   if (from === "tree") tell(el, H.chain, true);
   send({ type: "hover", on: true });
   chip(true);
-  return true;
 }
 
 export function release() {

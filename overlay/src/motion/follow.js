@@ -16,7 +16,7 @@ import { draftChanged } from "../draft.js";
 
 /** path → the element it was read from */
 let from = new Map();
-let seenTree = -1, busy = false;
+let seenTree = -1;
 
 /** Every path something is kept under. */
 function paths() {
@@ -54,7 +54,7 @@ const step = (text, swap) => {
 /** Every frame of the mode: the paths that are new are read from, and after a change of the
  *  page's tree those whose element is somewhere else are moved there. True when any was. */
 export function follow() {
-  if (busy || !M.on) return false;
+  if (!M.on) return false;
   let any = false;
   if (seenTree !== treeVersion) {
     seenTree = treeVersion;
@@ -115,12 +115,7 @@ function shift() {
     } catch {}
   }
   from = new Map([...from].map(([rs, ref]) => [to.get(rs) || rs, ref]));
-  busy = true;
-  try {
-    apply();
-    draftChanged();
-  } finally {
-    busy = false;
-  }
+  apply();
+  draftChanged();
   return true;
 }

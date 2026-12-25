@@ -108,7 +108,6 @@ export function copyAround(el) {
 /** mod+D: a copy of the selection, right after it, and the copy selected. */
 export function duplicateSel() {
   const src = C.sel;
-  if (!src) return;
   if (fixed(src)) return flash("This element can't be duplicated");
   const op = { kind: "duplicate", ...meta(src), copy: stampSel(freshStamp()) };
   C.draft.B.ops.push(op);
@@ -122,7 +121,6 @@ export function duplicateSel() {
  *  its note) is the wrap's too. */
 export function wrapSel() {
   const src = C.sel;
-  if (!src) return;
   if (fixed(src)) return flash("This element can't be wrapped");
   if (/^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/.test(src.tagName)) return flash(`A <${src.localName}> can't sit in a div`);
   const op = { kind: "duplicate", wrap: true, ...meta(src), copy: stampSel(freshStamp()) };
@@ -164,10 +162,8 @@ function add(op, msg) {
  *  to one another (in any order: they are put in page order). The div made, or null. */
 export function groupSelection(elements) {
   const els = [...new Set(elements || [])].filter(Boolean);
-  if (!els.length) return null;
   const parent = els[0].parentElement;
   if (els.some((el) => fixed(el) || inSvg(el))) return flash("This element can't be wrapped"), null;
-  if (els.some((el) => el.parentElement !== parent)) return flash("Only elements side by side in one parent can be grouped"), null;
   const bad = els.find((el) => NO_DIV.test(el.tagName));
   if (bad) return flash(`A <${bad.localName}> can't sit in a div`), null;
   const previews = new Set(C.copies.values());
@@ -184,7 +180,6 @@ export function groupSelection(elements) {
 
 /** The element put last in another one: its copy there, it hidden where it was. The copy, or null. */
 export function moveInto(src, dest) {
-  if (!src || !dest) return null;
   if (fixed(src) || inSvg(src) || inSvg(dest) || dest === hostEl) return flash("This element can't be moved"), null;
   if (src === dest || src.contains(dest)) return flash("An element can't go inside itself"), null;
   if (src.ownerDocument !== dest.ownerDocument) return flash("An element can't move to another frame"), null;

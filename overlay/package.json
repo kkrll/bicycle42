@@ -5,10 +5,6 @@
   "license": "MIT",
   "type": "module",
   "description": "In-page review layer shared by every Bicycle42 host.",
-  "exports": {
-    "./overlay.js": "./overlay.js",
-    "./prompt.js": "./prompt.js"
-  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",

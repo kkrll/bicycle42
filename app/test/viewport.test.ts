@@ -173,7 +173,6 @@ test("the reviewer's own board is neither closed nor replaced by an agent", asyn
 test("a comparison is not opened of a page that changed while it was being made", async () => {
   const { s, ask, done } = await boot()
   try {
-    s.page.viewport = { w: 1, h: 1, dpr: 1, scrollX: 0, scrollY: 0 }
     const load = s.page.load
     // The page goes to another project's site as it is asked where it is scrolled.
     Object.defineProperty(s.page, "viewport", { get: () => (load("http://localhost:9999/"), undefined), configurable: true })
