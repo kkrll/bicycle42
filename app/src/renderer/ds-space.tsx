@@ -865,7 +865,7 @@ export function DsSpace() {
     chips = next
     return out
   })
-  offerPending({ key: "ds", items, send: (words, _background, pictures) => tell(words, pictures) })
+  offerPending({ key: "ds", pictures: true, items, send: (words, _background, pictures) => tell(words, pictures) })
   const canTell = () => state.connection.status === "online" && !!state.session
 
   // ── the keys: the list is one stop of Tab, the arrows move in it ───────────────────────────────

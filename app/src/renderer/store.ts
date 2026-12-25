@@ -375,6 +375,9 @@ export type PendingSource = {
   items: () => PendingItem[]
   /** Send what is unsent with these words (and pictures, when it can carry them). */
   send: (words: string, background: boolean, pictures: PromptFile[]) => Promise<unknown> | void
+  /** Its note takes pictures too (a message the agent reads). Edit's and Motion's notes are the
+   *  view's own: they take words alone, so pictures stay in the box as they send. */
+  pictures?: true
 }
 const [sources, setSources] = createSignal<readonly PendingSource[]>([])
 /** The sources with something to send now. */

@@ -29,6 +29,7 @@ import {
   setNotice,
   state,
   type FollowUp,
+  type PendingSource,
 } from "./store"
 
 // ── a line of news under the box ────────────────────────────────────────────────────────────────
@@ -255,6 +256,9 @@ function recallable(): string[] {
 }
 
 // ── the box ─────────────────────────────────────────────────────────────────────────────────────
+
+/** What each view's unsent work is called in the box. */
+const SOURCE_NAMES: Record<PendingSource["key"], string> = { edit: "Edit", motion: "Motion", ds: "Design System" }
 
 export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent: () => void; modelSettings: () => void }) {
   const [text, setText] = createSignal("")
@@ -529,19 +533,24 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
     }
     // A view's unsent work: it goes with these words as its note, each view's the way it sends
     // (a design system's values as a message, Edit's and Motion's as their notes). The first takes
-    // the words and the pictures.
+    // the words, and the pictures only if its send carries them: rather than lose them, they stay
+    // in the box and a line says so.
     if (unsent.length && !known) {
+      const first = unsent[0]!
+      const carried = first.pictures ? pictures : []
+      if (pictures.length && !carried.length) say(`Your pictures stay in the box: ${SOURCE_NAMES[first.key]}'s note goes without them.`, 8000)
       browsing = -1
       draft("")
-      setImages([])
+      if (carried.length) setImages([])
       setError("")
       props.onSent()
       unsent.forEach((source, i) => {
         Promise.resolve()
-          .then(() => source.send(i ? "" : body, false, i ? [] : pictures))
+          .then(() => source.send(i ? "" : body, false, i ? [] : carried))
           .catch((err) => {
             setError(message(err))
             if (!i && !text()) draft(raw)
+            if (!i && carried.length && !images().length) setImages(carried)
           })
       })
       return
@@ -788,7 +797,7 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
               message; otherwise it can be left out of the messages sent, and stays in its view. */}
           <For each={pendingSources()}>
             {(src) => {
-              const name = { edit: "Edit", motion: "Motion", ds: "Design System" }[src.key]
+              const name = SOURCE_NAMES[src.key]
               const out = () => !!reply() || isLeftOut(src)
               return (
                 <span class="pending-group" classList={{ out: out(), held: !!reply() }} data-kind={src.key}>
