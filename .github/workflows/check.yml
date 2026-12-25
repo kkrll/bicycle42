@@ -57,5 +57,5 @@ jobs:
         env:
           UNIT_TIMEOUT_S: 240
         run: |
-          node scripts/build.mjs --tests
+          node scripts/build.mjs --unit
           node scripts/unit.mjs $(ls dist/test/*.test.cjs | grep -v '/ssh\.test\.cjs$')
