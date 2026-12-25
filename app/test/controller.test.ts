@@ -3244,3 +3244,24 @@ test("forgetting the agent last used leaves nothing of it for the agent connecte
     await h.close()
   }
 })
+
+for (const works of [true, false])
+  test(`the saved agent, slow to come back at launch, ${works ? "does not take over from a choice made meanwhile" : "is still used when the choice made meanwhile can't start"}`, async () => {
+    const h = await boot()
+    try {
+      const slow = slowAgent(h, "slow", 0)
+      await h.connect("slow")
+      const saved = (h.snap().connection as { url?: string }).url
+      slow.w.fa.startDelay = 400
+      await h.relaunch()
+      await sleep(50) // it is on its way back
+      if (!works) h.agents("other").fa.connect = () => { throw new Error("no such program") }
+      const said = await h.connect("other").then(() => "", String)
+      assert.equal(said.includes("no such program"), !works, said)
+      await sleep(600)
+      assert.equal(h.snap().connection.status, "online")
+      assert.equal((h.snap().connection as { url?: string }).url === saved, !works)
+    } finally {
+      await h.close()
+    }
+  })
