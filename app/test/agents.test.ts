@@ -25,6 +25,9 @@ test("a known agent: installed or not with what installs it, signed in or not wi
     const codex = await of("codex")
     assert.equal(codex.installed, true)
     assert.equal(codex.signIn, "codex login", "no auth.json, no key: it says how to sign in")
+    // What signs it in is there whatever way it stands: the row copies that, never its name.
+    assert.equal(codex.login, "codex login")
+    assert.equal((await of("antigravity")).login, "agy acp --login")
     if (process.platform === "linux") assert.equal((await of("claude")).signIn, "claude")
     // Signed in: the status says nothing more.
     fs.mkdirSync(path.join(home, ".codex"))
@@ -40,6 +43,7 @@ test("a known agent: installed or not with what installs it, signed in or not wi
     // OpenCode needs no sign-in of its own; one that is not installed says what installs it.
     const opencode = await of("opencode")
     assert.equal(opencode.signIn, undefined)
+    assert.equal(opencode.login, undefined)
     if (!opencode.installed) assert.match(opencode.install!, /^npm install -g \S+$/)
   } finally {
     process.env.HOME = kept.HOME

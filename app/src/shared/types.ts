@@ -422,6 +422,10 @@ export type LocalAgent = {
   installed: boolean
   needs?: string
   install?: string
+  /** What signs it in, in a terminal ("codex login"): there whenever the agent has one, whether
+   *  or not a sign-in of it was found. */
+  login?: string
+  /** Set when a sign-in of it was looked for and not found. */
   signIn?: string
   adapter?: { version: string; tested: boolean; latest: boolean; own: boolean; env?: string; locked?: true; firstStart?: true }
 }
