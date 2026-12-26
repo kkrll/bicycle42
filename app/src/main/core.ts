@@ -403,6 +403,9 @@ export function createCore(host: Host): Core {
    *  query) keeps it, since a site often goes on to a "thanks" page as its download starts.
    *  `choosing` while the Save dialog is open for it. */
   let download: { id: string; held: HeldDownload; at: string; choosing?: true } | undefined
+  /** The id of a held download that ended by itself while its Save dialog was open (the site
+   *  dropped it, or the disk failed): its dialog says that, not that the page did something. */
+  let downloadGone: string | undefined
   const pageAt = () => originOf(page?.state().url ?? "") ?? ""
   /** Downloads saved and still coming (`AppState.page.saving`): how much has come, until each
    *  is in place or has failed. `cancelled` once the reviewer stopped it (no dialog then). */
@@ -438,6 +441,7 @@ export function createCore(host: Host): Core {
     }
     // A second one while one waits takes its place: one line, never a stack of them.
     if (download) dropDownload("another took its place")
+    downloadGone = undefined
     download = { id: crypto.randomUUID(), held, at: pageAt() }
     push()
   }
@@ -451,6 +455,7 @@ export function createCore(host: Host): Core {
   })
   function onDownloadGone(held: HeldDownload) {
     if (download?.held !== held) return
+    downloadGone = download.id
     download = undefined
     push()
   }
@@ -3126,7 +3131,15 @@ export function createCore(host: Host): Core {
       // Meanwhile another took its place, or the page went elsewhere: it was cancelled then, and
       // a file chosen for it is said not to be written.
       if (download !== asked) {
-        if (to) host.dialog({ type: "warning", message: `${asked.held.file} was not saved`, detail: "The page started another download, or went to another site, while the Save dialog was open." })
+        if (to)
+          host.dialog({
+            type: "warning",
+            message: `${asked.held.file} was not saved`,
+            detail:
+              downloadGone === asked.id
+                ? "The download ended by itself while the Save dialog was open: the site dropped it, or the disk could not take it."
+                : "The page started another download, or went to another site, while the Save dialog was open.",
+          })
         return
       }
       if (!to) return dropDownload("the Save dialog was cancelled")
