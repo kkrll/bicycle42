@@ -28,7 +28,7 @@ export const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max
 const NOTE_HEAD = /^UI review note (\d+) on /
 /** The lines notePrompt (overlay/prompt.js) can put after the note's text. */
 const NOTE_END =
-  /^(Elements \(page-provided |Marked area: |The reviewer drew \d|Canvas edits, made on the live page |Image 1 is the |The attached screenshot shows |Purple outlines mark |An outline marks |Make the smallest change |Template \/[a-z-]+: )/
+  /^(Elements \(page-provided |Marked area: |The reviewer drew \d|Canvas edits, made on the live page |Image 1 is the |The attached screenshot shows |The (attached|last) image is a reference |The (last )?\d+ images are references |The reviewer wrote no words|Purple outlines mark |An outline marks |Make the smallest change |Template \/[a-z-]+: )/
 
 /** Finds the reviewer's own words in a review-note prompt, so the chat can show those instead of
  *  the whole prompt. The note may span lines: it runs until the next line the prompt adds. */
