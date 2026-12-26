@@ -88,6 +88,9 @@ export type Takes = {
   cleanStale(): Promise<void>
 }
 
+/** What git says of a folder that is not in a repository at all. */
+const NOT_A_REPO = /not a git repository/i
+
 /** The line a take's agent ends with, as `startPrompt`'s (asks.ts). */
 const SITE_LINE = /^\s*`?SITE:\s*<?(https?:\/\/[^\s<>`"']{1,2000})>?`?\s*$/gim
 
@@ -164,19 +167,23 @@ type Set = {
 // ── git and the system ───────────────────────────────────────────────────────────────────────────
 
 /** Runs a program; resolves with its output, rejects with its error output. */
-function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.ProcessEnv; input?: string; timeout?: number }): Promise<string> {
+function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.ProcessEnv; input?: string; timeout?: number; what?: string }): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ["pipe", "pipe", "pipe"] })
     const out: Buffer[] = []
     const err: Buffer[] = []
-    const timer = setTimeout(() => p.kill("SIGKILL"), opts.timeout ?? 120_000)
+    const ms = opts.timeout ?? 120_000
+    const timer = setTimeout(() => p.kill("SIGKILL"), ms)
     p.stdout.on("data", (b: Buffer) => out.push(b))
     p.stderr.on("data", (b: Buffer) => err.push(b))
     p.on("error", (e) => (clearTimeout(timer), reject(e)))
-    p.on("close", (code) => {
+    p.on("close", (code, signal) => {
       clearTimeout(timer)
-      if (code === 0) resolve(Buffer.concat(out).toString("utf8"))
-      else reject(new Error(Buffer.concat(err).toString("utf8").trim() || `${cmd} ${args[0] ?? ""} exited with ${code}`))
+      if (code === 0) return resolve(Buffer.concat(out).toString("utf8"))
+      const said = Buffer.concat(err).toString("utf8").trim()
+      const what = opts.what ?? `${cmd} ${args[0] ?? ""}`
+      // Nothing said: a signal is the time limit ending it, which no exit code says.
+      reject(new Error(said || (signal ? `${what} was stopped after ${ms / 1000} s` : `${what} exited with ${code}`)))
     })
     // A program that does not read its input may be gone before it is written.
     p.stdin.on("error", () => {})
@@ -184,9 +191,10 @@ function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.Proc
   })
 }
 
-/** git without the owner's hooks (a worktree's checkout would run post-checkout). */
+/** git without the owner's hooks (a worktree's checkout would run post-checkout), and saying what
+ *  it says in English, whatever this person's own language is: the app reads it. */
 const git = (cwd: string, args: string[], opts: { env?: NodeJS.ProcessEnv; input?: string } = {}) =>
-  run("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, ...opts })
+  run("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, ...opts, env: { LC_ALL: "C", ...opts.env }, what: `git ${args[0] ?? ""}` })
 
 /** The folder's files as they are, as a tree of its repository (`top`), written with an index of
  *  its own: the repository's index is not touched. `exclude`: paths left out. */
@@ -731,8 +739,12 @@ export function createTakes(deps: TakesDeps): Takes {
       let top: string
       try {
         top = (await git(input.dir, ["rev-parse", "--show-toplevel"])).trim()
-      } catch {
-        throw new Error("Takes need the project to be a git repository, and this folder is not one.")
+      } catch (err) {
+        // git not there, its command line tools missing, this folder another user's: its own words
+        // name the fix, so they are passed on (and kept) rather than called a folder that is not
+        // a repository.
+        log("warn", "takes: can't find the project's repository", say(err))
+        throw new Error(NOT_A_REPO.test(say(err)) ? "Takes need the project to be a git repository, and this folder is not one." : `Can't read the project's repository: ${say(err)}`)
       }
       const realDir = fs.realpathSync(input.dir)
       const rel = path.relative(fs.realpathSync(top), realDir)

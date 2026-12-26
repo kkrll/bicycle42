@@ -246,6 +246,13 @@ test("takes: refused in a folder that is not a git repository, and while takes a
   await assert.rejects(takes.start({ dir, ask: "y" }), /open already/)
 })
 
+test("takes: a repository git can't read is said in git's own words, not called a folder that is not one", async () => {
+  const { takes } = setup()
+  const broken = repo()
+  fs.writeFileSync(path.join(broken, ".git", "config"), "this is not git config\n")
+  await assert.rejects(takes.start({ dir: broken, ask: "x" }), /^Error: Can't read the project's repository: fatal: bad config line 1/)
+})
+
 // Caught 2026-12-06: git add was told to leave out an ignored node_modules, which git refuses.
 test("takes: what a crash left is removed at the next start", async () => {
   const { dir, data, deps } = setup()
