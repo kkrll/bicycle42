@@ -961,6 +961,10 @@ details[open] > summary > .caret {
   color: var(--foreground);
 }
 
+.dialog-pref .toggle:disabled {
+  color: var(--muted);
+}
+
 .dialog-pref .toggle:not(:disabled):hover {
   background: none;
 }
@@ -1395,7 +1399,7 @@ details[open] > summary > .caret {
 }
 
 /* In the 8px between the page and the dock, taking no room of its own. */
-.dock-divider {
+.divider.dock-divider {
   margin: -8px 8px 1px;
 }
 
