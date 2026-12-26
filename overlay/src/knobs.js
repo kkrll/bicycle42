@@ -434,7 +434,8 @@ function toggleRow(panel, k) {
 }
 
 // A colour as the browser's own picker takes it (#rrggbb): drawn and read back, so any colour the
-// page's engine reads has one (an oklch(), a name).
+// page's engine reads has one (an oklch(), a name). A var() the canvas cannot parse is read off
+// the element first, where the browser has already put it in.
 let px;
 function hexOf(color) {
   try {
@@ -448,6 +449,9 @@ function hexOf(color) {
     return "#000000";
   }
 }
+/** A value as the element computes it, when it holds a var(): the browser puts it in for a custom
+ *  property, and the canvas would keep the colour it drew before. */
+const resolved = (g, k, v) => (v.includes("var(") ? getComputedStyle(g.el).getPropertyValue(`--knob-${k.name}`).trim() || v : v);
 
 // A colour: its swatch opens the browser's picker, and its words can be typed (any CSS colour).
 function colorRow(panel, k) {
@@ -478,7 +482,7 @@ function colorRow(panel, k) {
     const v = valueOf(panel._group, k);
     swatch.style.background = v;
     if (panel.getRootNode().activeElement !== text) text.value = v;
-    const hex = hexOf(v);
+    const hex = hexOf(resolved(panel._group, k, v));
     if (pick.value !== hex) pick.value = hex;
   };
   return row;
