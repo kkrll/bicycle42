@@ -78,7 +78,7 @@ export function startEdit(el, at) {
   s.removeAllRanges();
   s.addRange(range);
   el.addEventListener("blur", ed.onBlur);
-  editCursor(ed.meta.rs);
+  editCursor(ed.meta.rs, ed.el.ownerDocument);
   drawBar();
   kick();
 }
@@ -168,7 +168,7 @@ export function endEdit(keep) {
     if (old) ops.splice(ops.indexOf(old), 1);
     if (op.to !== op.from) ops.push(op);
   });
-  editCursor(null);
+  editCursor(null, el.ownerDocument);
   C.geoKey = "";
   commit();
   drawBar();

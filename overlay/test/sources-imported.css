@@ -1,0 +1,3 @@
+/* Brought in by sources.css's @import, for canvas-sources.test.mjs: a sheet of its own, whose
+   rules the list names by the file this one is (an @import's sheet is not the document's). */
+#plans article { border-top-color: rgb(4, 5, 6); }

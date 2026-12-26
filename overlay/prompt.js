@@ -2,6 +2,7 @@
  * Turns an overlay note into the prompt text the agent receives. Shared by every host.
  * Page-provided strings are quoted with JSON.stringify, so the agent reads them as data.
  */
+import { ruleStarts } from "./src/canvas/sources.js";
 
 // ── the live check ──────────────────────────────────────────────────────────────────────────────
 // What an agent does with Code Mode (the app's `execute` tool, app/src/main/code-mode.ts) once its
@@ -301,16 +302,10 @@ function fenced(text, lang = "css") {
   return [`${fence}${lang}`, body, fence];
 }
 
-/** Roughly how many rules a stylesheet holds: the blocks opened at the top level. */
-function ruleCount(css) {
-  let depth = 0;
-  let rules = 0;
-  for (const ch of String(css ?? "").replace(/\/\*[\s\S]*?\*\//g, "")) {
-    if (ch === "{" && depth++ === 0) rules++;
-    else if (ch === "}" && depth > 0) depth--;
-  }
-  return rules;
-}
+/** How many rules a stylesheet holds: the top-level cut the batch itself makes (splitRules,
+ *  apply.js), so the note's number and the unsent-edits list's agree. No DOM is read for it, as
+ *  this file is in the app's main process too. */
+const ruleCount = (css) => ruleStarts(String(css ?? "")).length;
 /** "2 new CSS rules", for the summary and the notes list. */
 export function cssWords(css) {
   const n = ruleCount(css);

@@ -29,6 +29,11 @@ let probe = null;
 const MAX_KEPT = 4000;
 const sizes = new Map();
 const colours = new Map();
+/** A size measured against the root's font size or the view's own (`rem`, `vw`, and what is worked
+ *  out of them): after either changes, without a reload, it is another size. */
+const SCALED = /\d(?:rem|vw|vh|vmin|vmax|vi|vb|svh|lvh|dvh|svw|lvw|dvw)\b|(?:calc|clamp|min|max)\(/i;
+let scaledAt = "";
+const scale = () => `${getComputedStyle(document.documentElement).fontSize}|${innerWidth}x${innerHeight}`;
 const probeIn = (host) => {
   if (!probe) {
     probe = document.createElement("div");
@@ -38,8 +43,16 @@ const probeIn = (host) => {
 };
 /** A value's size, to put a scale in order: px for a length (`.5rem`, `calc(4px * 3)`), the number
  *  for a plain number, NaN for anything else. Measured on a hidden element of the layer's own,
- *  so the page is not written to; `rem` is the page's (the layer is in its document). */
+ *  so the page is not written to; `rem` is the page's (the layer is in its document). What was
+ *  measured is kept, and measured again when the root's font size or the view changed. */
 export function sizeOf(value, host) {
+  if (SCALED.test(value)) {
+    const now = scale();
+    if (now !== scaledAt) {
+      scaledAt = now;
+      sizes.clear();
+    }
+  }
   let n = sizes.get(value);
   if (n !== undefined) return n;
   if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(value)) n = Number(value);

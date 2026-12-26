@@ -30,6 +30,14 @@ const MAX_REPEAT = 24;
 
 const short = (s) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 
+/** Whether every bracket in a value is closed. CSS.supports() closes what is left open at the end,
+ *  and in the rule it would take in what comes after it. */
+const whole = (v) => {
+  let open = 0;
+  for (const c of v) if ((open += c === "(" ? 1 : c === ")" ? -1 : 0) < 0) return false;
+  return !open;
+};
+
 export function writableProperty(key) {
   if (typeof key !== "string" || !key || key.length > 64) throw new Error("set: the property must be a CSS property's name");
   const prop = key.trim().replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`); // (fontSize is font-size)
@@ -45,6 +53,7 @@ export function writableValue(prop, raw, els) {
   const v = raw.trim().replace(/ +/g, " ");
   if (!v || v.length > MAX_WRITTEN) throw no(`needs a value of 1 to ${MAX_WRITTEN} characters`);
   if (!/^[\w#%.,()+*/ -]+$/.test(v) || v.includes("/*")) throw no("takes one plain value: no quotes, semicolons, comments, addresses or !important");
+  if (!whole(v)) throw no("has an unclosed bracket");
   const VAR = /\bvar\( ?(--[\w-]{1,60}) ?\)/g;
   const plain = v.replace(VAR, "0"); // (variables aside: their names may hold digits)
   for (const m of plain.matchAll(/([\w-]*)\(/g))

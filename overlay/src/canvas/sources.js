@@ -23,14 +23,15 @@ const MAX_RULES = 3000; // rules read per look
 const MAX_TEXT = 1e6; // a <style> longer than this is not counted through for lines
 const MAX_LABEL = 60;
 
-/** A selector list cut at its top-level commas (not inside brackets). */
-const splitTop = (s) => {
+/** A list cut at its top-level `sep`s: not inside brackets, so a selector whose attribute value
+ *  or arbitrary value holds a comma stays one. Motion mode cuts a selector list with it too. */
+export const splitTop = (s, sep = ",") => {
   const out = [];
   let depth = 0, start = 0;
   for (let i = 0; i < s.length; i++) {
     if (s[i] === "(" || s[i] === "[") depth++;
     else if (s[i] === ")" || s[i] === "]") depth--;
-    else if (s[i] === "," && !depth) {
+    else if (s[i] === sep && !depth) {
       out.push(s.slice(start, i).trim());
       start = i + 1;
     }
@@ -206,10 +207,11 @@ function cssSources(el) {
   /** @type {Source[]} */
   const out = [];
   let seen = 0;
-  const add = (node, text, top, label, nested) => {
-    out.push({ label: cut(label), file: "", ...(ruleAt(node, text, top, nested) || {}) });
+  const sheets = new Set(); // (a sheet an @import brought in, once: an import may go in a circle)
+  const add = (node, text, top, label, nested, file) => {
+    out.push({ label: cut(label), file, ...(ruleAt(node, text, top, nested) || {}) });
   };
-  const walk = (list, node, text, parent, top) => {
+  const walk = (list, node, text, parent, top, file) => {
     for (let i = 0; i < list.length; i++) {
       if (seen >= MAX_RULES || out.length >= MAX_MATCHED) return;
       const r = list[i];
@@ -220,14 +222,26 @@ function cssSources(el) {
         const sel = parent ? nest(r.selectorText, parent) : r.selectorText;
         // A rule inside anything (a media query, another rule) is looked for by its own selector
         // in the block; a top-level one is the block.
-        if (hits(el, sel)) add(node, text, at, r.selectorText, top < 0 ? "" : r.selectorText);
-        if (r.cssRules?.length) walk(r.cssRules, node, text, sel, at);
+        if (hits(el, sel)) add(node, text, at, r.selectorText, top < 0 ? "" : r.selectorText, file);
+        if (r.cssRules?.length) walk(r.cssRules, node, text, sel, at, file);
       } else if (r.cssRules) {
         if (r.media?.mediaText && !matchMedia(r.media.mediaText).matches) continue;
-        walk(r.cssRules, node, text, parent, at);
+        walk(r.cssRules, node, text, parent, at, file);
+      } else if (r.styleSheet) {
+        // An @import's own sheet is not one of the document's: its rules are read here, in the
+        // file its URL names (and no text, so no line). Its conditions are read as a block's.
+        const media = r.media?.mediaText;
+        if (media && !matchMedia(media).matches) continue;
+        if (r.supportsText && !CSS.supports(r.supportsText)) continue;
+        const sheet = /** @type {CSSStyleSheet} */ (r.styleSheet), into = fileFromUrl(sheet.href);
+        if (!into || sheets.has(sheet)) continue;
+        sheets.add(sheet);
+        try {
+          walk(sheet.cssRules, node, "", "", -1, into);
+        } catch {} // another origin's: no rules to read
       } else if (r.style && parent && hits(el, parent)) {
         // Declarations written after a rule nested in another: the rule they are in is theirs.
-        add(node, text, at, parent, "");
+        add(node, text, at, parent, "", file);
       }
     }
   };
@@ -241,13 +255,13 @@ function cssSources(el) {
     if (!file) continue; // nothing to point at: another origin's, or a <style> no one signed
     const text = sheet.href ? "" : String(node.textContent || "");
     const from = out.length;
+    sheets.add(sheet);
     try {
-      walk(sheet.cssRules, node, text, "", -1);
+      walk(sheet.cssRules, node, text, "", -1, file);
     } catch {
       out.length = from; // another origin's: no rules to read
       continue;
     }
-    for (let i = from; i < out.length; i++) out[i].file = file;
   }
   return out;
 }

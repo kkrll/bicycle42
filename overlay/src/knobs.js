@@ -17,7 +17,8 @@ import { hostEl, knobsEl, knobStyle, treeVersion } from "./mount.js";
 // the layer's script world is not the page's, and an object made here is not the page's to read.
 // "Keep" starts a /bake note that names every value; the agent writes them in and takes the
 // scaffolding away. The host's commands (knobCommand) read and set the same values as the panel.
-const K = { capturing: false, groups: [], version: -1, css: "", told: new Map(), values: {}, baked: new Set() };
+const K = { capturing: false, groups: [], version: -1, css: "", told: new Map(), values: {}, baked: new Set(),
+  kept: null }; // { id, sent }: the group a /bake note is open or on its way for
 try {
   K.values = JSON.parse(sessionStorage.getItem("b42-knobs") || "{}") || {};
 } catch {}
@@ -181,8 +182,22 @@ function keepKnobs(g) {
   Notes.setTemplate(S.templates.some((t) => t.name === "bake") ? "bake" : null);
   const values = g.knobs.map((k) => said(k, valueOf(g, k))).join(", ");
   Notes.textarea.value = `${S.template ? "" : "Write in "}the knobs of ${g.id}: ${values}${S.template ? "" : ", as plain values, and remove the knob scaffolding"}`;
-  K.baked.add(g.id);
+  // (Marked once the note is sent: until then the values are the reviewer's, not the code's.)
+  K.kept = { id: g.id, sent: false };
   Notes.openCard();
+}
+
+/** After every draw while a /bake note is open or on its way: once it was sent, the group's values
+ *  are the code's, and a scan drops them with the group. A note closed with Esc keeps them. */
+function followKeep() {
+  const k = K.kept;
+  if (!k) return;
+  if (S.pending) k.sent = true;
+  else if (S.card) k.sent = false; // (still being written, or refused and open again)
+  else {
+    K.kept = null;
+    if (k.sent) K.baked.add(k.id);
+  }
 }
 
 /** A note for another knob, or another range: the reviewer says which. */
@@ -434,7 +449,8 @@ function toggleRow(panel, k) {
 }
 
 // A colour as the browser's own picker takes it (#rrggbb): drawn and read back, so any colour the
-// page's engine reads has one (an oklch(), a name).
+// page's engine reads has one (an oklch(), a name). A var() the canvas cannot parse is read off
+// the element first, where the browser has already put it in.
 let px;
 function hexOf(color) {
   try {
@@ -448,6 +464,9 @@ function hexOf(color) {
     return "#000000";
   }
 }
+/** A value as the element computes it, when it holds a var(): the browser puts it in for a custom
+ *  property, and the canvas would keep the colour it drew before. */
+const resolved = (g, k, v) => (v.includes("var(") ? getComputedStyle(g.el).getPropertyValue(`--knob-${k.name}`).trim() || v : v);
 
 // A colour: its swatch opens the browser's picker, and its words can be typed (any CSS colour).
 function colorRow(panel, k) {
@@ -478,7 +497,7 @@ function colorRow(panel, k) {
     const v = valueOf(panel._group, k);
     swatch.style.background = v;
     if (panel.getRootNode().activeElement !== text) text.value = v;
-    const hex = hexOf(v);
+    const hex = hexOf(resolved(panel._group, k, v));
     if (pick.value !== hex) pick.value = hex;
   };
   return row;
@@ -548,6 +567,7 @@ function makePanel() {
 
 export function drawKnobs(capturing) {
   K.capturing = capturing;
+  followKeep();
   scanKnobs();
   // Not while a note's card is open: the card is the one thing to answer then.
   const shown = S.enabled && !capturing && !S.card ? K.groups.filter((g) => g.el.isConnected) : [];

@@ -99,6 +99,10 @@ test("list: every animation, transition and script's animation, by a key that st
     playState: "", moves: ["opacity", "transform"], duration: 700, delay: 0, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   assert.deepEqual([l.animations.find(ghost).moves, l.animations.find(ghost).duration], [["background-color"], 250]);
   assert.deepEqual([l.animations.find(bob).name, l.animations.find(bob).duration], ["bob", 800]);
+  // A script's own properties are named as CSS has them, as a transition's are.
+  await f.evaluate(() => document.querySelector(".card h3").animate([{ backgroundColor: "red" }, { backgroundColor: "blue" }], { duration: 900, id: "tint" }));
+  await frames(f);
+  assert.deepEqual((await ask(f, "list")).animations.find((a) => a.name === "tint").moves, ["background-color"]);
   assert.ok(!JSON.stringify(l).includes("Ship calmer"), "the page's words stay out");
 
   // something put in before it: the key is still its own
