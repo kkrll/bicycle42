@@ -3,7 +3,7 @@
 // the browser's to say: canvas-sources.test.mjs.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileFromId, fileFromUrl, parseAt, ruleAt, ruleStarts } from "../src/canvas/sources.js";
+import { fileFromId, fileFromUrl, parseAt, ruleAt, ruleStarts, splitTop } from "../src/canvas/sources.js";
 
 globalThis.location = /** @type {any} */ ({ href: "http://127.0.0.1:4173/harness/canvas.html", origin: "http://127.0.0.1:4173" });
 
@@ -74,6 +74,14 @@ test("a rule's line in a <style>: the block it is the n-th of, a nested one by i
   assert.deepEqual(ruleAt(node, TEXT, 2, ".nowhere"), { line: 8, column: 1 });
   assert.equal(ruleAt(node, TEXT, 3, ""), null); // (no fourth rule: the browser dropped one)
   assert.equal(ruleAt(node, "", 0, ""), null); // a <link>: no text to count
+});
+
+test("a list is cut at its top-level separators: what is in brackets is one piece", () => {
+  // (A Tailwind arbitrary value, and an attribute value with a comma in it: one selector each.)
+  assert.deepEqual(splitTop(".hover\\:shadow-\\[0_0_1px_red\\,0_0_2px_blue\\]:hover"), [".hover\\:shadow-\\[0_0_1px_red\\,0_0_2px_blue\\]:hover"]);
+  assert.deepEqual(splitTop('[data-keys="a,b"].open, b'), ['[data-keys="a,b"].open', "b"]);
+  assert.deepEqual(splitTop("a, rgba(0,0,0,.1), b"), ["a", "rgba(0,0,0,.1)", "b"]);
+  assert.deepEqual(splitTop("grid: [a] 1fr [b]; c:d", ";"), ["grid: [a] 1fr [b]", "c:d"]);
 });
 
 test("a same-size stylesheet update can move a rule to another line", () => {

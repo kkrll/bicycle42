@@ -23,14 +23,15 @@ const MAX_RULES = 3000; // rules read per look
 const MAX_TEXT = 1e6; // a <style> longer than this is not counted through for lines
 const MAX_LABEL = 60;
 
-/** A selector list cut at its top-level commas (not inside brackets). */
-const splitTop = (s) => {
+/** A list cut at its top-level `sep`s: not inside brackets, so a selector whose attribute value
+ *  or arbitrary value holds a comma stays one. Motion mode cuts a selector list with it too. */
+export const splitTop = (s, sep = ",") => {
   const out = [];
   let depth = 0, start = 0;
   for (let i = 0; i < s.length; i++) {
     if (s[i] === "(" || s[i] === "[") depth++;
     else if (s[i] === ")" || s[i] === "]") depth--;
-    else if (s[i] === "," && !depth) {
+    else if (s[i] === sep && !depth) {
       out.push(s.slice(start, i).trim());
       start = i + 1;
     }

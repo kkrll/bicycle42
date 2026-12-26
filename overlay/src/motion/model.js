@@ -1,5 +1,6 @@
 import { adopt, BOOST, plainLabel, SKIP, unique } from "../page.js";
 import { hostEl, root } from "../mount.js";
+import { splitTop } from "../canvas/sources.js";
 import { wear } from "./trigger.js";
 import { S } from "../state.js";
 
@@ -151,20 +152,8 @@ export const name = (el, short = false) => {
   const cls = (typeof el.className === "string" ? el.className : el.getAttribute("class") || "").trim().split(/\s+/)[0];
   return cls ? (short ? `.${cls}` : `${s} · .${cls}`) : s;
 };
-export const splitTop = (s, sep = ",") => {
-  const out = [];
-  let depth = 0, start = 0;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === "(") depth++;
-    else if (s[i] === ")") depth--;
-    else if (s[i] === sep && !depth) {
-      out.push(s.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  out.push(s.slice(start).trim());
-  return out.filter(Boolean);
-};
+// (A selector list, a value's list: cut at its top-level separators, as the canvas's sources do.)
+export { splitTop };
 
 // ── keyframes as text ────────────────────────────────────────────────────────────────────
 // Not a CSS parser: it finds the keyframe blocks and cuts their declarations, and the browser
