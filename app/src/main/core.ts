@@ -466,7 +466,6 @@ export function createCore(host: Host): Core {
    *  first picture is on disk already; anything else comes from what the agent was sent, or said.
    *  The scheme is the app window's: the page's session does not know it. */
   const chatPictures = createPictures({
-    fetch: async (src) => backend?.picture(src),
     async local(src) {
       if (src.file !== 0) return undefined
       for (const s of sites.values()) {
@@ -4063,6 +4062,7 @@ export function createCore(host: Host): Core {
       closeBoardNow()
       unlisten?.()
       settleChanges()
+      chatPictures.clear()
       store.flush()
       // Another computer's connection ends once what the app writes there is written (the agent's
       // process there was ended by unlisten, as one here is).

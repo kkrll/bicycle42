@@ -36,7 +36,7 @@ import { opsOf } from "./ops"
 import { git } from "./vcs"
 import { addKeyCommand, isOpenCode, NO_PICTURES, openCodeFacts, PICTURE_UNREAD, type ModelFacts } from "./model-facts"
 import { modelLabel, modelTags, modelWords, plainName } from "../shared/models"
-import type { NamePicture, PictureSource, Wire } from "./pictures"
+import type { NamePicture } from "./pictures"
 import type {
   AgentInfo,
   Answer,
@@ -70,7 +70,6 @@ type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => vo
 /** The ACP client: a Backend, plus what the controller asks of its backend beyond the contract. */
 export type Acp = Backend & {
   mentionAgents(): Promise<MentionOption[]>
-  picture(src: PictureSource): Promise<Wire | undefined>
   /** Messages of this conversation that were with the agent, or waiting for it, when its process
    *  ended (the app quit, or the agent died) and will never finish. Each is said once. */
   lost(session: string): string[]
@@ -1988,11 +1987,6 @@ export function createAcp(opts: AcpOptions): Acp {
         questions: [...questionsPending.values()].filter((q) => q.session === id).map((q) => q.question),
         ...(c.context ? { context: { ...c.context } } : {}),
       }
-    },
-
-    async picture() {
-      // The pictures of a conversation came with it (see `user`), and are kept by the controller.
-      return undefined
     },
 
     async replyPermission(_session, id, decision) {
