@@ -922,7 +922,7 @@ export function Panel(props: {
             hidden={!!opened()}
           />
           <Show when={listOpen() && state.review.notes.length && !opened()}>
-            <Divider height={listHeight()} max={maxList} set={setList} />
+            <Divider height={Math.min(listHeight(), maxList())} max={maxList} set={setList} />
           </Show>
           <Show when={noConversation()}>
             <NoConversation chooseFolder={() => setPicking(true)} />

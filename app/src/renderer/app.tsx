@@ -1063,24 +1063,27 @@ export function App() {
   // (The 16 are the page's and the dock's own margins: PAGE_MIN is the page, not its share of the stage.)
   const dockMax = () => Math.max(DOCK_MIN, stageEl.clientHeight - PAGE_MIN - 16)
   const clampDock = (h: number) => Math.min(dockMax(), Math.max(DOCK_MIN, Math.round(h)))
-  let dockFrom: { y: number; height: number } | undefined
+  let dockFrom: { y: number; height: number; moved: boolean } | undefined
   const dockDragStart = (e: PointerEvent) => {
     if (e.button !== 0) return
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    dockFrom = { y: e.clientY, height: clampDock(dockHeight()) }
+    dockFrom = { y: e.clientY, height: clampDock(dockHeight()), moved: false }
   }
   const dockDragMove = (e: PointerEvent) => {
     if (!dockFrom) return
     setResizing(true)
     setDockDragging(true)
     setDockHeight(clampDock(dockFrom.height + dockFrom.y - e.clientY))
+    if (e.clientY !== dockFrom.y) dockFrom.moved = true
   }
   const dockDragEnd = () => {
     if (!dockFrom) return
+    // (A plain click on the edge chooses nothing: the height stays the window's own.)
+    const { moved } = dockFrom
     dockFrom = undefined
     setResizing(false)
     setDockDragging(false)
-    remember("dock.height", String(dockHeight()))
+    if (moved) remember("dock.height", String(dockHeight()))
   }
   const dockNudge = (by: number) => {
     setDockHeight(clampDock(clampDock(dockHeight()) + by))
