@@ -473,7 +473,7 @@ function base(): AppState {
 
 const TREE: Record<string, string[]> = {
   "/": ["home", "srv", "var"],
-  "/home": ["k"],
+  "/home": ["dev"],
   "/home/dev": ["code", "notes", "sandbox"],
   "/home/dev/code": ["acme", "blog", "sketches"],
   "/home/dev/code/acme": ["api", "design-tokens", "infrastructure", "marketing-site", "storefront"],
@@ -1195,7 +1195,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
           ? { say: 'Took back the agent\'s changes to files for note 7 ("tighter"). /redo brings them back; your next message makes it final.' }
           : { say: 'This takes back the changes the agent made to files for note 7 ("tighter"). The conversation stays as it is, and the agent is told with your next message. Press Enter to undo.', draft: "/undo yes" }
       if (name === "redo") throw new Error("Nothing to redo.")
-      if (name === "new") return void this.newSession()
+      if (name === "new" || name === "clear") return void this.newSession()
       if (name === "rename") {
         if (!args) throw new Error("Type the new name after /rename.")
         if (state.session) state.session = { ...state.session, title: args }
