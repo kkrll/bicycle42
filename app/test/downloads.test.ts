@@ -233,6 +233,19 @@ test("a file chosen in the Save dialog for a download that meanwhile went is sai
     answer("/home/me/Downloads/one.csv")
     await saving
     assert.deepEqual(h.shell.dialogs, [{ type: "warning", message: "one.csv was not saved", detail: "The page started another download, or went to another site, while the Save dialog was open." }])
+
+    // One that ended by itself meanwhile: the dialog says that, not that the page did something.
+    h.shell.dialogs.length = 0
+    const gone = download("three.csv")
+    h.ask(gone)
+    h.shell.saveDialog.answer = new Promise((done) => (answer = done))
+    const later = h.cmd("saveDownload", h.id())
+    h.shell.core.pageEvents.onDownloadGone(gone)
+    answer("/home/me/Downloads/three.csv")
+    await later
+    assert.deepEqual(h.shell.dialogs, [
+      { type: "warning", message: "three.csv was not saved", detail: "The download ended by itself while the Save dialog was open: the site dropped it, or the disk could not take it." },
+    ])
   } finally {
     await h.close()
   }

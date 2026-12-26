@@ -107,6 +107,8 @@ export type Host = {
   openZed?: typeof openZed
   /** The folder settings, notes, and what unfinished notes send are kept in. */
   dataDir: string
+  /** The app's own version (app.getVersion()): told to the agents as the app they speak to. */
+  version?: string
   /** To the window. With no window to tell, nothing happens. */
   emit<K extends keyof Emitted>(stream: K, value: Emitted[K]): void
   /** Something the person has to be told before they go on, in a dialog of its own. */
@@ -401,6 +403,9 @@ export function createCore(host: Host): Core {
    *  query) keeps it, since a site often goes on to a "thanks" page as its download starts.
    *  `choosing` while the Save dialog is open for it. */
   let download: { id: string; held: HeldDownload; at: string; choosing?: true } | undefined
+  /** The id of a held download that ended by itself while its Save dialog was open (the site
+   *  dropped it, or the disk failed): its dialog says that, not that the page did something. */
+  let downloadGone: string | undefined
   const pageAt = () => originOf(page?.state().url ?? "") ?? ""
   /** Downloads saved and still coming (`AppState.page.saving`): how much has come, until each
    *  is in place or has failed. `cancelled` once the reviewer stopped it (no dialog then). */
@@ -436,6 +441,7 @@ export function createCore(host: Host): Core {
     }
     // A second one while one waits takes its place: one line, never a stack of them.
     if (download) dropDownload("another took its place")
+    downloadGone = undefined
     download = { id: crypto.randomUUID(), held, at: pageAt() }
     push()
   }
@@ -449,6 +455,7 @@ export function createCore(host: Host): Core {
   })
   function onDownloadGone(held: HeldDownload) {
     if (download?.held !== held) return
+    downloadGone = download.id
     download = undefined
     push()
   }
@@ -464,7 +471,6 @@ export function createCore(host: Host): Core {
    *  first picture is on disk already; anything else comes from what the agent was sent, or said.
    *  The scheme is the app window's: the page's session does not know it. */
   const chatPictures = createPictures({
-    fetch: async (src) => backend?.picture(src),
     async local(src) {
       if (src.file !== 0) return undefined
       for (const s of sites.values()) {
@@ -1080,6 +1086,7 @@ export function createCore(host: Host): Core {
       // One ledger per agent and computer.
       id: where ? `${agent}@${where}` : agent,
       name,
+      version: host.version,
       ...(known?.login ? { signIn: known.login } : {}),
       command: line,
       machine: m,
@@ -1424,6 +1431,7 @@ export function createCore(host: Host): Core {
     const b = createAcp({
       id: `${id}-takes`,
       name: known.name,
+      version: host.version,
       command: line,
       stateDir: path.join(host.dataDir, "agents"),
       log,
@@ -3123,7 +3131,15 @@ export function createCore(host: Host): Core {
       // Meanwhile another took its place, or the page went elsewhere: it was cancelled then, and
       // a file chosen for it is said not to be written.
       if (download !== asked) {
-        if (to) host.dialog({ type: "warning", message: `${asked.held.file} was not saved`, detail: "The page started another download, or went to another site, while the Save dialog was open." })
+        if (to)
+          host.dialog({
+            type: "warning",
+            message: `${asked.held.file} was not saved`,
+            detail:
+              downloadGone === asked.id
+                ? "The download ended by itself while the Save dialog was open: the site dropped it, or the disk could not take it."
+                : "The page started another download, or went to another site, while the Save dialog was open.",
+          })
         return
       }
       if (!to) return dropDownload("the Save dialog was cancelled")
@@ -3770,7 +3786,6 @@ export function createCore(host: Host): Core {
       ])
       const typed = (typeof query === "string" ? query : "").trim()
       const q = typed.toLowerCase()
-      if (!q) return [...skills, ...helpers].slice(0, MENTIONS_MAX)
       const named = [...skills, ...helpers].filter((o) => o.label.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))
       // Files first: they are what a message names most. Room is kept for a few named matches.
       const files = (await b.findFiles(directory, typed)).slice(0, MENTIONS_MAX - Math.min(named.length, MENTIONS_MAX / 2))
@@ -4060,6 +4075,7 @@ export function createCore(host: Host): Core {
       closeBoardNow()
       unlisten?.()
       settleChanges()
+      chatPictures.clear()
       store.flush()
       // Another computer's connection ends once what the app writes there is written (the agent's
       // process there was ended by unlisten, as one here is).

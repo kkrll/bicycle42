@@ -143,7 +143,7 @@ test("on this computer, a normal repo reads as it did: branch, changes, their co
   }
 })
 
-test("a repo with no commit yet, and a folder inside a repo, read as before", async () => {
+test("a repo with no commit yet counts its staged files against the empty tree; a folder inside a repo, as before", async () => {
   const dir = tmp()
   try {
     const m = createLocalMachine()
@@ -151,10 +151,13 @@ test("a repo with no commit yet, and a folder inside a repo, read as before", as
     write(dir, "a.txt", "1\n")
     write(dir, "b.txt", "1\n2\n")
     gitIn(dir, "add", "a.txt")
-    const was = await before(m, dir)
     const now = await vcs(m, dir)
     assert.equal(now?.branch, "fresh")
-    assert.deepEqual(now?.changes.slice().sort(byFile), was?.changes.slice().sort(byFile))
+    // Nothing is committed: the staged line of a.txt is counted all the same.
+    assert.deepEqual(now?.changes.slice().sort(byFile), [
+      { file: "a.txt", status: "added", additions: 1, deletions: 0 },
+      { file: "b.txt", status: "added", additions: 2, deletions: 0 },
+    ])
     // From a folder inside: the paths are the repo's (git status says so), and the new files'
     // lines are counted (before, they were looked for under the folder and read as 0).
     write(dir, "sub/c.txt", "1\n2\n3\n")

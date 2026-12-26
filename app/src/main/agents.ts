@@ -338,6 +338,7 @@ async function describeAgent(a: Known, m: Machine, p: Probe, prefs: StartPrefs):
     command: (command ?? waysOf(a, m, prefs).at(-1)!.line).join(" "),
     installed: !!command,
     ...version,
+    ...(a.login ? { login: a.login } : {}),
     ...(command ? signIn : { needs: a.install, install: a.installCommand }),
   }
 }

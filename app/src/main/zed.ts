@@ -107,7 +107,7 @@ export async function sourceLines(m: import("./machine").Machine, dir: string, q
   // Asked of the machine itself, not through vcs.ts's git() (which throws): git grep prints each
   // matching line whole, so a common word in a big file outgrows the buffer and it is stopped
   // partway. What it printed by then is the first hits, which is what the picker shows.
-  const r = await m.run("git", ["-C", dir, "grep", "-n", "-z", "-I", "-F", "--untracked", "--exclude-standard", "--no-textconv",
+  const r = await m.run("git", ["-C", dir, "grep", "--no-color", "-n", "-z", "-I", "-F", "--untracked", "--exclude-standard", "--no-textconv",
     "-e", query, "--", ...globs, ":(exclude)**/node_modules/**", ":(exclude)**/dist/**", ":(exclude)**/.next/**"], { timeout: 10_000, maxBuffer: 512 * 1024 })
   const records = r.out.split("\n")
   // Stopped partway (its output too long, or its time up): the last record may be cut in two.

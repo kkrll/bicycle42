@@ -5,6 +5,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createReview, pageCss, pageEdits, pageMotion, pageNote, REVIEW_VERSION, type Edit, type PageNote, type Review } from "../src/main/review"
 import { editWords, motionLines, notePrompt, noteWords } from "../../overlay/prompt.js"
+import { parseNote } from "../src/main/chat-items"
 import type { InboxStatus, NoteStatus } from "../src/shared/types"
 
 let seq = 0
@@ -1167,4 +1168,13 @@ test("supersede: only an unfinished round gives way; the note goes first in its 
   assert.equal(r.next("main"), undefined, "the other one is still being captured")
   r.remove(late)
   assert.equal(r.next("main")?.id, plain, "a retried note waits its turn")
+})
+
+test("a note whose picture is a pasted reference: the chat shows the reviewer's words alone", () => {
+  const bare = pn({ targets: [] })
+  assert.deepEqual(parseNote(notePrompt(bare, 1, { images: 0, references: 1 })), { n: 1, text: "make it bigger" })
+  assert.deepEqual(parseNote(notePrompt(bare, 1, { images: 0, references: 2 })), { n: 1, text: "make it bigger" })
+  // A note of a picture alone has no words either, and the prompt's line saying so is not one.
+  const wordless = pn({ text: "", targets: [], images: [{ name: "reference-1.png", uri: "data:image/png;base64,AA" }] })
+  assert.deepEqual(parseNote(notePrompt(wordless, 1, { images: 0, references: 1 })), { n: 1, text: "See the picture" })
 })

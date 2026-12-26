@@ -291,3 +291,21 @@ test("snapshots: a folder not worked in for a month has its whole history taken 
   assert.ok((await again.history(dir)).turns.length >= 0)
   assert.ok(await again.snapshot(dir))
 })
+
+test("snapshots: a folder whose shadow was swept away is snapshotted again in the same run", async () => {
+  const DAY = 86_400_000
+  const { dir, data, snaps } = await twoTurns()
+  await snaps.idle()
+  const root = path.join(data, "snapshots")
+  const [shadow] = fs.readdirSync(root)
+  // A month on, a snapshot of another folder lets this one's shadow go, as a long run does.
+  assert.deepEqual(await sweepShadows(thisMachine(), [root], Date.now() + (KEEP_DAYS + 1) * DAY), [path.join(root, shadow!)])
+  assert.deepEqual(fs.readdirSync(root), [])
+  const again = await snaps.snapshot(dir)
+  assert.ok(again, "a shadow is made again")
+  assert.deepEqual(fs.readdirSync(root), [shadow], "under the same name")
+  // And it takes them again: the next one is a tree of the folder as it is then.
+  edit(dir, "a.css", 1, "line 1 AFTER THE SWEEP")
+  const next = await snaps.snapshot(dir)
+  assert.ok(next && next !== again)
+})

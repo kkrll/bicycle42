@@ -148,7 +148,7 @@ function AgentRow(props: { agent: LocalAgent; using: boolean; busy: boolean; err
       .then(setToggled)
       .catch((err) => setNotice(`Could not change ${a().name}'s version. ${message(err)}`))
   const st = (): AgentState => (props.using ? "using" : !a().installed ? "missing" : a().signIn || /sign in/i.test(props.error ?? "") ? "signin" : "ready")
-  const login = () => a().signIn ?? (a().id === "codex" ? "codex login" : a().id === "opencode" ? "opencode auth login" : a().id)
+  const login = () => a().login
   return (
     <li class="agent-row" data-agent={a().id} data-host={props.where} data-state={st()}>
       <AgentMark kind={kindOfAgent(a().id)} size={20} />
@@ -163,7 +163,13 @@ function AgentRow(props: { agent: LocalAgent; using: boolean; busy: boolean; err
               Not installed: <code>{a().install ?? a().needs}</code>
             </Match>
             <Match when={st() === "signin"}>
-              Sign in: <code>{login()}</code>
+              <Show when={login()} fallback={<>Sign in in a terminal, then try again</>}>
+                {(cmd) => (
+                  <>
+                    Sign in: <code>{cmd()}</code>
+                  </>
+                )}
+              </Show>
             </Match>
             <Match when={true}>{props.where ? `Ready on ${props.where}` : "Ready"}</Match>
           </Switch>
@@ -195,8 +201,8 @@ function AgentRow(props: { agent: LocalAgent; using: boolean; busy: boolean; err
           <Match when={st() === "missing"}>
             <CopyButton class="btn" text={() => a().install ?? ""} label="Copy the install command" />
           </Match>
-          <Match when={st() === "signin"}>
-            <CopyButton class="btn" text={login} label="Copy the sign-in command" />
+          <Match when={st() === "signin" && !!login()}>
+            <CopyButton class="btn" text={() => login() ?? ""} label="Copy the sign-in command" />
           </Match>
           <Match when={st() !== "using"}>
             <button class="btn" type="button" data-start={a().id} disabled={props.busy} onClick={() => props.onStart()}>

@@ -295,40 +295,50 @@ export function createShadows(m: Machine, root: string): Shadows {
     })
 
   /** Makes the shadow the first time, and brings its settings and excludes up to date when they
-   *  were written from anything else (looked at once per run of whoever asks). */
+   *  were written from anything else (looked at once per run of whoever asks). A shadow whose
+   *  folder was swept away in the meantime, by this run or another of the app, is made again. */
   function open(dir: string): Promise<string> {
-    let made = ready.get(dir)
-    if (!made) {
-      made = (async () => {
-        const shadow = shadowOf(dir)
-        // Not a repository, or one without excludes: none of its own.
-        const own = (await read(P.join(dir, ".git", "info", "exclude"))) ?? ""
-        const exclude = [...EXCLUDE, "", own].join("\n")
-        const mark = `${SHADOW_FORMAT}\n${createHash("sha1").update(exclude).digest("hex")}\n`
-        if ((await read(P.join(shadow, "b42-shadow"))) === mark && (await exists(P.join(shadow, "HEAD")))) return shadow
-        if (!(await exists(P.join(shadow, "HEAD")))) {
-          await m.mkdir(shadow)
-          await must(dir, ["init", "--quiet", "--template="])
-        }
-        for (const [k, v] of [
-          ["core.bare", "false"],
-          ["core.autocrlf", "false"],
-          ["core.quotepath", "false"],
-          ["core.untrackedCache", "true"],
-          ["core.fsmonitor", "false"],
-          // Nothing is thrown away behind the log's back (see keep).
-          ["gc.auto", "0"],
-        ])
-          await must(dir, ["config", k!, v!])
-        await m.mkdir(P.join(shadow, "info"))
-        await m.writeFile(P.join(shadow, "info", "exclude"), exclude)
-        await m.writeFile(P.join(shadow, "b42-shadow"), mark)
-        return shadow
-      })()
-      ready.set(dir, made)
-      // A failure is tried again next time (the folder may come back).
-      made.catch(() => ready.delete(dir))
-    }
+    const had = ready.get(dir)
+    const made = had ?? remember(dir)
+    if (!had) return made
+    return made.then(async (shadow) => {
+      if (await exists(P.join(shadow, "HEAD"))) return shadow
+      if (ready.get(dir) === made) ready.delete(dir)
+      return open(dir)
+    })
+  }
+
+  /** What `open` makes: the shadow itself, or what it is missing, said once per folder. */
+  function remember(dir: string): Promise<string> {
+    const made = (async () => {
+      const shadow = shadowOf(dir)
+      // Not a repository, or one without excludes: none of its own.
+      const own = (await read(P.join(dir, ".git", "info", "exclude"))) ?? ""
+      const exclude = [...EXCLUDE, "", own].join("\n")
+      const mark = `${SHADOW_FORMAT}\n${createHash("sha1").update(exclude).digest("hex")}\n`
+      if ((await read(P.join(shadow, "b42-shadow"))) === mark && (await exists(P.join(shadow, "HEAD")))) return shadow
+      if (!(await exists(P.join(shadow, "HEAD")))) {
+        await m.mkdir(shadow)
+        await must(dir, ["init", "--quiet", "--template="])
+      }
+      for (const [k, v] of [
+        ["core.bare", "false"],
+        ["core.autocrlf", "false"],
+        ["core.quotepath", "false"],
+        ["core.untrackedCache", "true"],
+        ["core.fsmonitor", "false"],
+        // Nothing is thrown away behind the log's back (see keep).
+        ["gc.auto", "0"],
+      ])
+        await must(dir, ["config", k!, v!])
+      await m.mkdir(P.join(shadow, "info"))
+      await m.writeFile(P.join(shadow, "info", "exclude"), exclude)
+      await m.writeFile(P.join(shadow, "b42-shadow"), mark)
+      return shadow
+    })()
+    ready.set(dir, made)
+    // A failure is tried again next time (the folder may come back).
+    made.catch(() => ready.delete(dir))
     return made
   }
 

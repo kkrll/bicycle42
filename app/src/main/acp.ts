@@ -36,7 +36,7 @@ import { opsOf } from "./ops"
 import { git } from "./vcs"
 import { addKeyCommand, isOpenCode, NO_PICTURES, openCodeFacts, PICTURE_UNREAD, type ModelFacts } from "./model-facts"
 import { modelLabel, modelTags, modelWords, plainName } from "../shared/models"
-import type { NamePicture, PictureSource, Wire } from "./pictures"
+import type { NamePicture } from "./pictures"
 import type {
   AgentInfo,
   Answer,
@@ -70,7 +70,6 @@ type Log = (level: "info" | "warn" | "error", msg: string, data?: unknown) => vo
 /** The ACP client: a Backend, plus what the controller asks of its backend beyond the contract. */
 export type Acp = Backend & {
   mentionAgents(): Promise<MentionOption[]>
-  picture(src: PictureSource): Promise<Wire | undefined>
   /** Messages of this conversation that were with the agent, or waiting for it, when its process
    *  ended (the app quit, or the agent died) and will never finish. Each is said once. */
   lost(session: string): string[]
@@ -94,6 +93,9 @@ export type AcpOptions = {
   id: string
   /** What the person calls it: "Claude Code". */
   name: string
+  /** The app's own version: told to the agent as the app it speaks to (app.getVersion(), from
+   *  the shell around this). */
+  version?: string
   /** How it is signed in to, in a terminal on its computer ("codex login"): said with an error
    *  that is a sign-in's, so the window can say what to do (a known agent's). */
   signIn?: string
@@ -155,7 +157,6 @@ export const timing = {
   replayQuiet: 150,
 }
 
-const VERSION = "0.1.0"
 /** What the ledger keeps, at most. */
 const SESSIONS_KEPT = 400
 const SENT_KEPT = 400
@@ -541,7 +542,7 @@ export function createAcp(opts: AcpOptions): Acp {
               terminal: false,
               elicitation: { form: {} },
             },
-            clientInfo: { name: "bicycle42", title: "Bicycle42", version: VERSION },
+            clientInfo: { name: "bicycle42", title: "Bicycle42", version: opts.version ?? "0.0.0" },
           }),
           ended.then((r) => Promise.reject(new Error(why(r)))),
           new Promise((_, reject) => (cancelLate = upTimer(timing.start, () => reject(new Error(`${name} did not answer in ${timing.start / 1000} s`))))),
@@ -1986,11 +1987,6 @@ export function createAcp(opts: AcpOptions): Acp {
         questions: [...questionsPending.values()].filter((q) => q.session === id).map((q) => q.question),
         ...(c.context ? { context: { ...c.context } } : {}),
       }
-    },
-
-    async picture() {
-      // The pictures of a conversation came with it (see `user`), and are kept by the controller.
-      return undefined
     },
 
     async replyPermission(_session, id, decision) {
