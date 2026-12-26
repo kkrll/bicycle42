@@ -674,6 +674,13 @@ test("an agent that stops at start for want of a sign-in: the connection says so
   }
 })
 
+test("what the app tells the agent it is: its name, and the version the shell gave", async () => {
+  const { backend, fake } = setup(fakeAgent(), undefined, undefined, { version: "9.9.9" })
+  await backend.info()
+  const init = fake.calls.find((c) => c.method === "initialize")
+  assert.deepEqual(init?.params.clientInfo, { name: "bicycle42", title: "Bicycle42", version: "9.9.9" })
+})
+
 /** This computer, as another one would be: the test says whether it can be reached. */
 function awayMachine() {
   let reach: Reach = { status: "up" }

@@ -70,6 +70,7 @@ const RELEASES = "https://github.com/kkrll/bicycle42/releases"
 const core = createCore({
   openZed,
   dataDir: app.getPath("userData"),
+  version: app.getVersion(),
   capture: (kind) => extensions.press(kind),
   uncapture: (kind) => extensions.unload(kind),
   update: () => updater?.state(),

@@ -107,6 +107,8 @@ export type Host = {
   openZed?: typeof openZed
   /** The folder settings, notes, and what unfinished notes send are kept in. */
   dataDir: string
+  /** The app's own version (app.getVersion()): told to the agents as the app they speak to. */
+  version?: string
   /** To the window. With no window to tell, nothing happens. */
   emit<K extends keyof Emitted>(stream: K, value: Emitted[K]): void
   /** Something the person has to be told before they go on, in a dialog of its own. */
@@ -1080,6 +1082,7 @@ export function createCore(host: Host): Core {
       // One ledger per agent and computer.
       id: where ? `${agent}@${where}` : agent,
       name,
+      version: host.version,
       ...(known?.login ? { signIn: known.login } : {}),
       command: line,
       machine: m,
@@ -1424,6 +1427,7 @@ export function createCore(host: Host): Core {
     const b = createAcp({
       id: `${id}-takes`,
       name: known.name,
+      version: host.version,
       command: line,
       stateDir: path.join(host.dataDir, "agents"),
       log,

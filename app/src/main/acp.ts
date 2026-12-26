@@ -94,6 +94,9 @@ export type AcpOptions = {
   id: string
   /** What the person calls it: "Claude Code". */
   name: string
+  /** The app's own version: told to the agent as the app it speaks to (app.getVersion(), from
+   *  the shell around this). */
+  version?: string
   /** How it is signed in to, in a terminal on its computer ("codex login"): said with an error
    *  that is a sign-in's, so the window can say what to do (a known agent's). */
   signIn?: string
@@ -155,7 +158,6 @@ export const timing = {
   replayQuiet: 150,
 }
 
-const VERSION = "0.1.0"
 /** What the ledger keeps, at most. */
 const SESSIONS_KEPT = 400
 const SENT_KEPT = 400
@@ -541,7 +543,7 @@ export function createAcp(opts: AcpOptions): Acp {
               terminal: false,
               elicitation: { form: {} },
             },
-            clientInfo: { name: "bicycle42", title: "Bicycle42", version: VERSION },
+            clientInfo: { name: "bicycle42", title: "Bicycle42", version: opts.version ?? "0.0.0" },
           }),
           ended.then((r) => Promise.reject(new Error(why(r)))),
           new Promise((_, reject) => (cancelLate = upTimer(timing.start, () => reject(new Error(`${name} did not answer in ${timing.start / 1000} s`))))),
