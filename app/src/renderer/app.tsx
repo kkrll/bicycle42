@@ -1208,7 +1208,8 @@ export function App() {
    *   4. a take's conversation being read: the reader's;
    *   5. a take shown: the site as it was (not with mod or alt held).
    *  The only window listener for Esc beside the components' own (a menu, a popover, a note's
-   *  view, which come after this one and stand aside when it has taken the key). */
+   *  view, which come first, from the document): one that has taken the key says so
+   *  (defaultPrevented), and this one then stands aside for it. */
   const escOwners: Array<[owns: (e: KeyboardEvent) => boolean, run?: () => void]> = [
     [(e) => typing(e.target)],
     [() => setup() || settings() || keysOpen() || choosingSource() || !!switcherOpen()],
@@ -1223,6 +1224,8 @@ export function App() {
   const onKeyUp = (e: KeyboardEvent) => (e.code === "KeyA" || e.key === "Alt") && endPeek()
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
+      // (A list or a menu that closed itself has had this Esc: it is not the window's as well.)
+      if (e.defaultPrevented) return
       const run = escOwners.find(([owns]) => owns(e))?.[1]
       if (run) (e.preventDefault(), run())
       return
