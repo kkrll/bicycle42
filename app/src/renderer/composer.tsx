@@ -417,7 +417,7 @@ export function Composer(props: { ref: (el: HTMLTextAreaElement) => void; onSent
         key: `${o.kind}:${o.id}`,
         label: o.label,
         detail: o.detail ?? (o.kind === "file" || o.kind === "folder" ? folderOf(o.id) : undefined),
-        path: !o.detail && (o.kind === "file" || o.kind === "folder"),
+        path: o.kind === "file" || o.kind === "folder",
         icon: GROUPS[o.kind].icon,
         group: GROUPS[o.kind].name,
       }))
