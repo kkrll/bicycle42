@@ -198,12 +198,13 @@ export function serialize(nm, frames) {
   });
   return `@keyframes ${nm} {\n${body.join("\n")}\n}`;
 }
+/** A property's name as CSS has it, from the Web Animations API's (backgroundColor, cssFloat). */
+export const cssName = (p) => (p.startsWith("--") ? p : p === "cssFloat" ? "float" : p === "cssOffset" ? "offset" : p.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
 /** Keyframes as the Web Animations API gives them (a script's, or a stylesheet we may not read). */
 export function fromApi(list) {
-  const kebab = (s) => (s.startsWith("--") ? s : s === "cssFloat" ? "float" : s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
   return list.map((k) => {
     const vals = {};
-    for (const p in k) if (!["offset", "computedOffset", "easing", "composite"].includes(p)) vals[kebab(p)] = String(k[p]);
+    for (const p in k) if (!["offset", "computedOffset", "easing", "composite"].includes(p)) vals[cssName(p)] = String(k[p]);
     return { at: r1(k.computedOffset * 100), ease: k.easing && k.easing !== "linear" ? k.easing : "", vals };
   });
 }

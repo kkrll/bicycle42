@@ -13,7 +13,7 @@
 // something of the reviewer's.
 
 import { S } from "../state.js";
-import { M, mq, openScr, pathOf, readList, scan, scriptDirty, trDirty, useDirty, playsDirty, svOf } from "./model.js";
+import { cssName, M, mq, openScr, pathOf, readList, scan, scriptDirty, trDirty, useDirty, playsDirty, svOf } from "./model.js";
 import { animOf, itemsOf, layout, openCss, openScript, openTransition, play, replay, reveal, running, scrolled, seek, still, syncTransition, useOf } from "./open.js";
 import { commit, rows, setTiming, snapshot } from "./edit.js";
 import { follow } from "./follow.js";
@@ -108,7 +108,7 @@ function moves(r, t) {
   if (r.kind === "transition") for (const x of t.items) out.add(x.prop);
   else if (r.kind === "script") {
     for (const k of r.anim.effect.getKeyframes ? r.anim.effect.getKeyframes() : [])
-      for (const p in k) if (!["offset", "computedOffset", "easing", "composite"].includes(p)) out.add(p);
+      for (const p in k) if (!["offset", "computedOffset", "easing", "composite"].includes(p)) out.add(cssName(p));
   } else if (M.kf.has(r.name)) for (const f of M.kf.get(r.name).frames) for (const p in f.vals) out.add(p);
   else {
     const rule = M.scan.rules.get(r.name);
