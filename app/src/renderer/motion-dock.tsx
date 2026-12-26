@@ -270,6 +270,10 @@ function Field(props: {
     el.value = x
     setBad(false)
     if (props.clears) {
+      if (!ok(x)) {
+        setBad(true)
+        return
+      }
       done(x)
       setLocal("")
       el.value = ""
@@ -327,7 +331,8 @@ function Field(props: {
           if (props.clears) {
             const v = el.value
             if (v.trim()) pick(v.trim())
-            return void setLocal("")
+            else setLocal("")
+            return
           }
           el.blur()
         } else if (e.key === "Escape") {
@@ -692,7 +697,7 @@ export function MotionDock() {
   const canSend = () => !!open() && (!!open()!.dirty || !!note().trim())
   let noteEl: HTMLInputElement | undefined
   const sendNote = (background: boolean) => {
-    const text = noteEl?.value ?? note()
+    const text = note()
     if (text !== (v()?.note ?? "")) send({ type: "note", text })
     send({ type: "send", background })
     // Sent, the words are gone; refused, the view brings them back.
@@ -1563,9 +1568,9 @@ function AddTrigger(props: { open: MotionOpen }) {
 function TriggerSheet(props: { open: MotionOpen; close: () => void }) {
   const [text, setText] = createSignal(""), [on, setOn] = createSignal("")
   let box!: HTMLDivElement
-  const ok = () => TRIGGER.test(text().trim())
+  const ok = (v = text()) => TRIGGER.test(v.trim())
   const add = (v = text()) => {
-    if (!TRIGGER.test(v.trim())) return
+    if (!ok(v)) return
     send({ type: "trigger", text: v.trim(), on: on() })
     props.close()
   }
@@ -1576,7 +1581,7 @@ function TriggerSheet(props: { open: MotionOpen; close: () => void }) {
       <div class="mdock-tchips">
         <span>Triggered by</span>
         <div class="mdock-trigf">
-          <Field attr="trig" class="mono" value={text()} placeholder=".open  [data-state=open]  :hover" label="Class, attribute or state" clears onInput={setText} onDone={add} onEsc={props.close} />
+          <Field attr="trig" class="mono" value={text()} placeholder=".open  [data-state=open]  :hover" label="Class, attribute or state" clears ok={ok} onInput={setText} onDone={add} onEsc={props.close} />
           <button type="button" class="btn" disabled={!ok()} onClick={() => add()}>
             Add
           </button>
