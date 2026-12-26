@@ -35,6 +35,7 @@ export function ZedPicker() {
   const [query, setQuery] = createSignal(initial.query)
   const [files, setFiles] = createSignal<Array<{ file: string; line?: number }>>([])
   const [error, setError] = createSignal("")
+  const [looking, setLooking] = createSignal(false)
   const [at, setAt] = createSignal(0)
   const [busy, setBusy] = createSignal(false)
   let dialog!: HTMLDialogElement
@@ -50,13 +51,14 @@ export function ZedPicker() {
     setFiles([])
     setAt(0)
     setError("")
-    if (!q && initial.sources.length) return
+    if (!q && initial.sources.length) return void setLooking(false)
     let current = true
+    setLooking(true)
     const timer = setTimeout(() => {
       b42.invoke("zedFiles", q).then(
         (found) => current && setFiles(found),
         (err) => current && setError(message(err)),
-      )
+      ).finally(() => current && setLooking(false))
     }, 100)
     onCleanup(() => { current = false; clearTimeout(timer) })
   })
@@ -107,7 +109,12 @@ export function ZedPicker() {
           </li>
         )}</For>
       </ul>
-      <Show when={!rows().length && !error()}><p class="quiet">No matching source. Try a file name or at least four characters of exact text.</p></Show>
+      <Show when={looking()}>
+        <p class="quiet">
+          <Icon name="spinner" /> Looking…
+        </p>
+      </Show>
+      <Show when={!rows().length && !error() && !looking()}><p class="quiet">No matching source. Try a file name or at least four characters of exact text.</p></Show>
     </dialog>
   )
 }
