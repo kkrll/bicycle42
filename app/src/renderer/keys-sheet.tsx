@@ -1,6 +1,6 @@
 // The sheet of keys: what the window and the page answer to, in one place ("?" outside a field,
 // or Help ▸ Keyboard Shortcuts). It lists the keys the app has (README, Keys); it binds none of
-// them. Edit's and Motion's own keys are in their docks' "?" lists, beside what they act on.
+// them. Edit's own keys are in its dock's "?" list, beside what they act on.
 import { For, onCleanup, onMount } from "solid-js"
 import { accelerator, type KeyName } from "../shared/keys"
 import { Icon, Kbd } from "./icons"
@@ -127,7 +127,7 @@ export function KeysSheet(props: { onClose: () => void }) {
           </section>
         )}
       </For>
-      <p class="keys-foot">Edit and Motion list their own keys under the ? in their docks.</p>
+      <p class="keys-foot">Edit lists its own keys under the ? in its dock.</p>
     </dialog>
   )
 }
