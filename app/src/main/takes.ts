@@ -652,7 +652,8 @@ export function createTakes(deps: TakesDeps): Takes {
       t.agentName = a.name
       const c = await a.backend.createSession({ directory: t.dir, title: `Take ${t.n}: ${s.ask.slice(0, 60)}` })
       t.session = c.id
-      if (set !== s || t.state !== "making") return
+      // Ended while its session was being made: end() found none to take away.
+      if (set !== s || t.state !== "making") return dropSession(a.backend, c.id)
       changed()
       // Resolves once the run ends one way or the other (the events say how), or the takes end.
       const settled = new Promise<void>((resolve) => (t.settle = resolve))
@@ -663,6 +664,12 @@ export function createTakes(deps: TakesDeps): Takes {
     }
   }
 
+  /** Ends a session the agent keeps for a take, or puts it away when it cannot be removed. */
+  async function dropSession(b: Backend, session: string) {
+    await b.stop(session).catch(() => false)
+    await b.remove(session).catch(() => b.archive(session, true).catch(() => {}))
+  }
+
   /** Ends a take's agent session and what runs in its worktree, and removes the worktree. On a
    *  quit (`quick`) the processes are ended first and at once, the session alongside, and the
    *  worktree is left for the next start's `cleanStale` (the set's record says where it is). */
@@ -670,8 +677,7 @@ export function createTakes(deps: TakesDeps): Takes {
     const b = t.agent?.backend
     const session = (async () => {
       if (!b || !t.session) return
-      await b.stop(t.session).catch(() => false)
-      await b.remove(t.session).catch(() => b.archive(t.session!, true).catch(() => {}))
+      await dropSession(b, t.session)
     })()
     if (!quick) await session
     try {

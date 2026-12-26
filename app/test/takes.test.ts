@@ -185,6 +185,30 @@ test("takes: dropping them all brings nothing in and leaves nothing behind", asy
   assert.deepEqual(fs.readdirSync(path.join(data, "takes")), [])
 })
 
+test("takes: a session the agent makes after they were dropped is taken away too", async () => {
+  const { dir, takes, fake, backend, deps } = setup()
+  // The agent in use: the takes end but its backend stays up, so session/new can still be answered.
+  deps.agent = async () => ({ id: "fake", name: "Fake Agent", backend, shared: true })
+  let asked!: () => void
+  const asking = new Promise<void>((r) => (asked = r))
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  const create = backend.createSession.bind(backend)
+  backend.createSession = async (input) => {
+    asked()
+    await held
+    return create(input)
+  }
+  await takes.start({ dir, ask: "Try it", n: 1 })
+  // Dropped while the agent is still answering session/new.
+  await asking
+  await takes.drop()
+  assert.equal(takes.state(), undefined)
+  release()
+  await until(() => fake.calls.some((c) => c.method === "session/delete"))
+  assert.equal(fake.sessions.size, 0)
+})
+
 test("takes: the agent per take is a parameter, each started once; one at a time when asked", async () => {
   const { dir, takes, asked } = setup()
   await takes.start({ dir, ask: "Try it", agents: [undefined, "codex", "codex"], atOnce: 1 })
