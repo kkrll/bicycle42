@@ -28,6 +28,7 @@ import type { Transport } from "../src/main/acp"
 import { playedAgent } from "./played-agent"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { heavyLockSync } from "../scripts/heavy-lock.mjs"
 
 const results: boolean[] = []
 const check = (name: string, ok: boolean, detail = "") => {
@@ -369,6 +370,10 @@ async function main() {
   console.log(failed ? `\n${failed} of ${results.length} checks FAILED` : `\nall ${results.length} checks passed`)
   app.exit(failed ? 1 : 0)
 }
+
+// One heavy run at a time (scripts/heavy-lock.mjs), waited for without the event loop: Electron must
+// not be ready before this suite has its turn.
+heavyLockSync("board e2e")
 
 main().catch((err) => {
   console.error(err)
