@@ -12,6 +12,7 @@
 // another computer can do the whole of it as one call.
 import type { Machine } from "./machine"
 import type { Repo, RepoChange } from "../shared/types"
+import { EMPTY_TREE } from "./snapshots"
 
 /** Lines past which an untracked file is not counted (it is read only up to them). */
 export const LINES_MAX = 100_000
@@ -28,7 +29,11 @@ export async function git(m: Machine, dir: string, args: string[], maxBuffer = 1
 export async function vcs(m: Machine, dir: string, max = Infinity): Promise<Repo | undefined> {
   const [status, numstat] = await Promise.all([
     git(m, dir, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]).catch(() => undefined),
-    git(m, dir, ["diff", "--numstat", "-z", "HEAD"]).catch(() => ""),
+    // A repository with nothing committed yet has no HEAD: the same diff against the empty tree
+    // (without it, every staged file's lines were counted as none).
+    git(m, dir, ["diff", "--numstat", "-z", "HEAD"])
+      .catch(() => git(m, dir, ["diff", "--numstat", "-z", EMPTY_TREE]))
+      .catch(() => ""),
   ])
   // Not a work tree (status says so, and fails), or one whose status could not be read: no line.
   if (status === undefined) return undefined
