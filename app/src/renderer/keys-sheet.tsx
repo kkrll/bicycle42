@@ -2,6 +2,7 @@
 // or Help ▸ Keyboard Shortcuts). It lists the keys the app has (README, Keys); it binds none of
 // them. Edit's and Motion's own keys are in their docks' "?" lists, beside what they act on.
 import { For, onCleanup, onMount } from "solid-js"
+import { accelerator, type KeyName } from "../shared/keys"
 import { Icon, Kbd } from "./icons"
 import { keys } from "./store"
 
@@ -12,6 +13,11 @@ type Row = { keys: Part[][]; what: string }
 
 const or = (...k: (Part | Part[])[]): Part[][] => k.map((p) => (Array.isArray(p) ? p : [p]))
 const w = (word: string) => ({ word })
+/** A key of the shared table (shared/keys.ts), as this sheet shows one: its modifiers and the key. */
+const shared = (name: KeyName) => {
+  const mods: Record<string, string> = { CmdOrCtrl: "mod", Shift: "shift" }
+  return keys(...accelerator(name).split("+").map((p) => mods[p] ?? p))
+}
 
 function groups(): { name: string; rows: Row[] }[] {
   return [
@@ -23,6 +29,14 @@ function groups(): { name: string; rows: Row[] }[] {
         { keys: or("H"), what: "Hold the hover of what the pointer is over, so a tooltip or a menu stays to point at; again lets go (pointer on the page, outside a field)" },
         { keys: or(keys("mod", "P"), keys("mod", "O"), keys("mod", "I")), what: "Annotate, Edit, Motion" },
         { keys: or(keys("mod", "shift", "P"), [keys("alt"), w("drag")]), what: "Draw on the page" },
+      ],
+    },
+    {
+      name: "Board",
+      rows: [
+        { keys: or(shared("board")), what: "The board, a canvas of the site's live frames; again, or Esc, back to the page" },
+        { keys: or(shared("board-fit")), what: "Everything on it in sight" },
+        { keys: or(shared("board-actual")), what: "Its frames at their own size" },
       ],
     },
     {
