@@ -405,9 +405,9 @@ const place = (name, x, y, w, h) =>
 function restage() {
   const { theme, layout, zoom } = St.config;
   const src = St.src;
-  // (What is behind is measured with our own rules off: the Dark look's colour on the body is not
-  // the page's, and would be written back as the backdrop. Nothing paints in between.)
-  if (St.sheet) adopt(St.sheet, false);
+  // (What is behind is read with our own rules off: the Dark look's colour on the body is not the
+  // page's, and would be written back as the backdrop. Nothing paints in between.)
+  if (theme === "auto" && St.sheet) adopt(St.sheet, false);
   const bg = theme === "auto" ? behind(src) : theme === "dark" ? "#141414" : "#fafafa";
   const flat = rules("translate(0px)", bg);
   const atOrigin = (w, h) => St.states.map((s) => place(s.name, 0, 0, w, s.preset ? null : h)).join("\n");

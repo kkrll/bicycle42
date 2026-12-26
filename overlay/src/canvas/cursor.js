@@ -24,9 +24,13 @@ export function syncUi() {
 /** The caret cursor over text being edited in place: a rule for that element only, in the document
  *  it is in (a frame's text is not the top document's to style). */
 export function editCursor(rs, doc = document) {
-  if (!C.caret) C.caret = new CSSStyleSheet();
-  if (C.caretDoc && C.caretDoc !== doc) adopt(C.caret, false, C.caretDoc);
-  C.caretDoc = doc;
+  if (C.caretDoc !== doc) {
+    // (A document takes only a sheet of its own making.)
+    if (C.caret) adopt(C.caret, false, C.caretDoc);
+    C.caretDoc = doc;
+    C.caret = new doc.defaultView.CSSStyleSheet();
+  }
+  if (rs && doc !== document) rs = rs.split(FRAME).at(-1);
   if (rs)
     try {
       C.caret.replaceSync(`${rs}${BOOST}, ${rs}${BOOST} * { cursor: text !important; }`);

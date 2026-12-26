@@ -2254,6 +2254,7 @@ test("nested email: edit styles and text without affecting the page's matching I
   assert.equal(await title.evaluate((el) => getComputedStyle(el).color), "rgb(1, 2, 3)");
   assert.notEqual(await style(f, "#cta", "color"), "rgb(1, 2, 3)");
   await page.mouse.dblclick(b.x + 15, b.y + 10);
+  assert.equal(await title.evaluate((el) => getComputedStyle(el).cursor), "text", "the caret's cursor, in the frame's own document");
   await page.keyboard.type("New title");
   await page.keyboard.press("Enter");
   await frames(f);
