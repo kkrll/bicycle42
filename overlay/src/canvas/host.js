@@ -62,7 +62,6 @@ const H = {
   classes: null, // the class line
   comp: [], compKey: "", compOwn: "", compDom: -1, compAt: 0, // the computed section, and what it was read for
   toks: [], read: [], toksAt: 0, // the variables: as sent, as tokens.js read them off the selection
-  sizes: new Map(), // a variable's value → its size (tokens.js keeps 500; a design system has more)
   texts: { css: new Map(), sheet: new Map() }, // each box's texts → { text, marks, error }
   text: { css: null, sheet: null }, // and the one each box has now
   tree: null, rows: null, row: -1, rowEl: null, // the tree; the walk it was read from; the selection's row in it, and whose
@@ -334,11 +333,7 @@ function computed(el, global) {
  *  its scale: measured here, where `rem` is the page's). */
 function tokens(el, read) {
   return (read || tokensOf(el)).map(({ name, value }) => {
-    let n = H.sizes.get(value);
-    if (n === undefined) {
-      if (H.sizes.size > 5000) H.sizes.clear();
-      H.sizes.set(value, (n = sizeOf(value, root)));
-    }
+    const n = sizeOf(value, root);
     return Number.isFinite(n) ? { name, value, size: n } : { name, value };
   });
 }
