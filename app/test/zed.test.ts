@@ -84,3 +84,17 @@ test("a text search with more matches than fit in a buffer shows its first hits"
   assert.equal(hits.length, 20, "the first hits are shown, not none")
   assert.deepEqual([hits[0], hits[19]], [{ file: "big.ts", line: 1 }, { file: "big.ts", line: 20 }])
 })
+
+test("a text search finds its lines in a repository where git is told to colour its output", async (t) => {
+  const { createLocalMachine } = await import("../src/main/machine")
+  const fs = await import("node:fs/promises")
+  const path = await import("node:path")
+  const os = await import("node:os")
+  const m = createLocalMachine()
+  const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "b42-grep-colour-")))
+  t.after(() => fs.rm(project, { recursive: true, force: true }))
+  execFileSync("git", ["init", "-q", project])
+  execFileSync("git", ["-C", project, "config", "color.ui", "always"])
+  await fs.writeFile(path.join(project, "Offer.tsx"), "\n\n<p>Get started now</p>\n")
+  assert.deepEqual(await sourceLines(m, project, "Get started"), [{ file: "Offer.tsx", line: 3 }])
+})
