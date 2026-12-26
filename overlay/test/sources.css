@@ -1,4 +1,5 @@
 /* A stylesheet with a file of its own, for canvas-sources.test.mjs: linked into the test page,
    so its rules come with a URL (and so with no line: nothing is fetched to count one). */
+@import "./sources-imported.css";
 #plans article { outline-color: rgb(1, 2, 3); }
 .card h3 { letter-spacing: 0.01px; }

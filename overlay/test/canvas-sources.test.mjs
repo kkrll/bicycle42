@@ -123,6 +123,10 @@ test("hosted: the view says where the selection is written — its component, th
   // one entry for the file, under the selector with the last word on the element.
   assert.deepEqual(v.sources.filter((s) => s.file === "test/sources.css"),
     [{ label: "#plans article", file: "test/sources.css" }]);
+  // A sheet the <link>'s stylesheet @imports is not one of the document's: its rules are the
+  // file its own URL names.
+  assert.deepEqual(v.sources.filter((s) => s.file === "test/sources-imported.css"),
+    [{ label: "#plans article", file: "test/sources-imported.css" }], "an @import's rules are in the file it names");
   assert.ok(!v.sources.some((s) => s.label === ".card h3"), "a rule of another element is not the selection's");
 
   // The h3 inside it: the rule in the media query, by its own line, and the <link>'s other rule.
