@@ -377,7 +377,6 @@
   margin: 0 -3px 0 -4px;
   cursor: col-resize;
   touch-action: none;
-  outline: none;
 }
 
 /* (As the window's own edges, styles.css: the pill is there only while the edge is pointed at,
@@ -400,6 +399,10 @@
 .cd-grip.active::after,
 .cd-grip:focus-visible::after {
   opacity: 1;
+}
+
+.cd-grip:focus-visible {
+  outline: none;
 }
 
 .cd-side {
