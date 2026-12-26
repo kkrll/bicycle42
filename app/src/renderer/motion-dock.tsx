@@ -310,7 +310,8 @@ function Field(props: {
         setMark(v.trim() ? 0 : -1)
         const good = ok(v)
         setBad(!good && v.trim() !== "")
-        if (good) props.onInput?.(v)
+        // (A field that empties itself has no value to spoil: whoever holds its words has them all.)
+        if (good || props.clears) props.onInput?.(v)
       }}
       onBlur={() => {
         if (gone) return

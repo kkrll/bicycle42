@@ -1207,9 +1207,9 @@ export function App() {
    *   3. the board: it closes, from anywhere in the window (a take shown stays shown under it);
    *   4. a take's conversation being read: the reader's;
    *   5. a take shown: the site as it was (not with mod or alt held).
-   *  The only window listener for Esc beside the components' own (a menu, a popover, a note's
-   *  view, which come first, from the document): one that has taken the key says so
-   *  (defaultPrevented), and this one then stands aside for it. */
+   *  A menu, a list or a popover hears the key before this one (Solid's handlers run from the
+   *  document) and a note's view after it. Whoever takes it says so (defaultPrevented), and the
+   *  ones after stand aside. */
   const escOwners: Array<[owns: (e: KeyboardEvent) => boolean, run?: () => void]> = [
     [(e) => typing(e.target)],
     [() => setup() || settings() || keysOpen() || choosingSource() || !!switcherOpen()],
