@@ -148,7 +148,7 @@ export function readScript(a) {
 export function forgetSteps(id) {
   const of = `"sc":{"id":${id},`;
   if (![...M.past, ...M.future].some((s) => s.includes(of))) return;
-  const rest = (s) => (({ kf, use, tr }) => JSON.stringify([kf, use, tr]))(JSON.parse(s)), now = rest(M.snap);
+  const rest = (s) => (({ kf, use, tr, sv, trig }) => JSON.stringify([kf, use, tr, sv, trig]))(JSON.parse(s)), now = rest(M.snap);
   for (const list of [M.past, M.future]) {
     list.splice(0, list.length, ...list.map((s) => (s.includes(of) ? JSON.stringify({ ...JSON.parse(s), sc: null }) : s)).filter((s, i, l) => !i || s !== l[i - 1]));
     while (list.length && rest(list[list.length - 1]) === now) list.pop();
