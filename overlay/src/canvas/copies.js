@@ -122,7 +122,8 @@ export function duplicateSel() {
  *  its note) is the wrap's too. */
 export function wrapSel() {
   const src = C.sel;
-  if (fixed(src)) return flash("This element can't be wrapped");
+  // (A shape in an svg cannot be in a div, which an svg does not draw; a whole <svg> can.)
+  if (fixed(src) || inSvg(src.parentElement)) return flash("This element can't be wrapped");
   if (/^(TR|TD|TH|TBODY|THEAD|TFOOT|LI|OPTION|COL|COLGROUP|CAPTION|DT|DD|SUMMARY)$/.test(src.tagName)) return flash(`A <${src.localName}> can't sit in a div`);
   const op = { kind: "duplicate", wrap: true, ...meta(src), copy: stampSel(freshStamp()) };
   C.draft.B.ops.push(op);
