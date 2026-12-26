@@ -814,7 +814,7 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
       setBusy(false)
     })
   }
-  const verb = () => VERBS[props.ask.action] ?? props.ask.action.replace(/^./, (c) => c.toUpperCase())
+  const verb = () => VERBS[props.ask.action]?.toLowerCase()
   // In a narrow or short panel the request is a compact bar: what, and the buttons. The change
   // opens on demand, so the conversation keeps its room.
   const roomy = () => chatSize().width >= 380 && chatSize().height >= 640
@@ -827,8 +827,13 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
     for (const c of props.ask.changes ?? []) (additions += c.additions), (deletions += c.deletions)
     return { additions, deletions }
   })
-  // A path the diff below already names is not repeated in the title.
-  const listed = () => props.ask.resources
+  // An edit can come with the change it proposes and no path beside it: that change's files are
+  // what it asks to touch.
+  const listed = () => (props.ask.resources.length ? props.ask.resources : (props.ask.changes ?? []).map((c) => c.file))
+  /** The call's own title as what the agent does: "Switch to plan mode" → "switch to plan mode". */
+  const titled = () => (props.ask.message ?? "").trim().replace(/^./, (c) => c.toLowerCase())
+  /** Whether a verb and something to act on can say it, or only the title can. */
+  const named = () => !!verb() && listed().length > 0
   return (
     <section
       class="ask"
@@ -853,22 +858,24 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
       <Count count={props.count} note={props.ask.session === state.session?.id ? noteAtWork()?.n : undefined} />
       {/* A question the buttons answer, in one run of text: "Let the agent edit Hero.tsx?" */}
       <p class="ask-question">
-        Let the agent {verb().toLowerCase()}{" "}
-        <For each={listed().slice(0, 3)}>
-          {(r, i) => (
-            <>
-              {i() ? ", " : ""}
-              <Show when={FILE_ACTIONS.has(props.ask.action)} fallback={<code title={r}>{r}</code>}>
-                {/* The name; the full path is in its tooltip and in the change's header. */}
-                <strong title={r}>{r.slice(r.lastIndexOf("/") + 1)}</strong>
-              </Show>
-            </>
-          )}
-        </For>
-        <Show when={listed().length > 3}>
-          <span title={listed().slice(3).join("\n")}> and {listed().length - 3} more</span>
+        <Show when={named()} fallback={<>Let the agent {titled() || "do this"}?</>}>
+          Let the agent {verb()}{" "}
+          <For each={listed().slice(0, 3)}>
+            {(r, i) => (
+              <>
+                {i() ? ", " : ""}
+                <Show when={FILE_ACTIONS.has(props.ask.action)} fallback={<code title={r}>{r}</code>}>
+                  {/* The name; the full path is in its tooltip and in the change's header. */}
+                  <strong title={r}>{r.slice(r.lastIndexOf("/") + 1)}</strong>
+                </Show>
+              </>
+            )}
+          </For>
+          <Show when={listed().length > 3}>
+            <span title={listed().slice(3).join("\n")}> and {listed().length - 3} more</span>
+          </Show>
+          ?
         </Show>
-        ?
         <Show when={props.ask.session !== state.session?.id}>
           {/* Whose it is: a conversation of the list (one just left: asks stay across a switch), or
               the background one, which is not listed. */}
@@ -880,7 +887,8 @@ function Permission(props: { ask: PermissionAsk; count: number }) {
           </span>
         </Show>
       </p>
-      <Show when={props.ask.message}>
+      {/* The question names the call by its title unless its verb and objects already did. */}
+      <Show when={props.ask.message && named()}>
         <p class="ask-text">{props.ask.message}</p>
       </Show>
       <Show when={props.ask.changes?.length}>
