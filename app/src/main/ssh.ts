@@ -456,9 +456,10 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
         try {
           said = fs.readFileSync(errFile, "utf8")
         } catch {}
-        // A child killed by the step timer has no exit code and may have written nothing.
+        // A child killed by the step timer has no exit code, and what it did write is no reason
+        // (a first contact's warning): the wait itself is why the connection was not made.
         const why = missing ? `ssh was not found on this computer (${ssh})` : stopped ? `connecting took longer than ${sshTiming.step / 1000} s, so it was stopped` : ""
-        throw new Error(sshError(host, said || why, code))
+        throw new Error(sshError(host, why || said, code))
       }
     } finally {
       fs.closeSync(fd)
