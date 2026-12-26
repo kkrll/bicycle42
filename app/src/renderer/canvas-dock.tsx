@@ -1008,6 +1008,13 @@ export function CanvasDock() {
   function rowMove(e: PointerEvent) {
     const g = rowDrag
     if (!g) return
+    // The button came up somewhere the rows do not hear it (outside the tree, say): the drag is
+    // over, and the bare pointer that comes back must not go on with it.
+    if (!(e.buttons & 1)) {
+      rowDrag = null
+      dragged = false
+      return void setDropAt(null)
+    }
     if (!g.on) {
       if (Math.abs(e.clientY - g.y0) < 5) return
       g.on = dragged = true
