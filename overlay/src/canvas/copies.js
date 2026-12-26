@@ -89,6 +89,7 @@ function cleanClone(src, id) {
   }
   for (const x of [node, ...node.querySelectorAll("[id]")]) x.removeAttribute("id");
   for (const x of node.querySelectorAll("input[type=radio][name]")) x.setAttribute("name", `${x.getAttribute("name")}~${id}`);
+  if (node.matches("input[type=radio][name]")) node.setAttribute("name", `${node.getAttribute("name")}~${id}`);
   node.removeAttribute("contenteditable");
   return node;
 }
