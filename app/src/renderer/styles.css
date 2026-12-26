@@ -2258,6 +2258,12 @@ button.note-group-name:hover {
   margin-top: 8px;
 }
 
+/* In the panel the gap between its cards is the air around a banner as well, and the cards' right
+   edge is its own. */
+.panel > .banner {
+  margin: 0;
+}
+
 .banner > .icon {
   margin-top: 3px;
   color: var(--muted);
@@ -2305,7 +2311,10 @@ button.note-group-name:hover {
   gap: 8px;
 }
 
+/* (A stopped note's line is words alone: not .quiet's row of a mark and them, which would cut
+   them rather than end them in an ellipsis.) */
 .note-error.quiet {
+  display: block;
   color: var(--muted);
 }
 
