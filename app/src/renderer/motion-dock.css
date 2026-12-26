@@ -1068,7 +1068,7 @@
   white-space: nowrap;
 }
 
-.mdock-wait.on {
+.mdock .mdock-lab > .mdock-wait.on {
   color: var(--foreground);
 }
 
