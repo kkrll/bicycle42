@@ -3770,7 +3770,6 @@ export function createCore(host: Host): Core {
       ])
       const typed = (typeof query === "string" ? query : "").trim()
       const q = typed.toLowerCase()
-      if (!q) return [...skills, ...helpers].slice(0, MENTIONS_MAX)
       const named = [...skills, ...helpers].filter((o) => o.label.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))
       // Files first: they are what a message names most. Room is kept for a few named matches.
       const files = (await b.findFiles(directory, typed)).slice(0, MENTIONS_MAX - Math.min(named.length, MENTIONS_MAX / 2))

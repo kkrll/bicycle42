@@ -52,6 +52,10 @@ test("mentions: files and folders of the site's code, best first, at most 20", a
     assert.ok(found.every((o) => o.kind === "file" && /^src\/store\d+\.ts$/.test(o.id)), JSON.stringify(found))
     const folders = (await h.cmd("mentions", "src")) as { kind: string; id: string }[]
     assert.deepEqual([folders[0]!.kind, folders[0]!.id], ["folder", "src"], "the folder itself first")
+    // A bare "@", before a letter is typed: the site's files, the shortest names first.
+    const bare = (await h.cmd("mentions", "")) as { kind: string; id: string }[]
+    assert.ok(bare.every((o) => o.kind === "file" || o.kind === "folder"), JSON.stringify(bare))
+    assert.deepEqual(bare.slice(0, 2).map((o) => o.id), ["src", "README.md"])
   } finally {
     await h.close()
   }
