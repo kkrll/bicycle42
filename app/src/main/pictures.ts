@@ -8,12 +8,11 @@
 // cannot reach it). The bytes come from the note's own picture on disk when the app has it, else
 // from the base64 the message list brought, decoded once and kept in a bounded cache. What that
 // cache pushes out is written to a folder of the app's own and served from there, so a picture
-// scrolled back to long after it came is still there. The folder goes with clear() (another
-// agent: its conversations are not these), and when the app ends.
+// scrolled back to long after it came is still there. The folder goes with clear(): another agent
+// (its conversations are not these), or the app's end.
 //
 // No electron: the handler takes a URL and answers a Response, so it is tested in plain Node.
 import fs from "node:fs"
-import os from "node:os"
 import path from "node:path"
 
 export const SCHEME = "b42-img"
@@ -38,9 +37,9 @@ export type Pictures = {
 }
 
 type Options = {
-  /** Where the pictures that leave memory are written: a folder of the app's own, made when the
-   *  first one leaves. This computer's tmp folder by default. */
-  dir?: string
+  /** Where the pictures that leave memory are written: a folder for nothing else, made when the
+   *  first one leaves. (Not in the system's tmp, which on many a Linux is memory as well.) */
+  dir: string
   /** The picture from the app's own files, when it has it. */
   local?(src: PictureSource): Promise<Buffer | undefined>
   /** Bytes of pictures kept in memory, decoded or not. What leaves goes to `dir`. */
@@ -65,30 +64,26 @@ export function createPictures(opts: Options): Pictures {
   const loading = new Map<string, Promise<Buffer | undefined>>()
   /** What left memory, by address: its file in `dir`, named by this app's own counter. */
   const spilled = new Map<string, string>()
-  let folder: string | undefined
+  let made = false
   let files = 0
 
   const size = (v: string | Buffer) => v.length
 
-  /** The folder the pictures that leave memory are written in: this user's only. */
-  function dirOf(): string {
-    if (!folder) {
-      folder = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-pictures-"))
-      fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
-    }
-    return folder
-  }
-
   /** A picture leaving memory is written whole before it is forgotten, so a look at it meanwhile
    *  finds it, here or in the cache. */
   function spill(key: string, value: string | Buffer) {
-    const data = typeof value === "string" ? Buffer.from(value, "base64") : value
+    // Read back from its file, and leaving again: a picture never changes.
+    if (spilled.has(key)) return
     try {
-      const was = spilled.get(key)
-      if (was !== undefined) fs.rmSync(path.join(dirOf(), was), { force: true })
-      const name = `p${++files}`
-      fs.writeFileSync(path.join(dirOf(), name), data, { mode: 0o600 })
-      spilled.set(key, name)
+      if (!made) {
+        // What a run that ended badly left there goes first.
+        fs.rmSync(opts.dir, { recursive: true, force: true })
+        fs.mkdirSync(opts.dir, { recursive: true, mode: 0o700 })
+        made = true
+      }
+      const file = path.join(opts.dir, `p${++files}`)
+      fs.writeFileSync(file, typeof value === "string" ? Buffer.from(value, "base64") : value, { mode: 0o600 })
+      spilled.set(key, file)
     } catch {
       // No folder to write in: the picture is the conversation's again on its next read.
     }
@@ -100,7 +95,7 @@ export function createPictures(opts: Options): Pictures {
     const file = spilled.get(key)
     if (file !== undefined) {
       spilled.delete(key)
-      fs.rmSync(path.join(dirOf(), file), { force: true })
+      fs.rmSync(file, { force: true })
     }
   }
 
@@ -123,7 +118,7 @@ export function createPictures(opts: Options): Pictures {
     const file = spilled.get(key)
     if (file === undefined) return undefined
     try {
-      const value = fs.readFileSync(path.join(dirOf(), file))
+      const value = fs.readFileSync(file)
       keep(key, value)
       return value
     } catch {
@@ -193,13 +188,12 @@ export function createPictures(opts: Options): Pictures {
       cache.clear()
       spilled.clear()
       bytes = 0
-      if (folder) {
-        try {
-          fs.rmSync(folder, { recursive: true, force: true })
-        } catch {
-          // Left for the system's own tidying of its tmp folder.
-        }
-        folder = undefined
+      if (!made) return
+      made = false
+      try {
+        fs.rmSync(opts.dir, { recursive: true, force: true })
+      } catch {
+        // The next run's first picture to leave memory clears it away.
       }
     },
   }

@@ -163,7 +163,7 @@ function AgentRow(props: { agent: LocalAgent; using: boolean; busy: boolean; err
               Not installed: <code>{a().install ?? a().needs}</code>
             </Match>
             <Match when={st() === "signin"}>
-              <Show when={login()} fallback={<>Sign in in a terminal, then try again</>}>
+              <Show when={login()} fallback="Sign in to it in a terminal, then start it.">
                 {(cmd) => (
                   <>
                     Sign in: <code>{cmd()}</code>

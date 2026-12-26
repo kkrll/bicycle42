@@ -471,6 +471,7 @@ export function createCore(host: Host): Core {
    *  first picture is on disk already; anything else comes from what the agent was sent, or said.
    *  The scheme is the app window's: the page's session does not know it. */
   const chatPictures = createPictures({
+    dir: path.join(host.dataDir, "chat-pictures"),
     async local(src) {
       if (src.file !== 0) return undefined
       for (const s of sites.values()) {

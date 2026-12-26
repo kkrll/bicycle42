@@ -173,7 +173,8 @@ function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.Proc
     const out: Buffer[] = []
     const err: Buffer[] = []
     const ms = opts.timeout ?? 120_000
-    const timer = setTimeout(() => p.kill("SIGKILL"), ms)
+    let late = false
+    const timer = setTimeout(() => ((late = true), p.kill("SIGKILL")), ms)
     p.stdout.on("data", (b: Buffer) => out.push(b))
     p.stderr.on("data", (b: Buffer) => err.push(b))
     p.on("error", (e) => (clearTimeout(timer), reject(e)))
@@ -182,8 +183,7 @@ function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.Proc
       if (code === 0) return resolve(Buffer.concat(out).toString("utf8"))
       const said = Buffer.concat(err).toString("utf8").trim()
       const what = opts.what ?? `${cmd} ${args[0] ?? ""}`
-      // Nothing said: a signal is the time limit ending it, which no exit code says.
-      reject(new Error(said || (signal ? `${what} was stopped after ${ms / 1000} s` : `${what} exited with ${code}`)))
+      reject(new Error(said || (late ? `${what} was stopped after ${ms / 1000} s` : signal ? `${what} was ended by ${signal}` : `${what} exited with ${code}`)))
     })
     // A program that does not read its input may be gone before it is written.
     p.stdin.on("error", () => {})
