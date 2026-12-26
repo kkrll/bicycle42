@@ -232,6 +232,12 @@
 
 .compare-head.mac {
   padding-left: 84px;
+  -webkit-app-region: drag;
+}
+
+.compare-head.mac button,
+.compare-head.mac input {
+  -webkit-app-region: no-drag;
 }
 
 .compare-name {
