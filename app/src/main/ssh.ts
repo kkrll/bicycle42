@@ -438,11 +438,16 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
     const errFile = `${ctl}.err`
     const fd = fs.openSync(errFile, "w")
     try {
+      let missing = false
+      let stopped = false
       const code = await new Promise<number | null>((resolve) => {
         const child = spawn(ssh, [...common, "-o", "ControlMaster=yes", "-o", "ControlPersist=600", "-f", "-N", "--", host], { stdio: ["ignore", "ignore", fd], windowsHide: true, detached: process.platform !== "win32" })
         steps.add(child)
-        const timer = setTimeout(() => child.kill(), sshTiming.step)
-        child.on("error", () => (steps.delete(child), clearTimeout(timer), resolve(null)))
+        const timer = setTimeout(() => {
+          stopped = true
+          child.kill()
+        }, sshTiming.step)
+        child.on("error", (e) => (steps.delete(child), clearTimeout(timer), (missing = (e as NodeJS.ErrnoException).code === "ENOENT"), resolve(null)))
         child.on("exit", (c) => (steps.delete(child), clearTimeout(timer), resolve(c)))
       })
       stillOpen()
@@ -451,7 +456,9 @@ export async function connectSsh(o: SshOptions): Promise<RemoteMachine> {
         try {
           said = fs.readFileSync(errFile, "utf8")
         } catch {}
-        throw new Error(sshError(host, said || (code === null ? `ssh was not found on this computer (${ssh})` : ""), code))
+        // A child killed by the step timer has no exit code and may have written nothing.
+        const why = missing ? `ssh was not found on this computer (${ssh})` : stopped ? `connecting took longer than ${sshTiming.step / 1000} s, so it was stopped` : ""
+        throw new Error(sshError(host, said || why, code))
       }
     } finally {
       fs.closeSync(fd)
