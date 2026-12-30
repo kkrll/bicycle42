@@ -49,6 +49,11 @@ const FLASH_MS = 1400;
 
 /** Interactive elements: what a finger taps. */
 const TAPPABLE = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=checkbox],[role=radio],[role=switch],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=combobox],[role=slider],[role=spinbutton]";
+/** The tags TAPPABLE names by tag (its `[role=…]` names any tag): an element of another tag
+ *  matches it only by its role, so the match itself is asked of the few that can match it — the
+ *  rest of a page's four thousand elements are divs, spans and sections, and never do.
+ *  (`localName`: the lower case name, in an HTML page and an XML one alike.) */
+const TAP_TAGS = new Set(["a", "button", "input", "select", "textarea", "summary"]);
 /** Fields whose text size decides whether iOS zooms. */
 const TEXT_TYPES = new Set(["", "text", "email", "search", "tel", "url", "password", "number", "date", "datetime-local", "month", "time", "week"]);
 
@@ -147,13 +152,16 @@ function scan() {
       partial = true;
       break;
     }
-    const r = el.getBoundingClientRect();
+    // The style before the box: an element that is not there has no box to read, and its
+    // subtree is not looked at either (nothing in it is shown), so a hidden part of the page is
+    // one element of this walk and no box read.
     const cs = getComputedStyle(el);
     if (cs.display === "none") continue;
+    const r = el.getBoundingClientRect();
     const fixed = cs.position === "fixed";
     const out = !clipped && !fixed && r.width > 0 && r.right + sx > vw + 1;
     if (out && !parentOut) wide.push([el, Math.round(r.right + sx - vw)]);
-    if (el.matches(TAPPABLE) && shown(el, r)) {
+    if ((TAP_TAGS.has(el.localName) || el.hasAttribute("role")) && el.matches(TAPPABLE) && shown(el, r)) {
       if ((r.width < TAP - 0.5 || r.height < TAP - 0.5) && !((el.tagName === "A" || el.getAttribute("role") === "link") && inSentence(el, cs, lengths)))
         taps.push(item(el, `${Math.round(r.width)} × ${Math.round(r.height)}`));
       const tag = el.tagName;

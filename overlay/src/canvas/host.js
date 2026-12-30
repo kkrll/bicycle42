@@ -1,4 +1,4 @@
-import { component, kindName, line, treeName } from "../page.js";
+import { component, kindName, line, onRestyle, treeName } from "../page.js";
 import { C, clean, COMPUTED, MAX_CLASS, MAX_CSS, MAX_SHEET } from "./state.js";
 import { entry } from "./stamps.js";
 import { problems, setDecl, supports, topProps } from "./css.js";
@@ -52,6 +52,13 @@ import { domVersion, root } from "../mount.js";
 /** How long a step that waits for "commit" may wait: until it comes. */
 const HELD = 3600e3;
 
+/** How many times the layer's own rules were adopted or dropped (an Edit applied). An adopted
+ *  rule is no mutation any observer here sees, and each can make another rule of the page's the
+ *  one that matches the selection: what reads the page for where the selection is written (see
+ *  sources) counts these. */
+let srcStyled = 0;
+onRestyle(() => void srcStyled++);
+
 const H = {
   first: 0, count: 30, // the rows the host's tree shows
   ids: new WeakMap(), els: new Map(), n: 0, // element ↔ the number the host names it by
@@ -68,7 +75,7 @@ const H = {
   marks: null, // the batch's marks the tree and the header were read with
   batch: null, // the footer
   listKey: "", list: [], // the list of the unsent edits, and the batch it was made for
-  srcs: [], srcEl: null, srcDom: -1, srcAt: 0, // where the selection is written, and what it was read for
+  srcs: [], srcEl: null, srcKey: "", srcDom: -1, srcStyled: -1, srcAt: 0, // where the selection is written, and what it was read for
 };
 
 /** Plain data that says the same (what a view is made of: arrays, objects, strings, numbers). */
@@ -199,16 +206,31 @@ export function hostView() {
 }
 
 /** Where the selection is written: its component's file, and the files of the page's CSS rules
- *  that match it (sources.js). Every stylesheet of the page is read for it, so it is worked out
- *  when the selection changes, and after that only when the DOM changed (a stylesheet swapped, a
- *  class set) and not oftener than twice a second, or once in two seconds whatever happened: a
- *  file a moment old is the same file. An empty list, never nothing: a field that went and comes
- *  back missing would leave the host showing the one before it. */
+ *  that match it (sources.js). Every stylesheet of the page is read for it (three thousand rules:
+ *  a few ms on a page with a design system), so what that reading is made from is kept and
+ *  compared here, and the list goes again only when one of those changed:
+ *  - the selection, and the class it says it has (a rule matches a class that changed);
+ *  - the page's stylesheets, and the window (an @media query's answer), which the stylesheet's
+ *    number and the two sizes stand for;
+ *  - the page's tree (domVersion: an element put in, taken out or rewritten matches other rules),
+ *    and the layer's own adopted rules (onRestyle: an Edit's rule is no mutation any observer here
+ *    sees).
+ *  Anything of them changed reads the page at once when the selection itself changed, and
+ *  otherwise at most twice a second (an Edit's typing applies its rules every frame). Nothing of
+ *  them changed: the list is the same list, however long ago it was read. (Reading it again every
+ *  two seconds whatever happened found what the last reading found: Edit's idle frames, every
+ *  250 ms, paid a full walk of the page's rules twice in that time.)
+ *  An empty list, never nothing: a field that went and comes back missing would leave the host
+ *  showing the one before it. */
 function sources(el) {
   const now = performance.now();
-  if (el === H.srcEl && (domVersion === H.srcDom ? now - H.srcAt < 2000 : now - H.srcAt < 500)) return H.srcs;
+  const key = el ? `${el.getAttribute("class") ?? ""}|${document.styleSheets.length}|${window.innerWidth}x${window.innerHeight}` : "";
+  if (el === H.srcEl && key === H.srcKey && domVersion === H.srcDom && srcStyled === H.srcStyled) return H.srcs;
+  if (el === H.srcEl && now - H.srcAt < 500) return H.srcs;
   H.srcEl = el;
+  H.srcKey = key;
   H.srcDom = domVersion;
+  H.srcStyled = srcStyled;
   H.srcAt = now;
   return (H.srcs = keep(H.srcs, el ? sourcesOf(el, component(el)) : []));
 }

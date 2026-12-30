@@ -208,6 +208,16 @@ function cssSources(el) {
   const out = [];
   let seen = 0;
   const sheets = new Set(); // (a sheet an @import brought in, once: an import may go in a circle)
+  // What each media query of the page says now, by its text: a page repeats the same few queries
+  // in hundreds of blocks, and asking the window for one is a parse each time (`matchMedia`
+  // builds a new MediaQueryList per call). Read once per look, as the walk's own answer is: a
+  // resize is another look.
+  const media = new Map();
+  const asks = (text) => {
+    let m = media.get(text);
+    if (m === undefined) media.set(text, (m = matchMedia(text).matches));
+    return m;
+  };
   const add = (node, text, top, label, nested, file) => {
     out.push({ label: cut(label), file, ...(ruleAt(node, text, top, nested) || {}) });
   };
@@ -225,13 +235,13 @@ function cssSources(el) {
         if (hits(el, sel)) add(node, text, at, r.selectorText, top < 0 ? "" : r.selectorText, file);
         if (r.cssRules?.length) walk(r.cssRules, node, text, sel, at, file);
       } else if (r.cssRules) {
-        if (r.media?.mediaText && !matchMedia(r.media.mediaText).matches) continue;
+        if (r.media?.mediaText && !asks(r.media.mediaText)) continue;
         walk(r.cssRules, node, text, parent, at, file);
       } else if (r.styleSheet) {
         // An @import's own sheet is not one of the document's: its rules are read here, in the
         // file its URL names (and no text, so no line). Its conditions are read as a block's.
-        const media = r.media?.mediaText;
-        if (media && !matchMedia(media).matches) continue;
+        const mq = r.media?.mediaText;
+        if (mq && !asks(mq)) continue;
         if (r.supportsText && !CSS.supports(r.supportsText)) continue;
         const sheet = /** @type {CSSStyleSheet} */ (r.styleSheet), into = fileFromUrl(sheet.href);
         if (!into || sheets.has(sheet)) continue;
