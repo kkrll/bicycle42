@@ -3,10 +3,13 @@
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
+import { lineReader } from "../shared/wire"
 import { readCommand, type VariantCommand } from "./code-command"
 
-/** Characters of JSON one command may be. */
+/** Bytes of JSON one command may be. */
 const COMMAND_MAX = 256 * 1024
+/** How long a connection may be open with nothing asked, in ms. */
+const IDLE_MS = 5000
 
 export function variantBridge(run: (cwd: string, command: VariantCommand) => Promise<unknown>) {
   let folder: string | undefined
@@ -22,20 +25,43 @@ export function variantBridge(run: (cwd: string, command: VariantCommand) => Pro
       connections.add(socket)
       socket.on("close", () => connections.delete(socket))
       socket.on("error", () => socket.destroy())
-      socket.setTimeout(5000, () => socket.destroy())
-      socket.setEncoding("utf8")
-      let data = ""
-      function receive(chunk: string) {
-        data += chunk
-        if (data.length > COMMAND_MAX) return socket.destroy()
-        if (!data.includes("\n")) return
-        socket.off("data", receive)
-        void Promise.resolve().then(() => run(cwd, readCommand(data))).then(
-          result => socket.end(JSON.stringify({ result })),
-          error => socket.end(JSON.stringify({ error: String(error) })),
-        )
+      // One command per line, carried out and answered in order, a line each. A command with
+      // `keep` leaves the connection open for more; after one without it, it ends (a client that
+      // reads to the end). It never ends with a command under way or unanswered, unless the bridge
+      // is closed: a client whose command meets the end may send it again (variant-mcp.ts).
+      socket.setTimeout(IDLE_MS, () => socket.destroy())
+      const waiting: string[] = []
+      let busy = false
+      async function work() {
+        if (busy) return
+        busy = true
+        socket.setTimeout(0)
+        let keep = false
+        for (let line; !socket.destroyed && (line = waiting.shift()) !== undefined;) {
+          let reply: string
+          try {
+            keep = (JSON.parse(line) as { keep?: unknown } | null)?.keep === true
+            reply = JSON.stringify({ result: await run(cwd, readCommand(line)) })
+          } catch (error) {
+            reply = JSON.stringify({ error: String(error) })
+          }
+          if (!socket.destroyed) socket.write(reply + "\n")
+        }
+        busy = false
+        if (socket.destroyed) return
+        if (keep) return void socket.setTimeout(IDLE_MS)
+        lines.stop()
+        socket.end()
       }
-      socket.on("data", receive)
+      const lines = lineReader({
+        max: COMMAND_MAX,
+        line: text => void waiting.push(text),
+        tooLong: () => socket.destroy(),
+      })
+      socket.on("data", (chunk: Buffer) => {
+        lines.push(chunk)
+        if (waiting.length) void work()
+      })
     })
     const ready = new Promise<string>((resolve, reject) => {
       server.on("error", reject)

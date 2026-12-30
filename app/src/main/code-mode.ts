@@ -3,7 +3,8 @@
 // no timers: only the language and `b42`. Each call of `b42` leaves as JSON, is checked here, and
 // goes to `invoke`.
 //
-// QuickJS runs in a worker thread of its own, a fresh one per script. Its interrupt handler ends
+// QuickJS runs in a worker thread of its own, one per script and ended with it. The next one is
+// started ahead (the spare), since that takes longer than most scripts. Its interrupt handler ends
 // ordinary code that runs too long, but it is not asked inside a native loop
 // (`[].indexOf.call({ length: 2 ** 53 })`), and very deep JSON overflows the stack of the thread
 // it runs in. Ending the thread is the one stop that always works.
@@ -92,11 +93,12 @@ function workerFile() {
   return found
 }
 
-/** Runs the script and gives back the JSON value it returned (undefined when it returned nothing).
- *  Commands reach `invoke` one at a time, in the order they were asked for. */
-export async function executeCode(code: string, invoke: (command: VariantCommand) => Promise<unknown>): Promise<unknown> {
-  if (code.length > LIMITS.code) throw new Error(`The script is too long (the limit is ${LIMITS.code} characters).`)
-  const worker = new Worker(workerFile(), {
+/** How long a spare waits for a script, in ms: a conversation that is done with Code Mode does not
+ *  keep its memory. */
+const SPARE_MS = 5 * 60_000
+
+function startWorker() {
+  return new Worker(workerFile(), {
     workerData: { b42: "code-mode" },
     env: {},
     execArgv: [],
@@ -105,6 +107,49 @@ export async function executeCode(code: string, invoke: (command: VariantCommand
     stderr: true,
     resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16 },
   })
+}
+
+/** The next script's worker, which has run nothing yet. It keeps no process alive. */
+let spare: { worker: Worker; drop(): void } | undefined
+
+function warmSpare() {
+  if (spare) return
+  let worker: Worker
+  try {
+    worker = startWorker()
+  } catch {
+    return // (The next script starts its own, and says what is wrong.)
+  }
+  const drop = () => {
+    clearTimeout(timer)
+    worker.off("error", drop).off("exit", drop)
+    if (spare === me) spare = undefined
+  }
+  const timer = setTimeout(() => {
+    drop()
+    void worker.terminate()
+  }, SPARE_MS)
+  const me = (spare = { worker, drop })
+  // One that fails before it has a script is only let go: unheard, its error would end the process.
+  worker.on("error", drop).on("exit", drop)
+  timer.unref()
+  worker.unref()
+}
+
+/** The spare, or a new one. One still starting does too: what it is sent waits in it. */
+function takeWorker() {
+  if (!spare) return startWorker()
+  const { worker, drop } = spare
+  drop()
+  worker.ref()
+  return worker
+}
+
+/** Runs the script and gives back the JSON value it returned (undefined when it returned nothing).
+ *  Commands reach `invoke` one at a time, in the order they were asked for. */
+export async function executeCode(code: string, invoke: (command: VariantCommand) => Promise<unknown>): Promise<unknown> {
+  if (code.length > LIMITS.code) throw new Error(`The script is too long (the limit is ${LIMITS.code} characters).`)
+  const worker = takeWorker()
 
   let over = false
   let calls = 0
@@ -163,6 +208,7 @@ export async function executeCode(code: string, invoke: (command: VariantCommand
         }
       })
       send({ type: "run", code })
+      warmSpare()
     })
   } finally {
     over = true

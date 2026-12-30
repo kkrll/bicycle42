@@ -145,12 +145,12 @@ export function createVariantTimings(opts: {
   log(level: "info" | "warn", msg: string, data?: unknown): void
   now?(): number
   wall?(): number
-  /** 0: only `tick` looks (the tests). */
+  /** Between two looks, in ms: a time is good to about this. 0: only `tick` looks (the tests). */
   every?: number
 }) {
   const now = opts.now ?? (() => performance.now())
   const wall = opts.wall ?? (() => Date.now())
-  const every = opts.every ?? 100
+  const every = opts.every ?? 250
   const file = path.join(opts.dir, TIMINGS_FILE)
   const queue = createQueue()
   const runs = new Map<string, Run>()

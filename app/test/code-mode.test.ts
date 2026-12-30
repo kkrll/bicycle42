@@ -3,6 +3,10 @@
 // worker (dist/code-mode.cjs).
 import test from "node:test"
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { CODE_MODE_HELP, executeCode, type VariantCommand } from "../src/main/code-mode"
 
 const nothing = async () => null
@@ -264,4 +268,32 @@ test("invalid dimensions, scopes, token and motion arguments never reach the hos
   `)
   assert.equal(result, true)
   assert.deepEqual(commands, [])
+})
+
+/** Runs a program with Code Mode's own file, on which a process must end by itself. */
+function program(dir: string, code: string) {
+  const file = path.join(dir, "code-mode.cjs")
+  fs.copyFileSync(path.join(__dirname, "..", "code-mode.cjs"), file)
+  const { status, signal, stdout, stderr } = spawnSync(process.execPath, ["-e", `const { executeCode } = require(${JSON.stringify(file)}); ${code}`], { encoding: "utf8", timeout: 20_000 })
+  return { status, signal, stdout: stdout.trim(), stderr }
+}
+
+test("the spare worker keeps no process alive, and one that fails before it has a script ends nothing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "b42-spare-"))
+  try {
+    assert.deepEqual(program(dir, `executeCode("return 1", async () => null).then(console.log)`), { status: 0, signal: null, stdout: "1", stderr: "" })
+    // Only the second worker, the first script's spare, fails as it starts.
+    const failing = `
+      const fs = require("node:fs"), file = ${JSON.stringify(path.join(dir, "code-mode.cjs"))}
+      fs.renameSync(file, file + ".real.cjs")
+      fs.writeFileSync(file, 'if (require("node:worker_threads").threadId === 2) throw new Error("no spare"); require(__filename + ".real.cjs")')
+      ;(async () => {
+        const first = await executeCode("return 1", async () => null)
+        await new Promise((r) => setTimeout(r, 1000))
+        console.log(first, await executeCode("return 2", async () => null))
+      })()`
+    assert.deepEqual(program(dir, failing), { status: 0, signal: null, stdout: "1 2", stderr: "" })
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

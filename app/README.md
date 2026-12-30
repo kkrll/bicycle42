@@ -16,8 +16,9 @@ bun run typecheck
 Solid, and puts `../assets/icon.png` beside them. The overlay is built by its own script
 (`../overlay/scripts/build.mjs`, esbuild over `../overlay/src`), with the overlay's esbuild,
 or the app's when the overlay's packages are missing. It lives in `dist/page-overlay.js`
-beside the small `dist/page-preload.cjs` bridge. Main provides the bundle in the top frame's
-startup reply and when review first starts in an eligible sandboxed email. Other subframes skip it.
+beside the small `dist/page-preload.cjs` bridge. The top frame's preload asks main for the bundle as
+the document begins and does not hold the page up for it; an eligible sandboxed email gets it when
+review first starts there. Other subframes skip it.
 `bun run dev` rebuilds both files when `../overlay/src` changes.
 
 Settings and notes live in the app's user-data folder (`~/.config/bicycle42` on Linux);
@@ -48,7 +49,7 @@ Times are in ms from the moment the app gets the note, by this computer's clock:
 - `done`: the agent's turn ended. A page without hot reload is reloaded after this, so
   `firstVisible` can come later (it is waited for up to 10 s).
 
-The page is looked at about ten times a second, so times are good to roughly 0.1 s. A milestone that
+The page is looked at about four times a second, so times are good to roughly 0.25 s. A milestone that
 was not seen is left out. `reloads` counts documents loaded after the note was sent, and `flags`
 says what makes a time mean something else (`Flag` in `src/main/variant-timing.ts`): the page was
 `hidden` or `away`, the agent `asked` you something or was `disconnected`, and so on. Leave flagged
