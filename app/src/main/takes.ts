@@ -297,33 +297,59 @@ export function toStop(procs: Proc[], roots: number[], spared: ReadonlySet<numbe
   return [...out]
 }
 
-/** Every process now, by pid. */
-async function processes(): Promise<Map<number, Proc>> {
+/** At most this many filesystem reads in flight at once. */
+const IO_LIMIT = 32
+
+/** Runs `fn` over `items`, at most `limit` at once, keeping the results' order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => {
+    for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!)
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+/** The processes with these pids now, by pid (only those asked for). */
+async function processesOf(pids: readonly number[]): Promise<Map<number, Proc>> {
   const all = new Map<number, Proc>()
+  if (!pids.length) return all
   if (process.platform === "linux") {
-    for (const name of fs.readdirSync("/proc")) {
-      const pid = Number(name)
-      if (!pid) continue
+    await mapLimit(pids, IO_LIMIT, async (pid) => {
       try {
-        const p = parseStat(pid, fs.readFileSync(`/proc/${pid}/stat`, "utf8"))
+        const p = parseStat(pid, await fs.promises.readFile(`/proc/${pid}/stat`, "utf8"))
         if (p) all.set(pid, p)
       } catch {}
-    }
+    })
   } else {
-    const r = await runAll("ps", ["-A", "-o", "pid=,ppid=,pgid=,lstart="])
+    const r = await runAll("ps", ["-p", pids.join(","), "-o", "pid=,ppid=,pgid=,lstart="])
     for (const p of parsePs(r.out)) all.set(p.pid, p)
   }
   return all
+}
+
+/** Every process now, by pid. */
+async function processes(): Promise<Map<number, Proc>> {
+  if (process.platform !== "linux") {
+    const all = new Map<number, Proc>()
+    const r = await runAll("ps", ["-A", "-o", "pid=,ppid=,pgid=,lstart="])
+    for (const p of parsePs(r.out)) all.set(p.pid, p)
+    return all
+  }
+  const pids = (await fs.promises.readdir("/proc")).map(Number).filter((pid) => pid > 0)
+  return processesOf(pids)
 }
 
 /** Every process's working folder. */
 async function workingFolders(pids: Iterable<number>, log?: Log): Promise<Map<number, string>> {
   if (process.platform === "linux") {
     const cwds = new Map<number, string>()
-    for (const pid of pids)
+    await mapLimit([...pids], IO_LIMIT, async (pid) => {
       try {
-        cwds.set(pid, fs.readlinkSync(`/proc/${pid}/cwd`))
+        cwds.set(pid, await fs.promises.readlink(`/proc/${pid}/cwd`))
       } catch {}
+    })
     return cwds
   }
   // macOS: lsof exits 1 when it could not read some process, with the rest listed.
@@ -338,24 +364,24 @@ async function listeners(port: number): Promise<number[]> {
   const inodes = new Set<string>()
   for (const f of ["/proc/net/tcp", "/proc/net/tcp6"])
     try {
-      for (const i of listeningInodes(fs.readFileSync(f, "utf8"), port)) inodes.add(i)
+      for (const i of listeningInodes(await fs.promises.readFile(f, "utf8"), port)) inodes.add(i)
     } catch {}
   if (!inodes.size) return []
-  const out: number[] = []
-  for (const name of fs.readdirSync("/proc")) {
-    const pid = Number(name)
-    if (!pid) continue
+  const pids = (await fs.promises.readdir("/proc")).map(Number).filter((pid) => pid > 0)
+  const found = await mapLimit(pids, IO_LIMIT, async (pid) => {
     try {
-      if (fs.readdirSync(`/proc/${pid}/fd`).some((fd) => inodes.has(/^socket:\[(\d+)\]$/.exec(safeReadlink(`/proc/${pid}/fd/${fd}`))?.[1] ?? "")))
-        out.push(pid)
+      for (const fd of await fs.promises.readdir(`/proc/${pid}/fd`)) {
+        if (inodes.has(/^socket:\[(\d+)\]$/.exec(await safeReadlink(`/proc/${pid}/fd/${fd}`))?.[1] ?? "")) return pid
+      }
     } catch {}
-  }
-  return out
+    return undefined
+  })
+  return found.filter((pid): pid is number => pid !== undefined)
 }
 
-function safeReadlink(p: string) {
+async function safeReadlink(p: string) {
   try {
-    return fs.readlinkSync(p)
+    return await fs.promises.readlink(p)
   } catch {
     return ""
   }
@@ -397,16 +423,16 @@ export type StopReport = { found: number[]; killed: number[]; alive: number[]; p
  *  a pid can be given to a new one meanwhile). */
 async function endProcesses(pids: number[], was: Map<number, Proc>, grace: number) {
   for (const pid of pids) try { process.kill(pid, "SIGTERM") } catch {}
-  const same = (now: Map<number, Proc>) => pids.filter((pid) => now.get(pid)?.start === was.get(pid)?.start && now.has(pid))
-  // Ends as soon as they are all gone, the grace at most.
+  const same = (now: Map<number, Proc>, asking: readonly number[]) => asking.filter((pid) => now.has(pid) && now.get(pid)?.start === was.get(pid)?.start)
+  // Ends as soon as they are all gone, the grace at most: only those still there are looked up.
   let left = pids
   for (const end = Date.now() + grace; left.length && Date.now() < end; ) {
     await new Promise((r) => setTimeout(r, 50))
-    left = same(await processes())
+    left = same(await processesOf(left), left)
   }
   for (const pid of left) try { process.kill(pid, "SIGKILL") } catch {}
   if (left.length) await new Promise((r) => setTimeout(r, 100))
-  return { killed: left, alive: left.length ? same(await processes()) : [] }
+  return { killed: left, alive: left.length ? same(await processesOf(left), left) : [] }
 }
 
 /** Ends the processes working in `dir` (its dev server, a watcher it started), what each of them
@@ -470,6 +496,31 @@ export function linkPackages(from: string, to: string) {
       for (const c of fs.readdirSync(src)) fs.symlinkSync(path.join(src, c), path.join(dst, c), "dir")
     } else fs.symlinkSync(src, dst, e.isDirectory() ? "dir" : "file")
   }
+}
+
+/** `linkPackages`, off the event loop: the same links, made a bounded number at a time. */
+export async function linkPackagesAsync(from: string, to: string) {
+  await fs.promises.mkdir(to)
+  const entries = await fs.promises.readdir(from, { withFileTypes: true })
+  await mapLimit(entries, IO_LIMIT, async (e) => {
+    const src = path.join(from, e.name)
+    const dst = path.join(to, e.name)
+    if (e.name === ".bin" && e.isDirectory()) {
+      await fs.promises.mkdir(dst)
+      const bins = await fs.promises.readdir(src, { withFileTypes: true })
+      await mapLimit(bins, IO_LIMIT, async (b) => {
+        const at = path.join(src, b.name)
+        if (b.isSymbolicLink()) await fs.promises.symlink(await fs.promises.readlink(at), path.join(dst, b.name))
+        else if (b.isFile()) await fs.promises.copyFile(at, path.join(dst, b.name))
+      })
+    } else if (e.name === ".pnpm") await fs.promises.symlink(src, dst, "dir")
+    else if (e.name.startsWith(".")) return
+    else if (e.name.startsWith("@") && e.isDirectory()) {
+      await fs.promises.mkdir(dst)
+      const children = await fs.promises.readdir(src)
+      await mapLimit(children, IO_LIMIT, (c) => fs.promises.symlink(path.join(src, c), path.join(dst, c), "dir"))
+    } else await fs.promises.symlink(src, dst, e.isDirectory() ? "dir" : "file")
+  })
 }
 
 /** `p` with its links followed as far as it exists (the rest of it as written). */
@@ -777,7 +828,7 @@ export function createTakes(deps: TakesDeps): Takes {
           await git(top, ["worktree", "add", "--detach", "--quiet", t.tree, base])
           // The owner's packages, shared (see the top of this file).
           for (const [from, to] of [[path.join(top, "node_modules"), path.join(t.tree, "node_modules")], ...(rel ? [[path.join(input.dir, "node_modules"), path.join(t.dir, "node_modules")]] : [])] as const)
-            if (fs.existsSync(from) && !fs.existsSync(to)) linkPackages(from, to)
+            if (fs.existsSync(from) && !fs.existsSync(to)) await linkPackagesAsync(from, to)
         }
       } catch (err) {
         log("warn", "takes: can't make the worktrees", say(err))

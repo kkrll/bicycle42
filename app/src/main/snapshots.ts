@@ -242,6 +242,66 @@ export type Shadows = {
   keep(dir: string, trees: string[]): Promise<void>
 }
 
+/** A git config file with `values` (`section.key` → value) set: keys already there are changed in
+ *  place (their section and key matched without case), missing ones added to their section, and
+ *  every other line kept. */
+function setConfig(text: string, values: Array<[string, string]>): string {
+  const wanted = values.map(([name, value]) => {
+    const dot = name.indexOf(".")
+    const key = name.slice(dot + 1)
+    return { section: name.slice(0, dot).toLowerCase(), key, lkey: key.toLowerCase(), value, done: false }
+  })
+  const lines = text ? text.split(/\r?\n/) : []
+  if (lines.length && lines[lines.length - 1] === "") lines.pop()
+  const out: string[] = []
+  let section: string | undefined
+  let headerAt = -1
+  const addMissing = () => {
+    if (section === undefined || headerAt < 0) return
+    for (const w of wanted)
+      if (w.section === section && !w.done) {
+        out.push(`\t${w.key} = ${w.value}`)
+        w.done = true
+      }
+    headerAt = -1
+  }
+  for (const line of lines) {
+    const h = /^\s*\[\s*([A-Za-z0-9][A-Za-z0-9-]*)\s*\]\s*(?:[#;].*)?$/.exec(line)
+    if (h) {
+      addMissing()
+      out.push(line)
+      section = h[1]!.toLowerCase()
+      headerAt = wanted.some((w) => w.section === section) ? out.length - 1 : -1
+      continue
+    }
+    if (section !== undefined) {
+      const m = /^(\s*)([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$/.exec(line)
+      if (m) {
+        const w = wanted.find((x) => x.section === section && x.lkey === m[2]!.toLowerCase())
+        if (w) {
+          if (!w.done) {
+            out.push(`${m[1]}${w.key} = ${w.value}`)
+            w.done = true
+          }
+          continue
+        }
+      }
+    }
+    out.push(line)
+  }
+  addMissing()
+  for (const w of wanted) {
+    if (w.done) continue
+    out.push(`[${w.section}]`)
+    for (const x of wanted)
+      if (x.section === w.section && !x.done) {
+        out.push(`\t${x.key} = ${x.value}`)
+        x.done = true
+      }
+  }
+  return out.join("\n") + "\n"
+}
+
 /** The shadows of the folders on `m`, kept under `root` there. */
 export function createShadows(m: Machine, root: string): Shadows {
   const P = m.path
@@ -321,7 +381,9 @@ export function createShadows(m: Machine, root: string): Shadows {
         await m.mkdir(shadow)
         await must(dir, ["init", "--quiet", "--template="])
       }
-      for (const [k, v] of [
+      // Written straight into the shadow's config: one process for a fresh shadow's setup.
+      const configFile = P.join(shadow, "config")
+      const settings: Array<[string, string]> = [
         ["core.bare", "false"],
         ["core.autocrlf", "false"],
         ["core.quotepath", "false"],
@@ -329,8 +391,10 @@ export function createShadows(m: Machine, root: string): Shadows {
         ["core.fsmonitor", "false"],
         // Nothing is thrown away behind the log's back (see keep).
         ["gc.auto", "0"],
-      ])
-        await must(dir, ["config", k!, v!])
+      ]
+      const config = (await readIfThere(configFile)) ?? ""
+      const next = setConfig(config, settings)
+      if (next !== config) await m.writeFile(configFile, next)
       await m.mkdir(P.join(shadow, "info"))
       await m.writeFile(P.join(shadow, "info", "exclude"), exclude)
       await m.writeFile(P.join(shadow, "b42-shadow"), mark)

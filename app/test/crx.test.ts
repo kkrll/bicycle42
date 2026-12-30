@@ -31,16 +31,16 @@ test("a .crx is refused when it is another extension, changed, or not one at all
   assert.throws(() => openCrx(Buffer.from("PK\x03\x04 not a crx")), /not a Chrome extension/)
 })
 
-test("a zip's files, stored or deflated; a path out of the folder refused", () => {
+test("a zip's files, stored or deflated; a path out of the folder refused", async () => {
   for (const deflate of [false, true]) {
-    const files = unzip(makeZip({ "a.txt": "hello", "js/b.js": "x".repeat(5000), "dir/": "" }, deflate))
+    const files = await unzip(makeZip({ "a.txt": "hello", "js/b.js": "x".repeat(5000), "dir/": "" }, deflate))
     assert.equal(files.get("a.txt")?.toString(), "hello")
     assert.equal(files.get("js/b.js")?.length, 5000)
     assert.equal(files.has("dir/"), false)
   }
-  assert.throws(() => unzip(makeZip({ "../evil.js": "1" })), /not allowed/)
-  assert.throws(() => unzip(makeZip({ "/etc/evil": "1" })), /not allowed/)
-  assert.throws(() => unzip(Buffer.from("nothing")), /damaged/)
+  await assert.rejects(unzip(makeZip({ "../evil.js": "1" })), /not allowed/)
+  await assert.rejects(unzip(makeZip({ "/etc/evil": "1" })), /not allowed/)
+  await assert.rejects(unzip(Buffer.from("nothing")), /damaged/)
 })
 
 test("the manifest: the key kept, host access up front, optional permissions granted", () => {
@@ -52,12 +52,12 @@ test("the manifest: the key kept, host access up front, optional permissions gra
   assert.deepEqual(fit.optional_host_permissions, [])
 })
 
-test("unpacked into its folder, the store's own records left out", () => {
+test("unpacked into its folder, the store's own records left out", async () => {
   const made = makeCrx(makeZip({ "manifest.json": JSON.stringify(MANIFEST), "js/bg.js": "go()", "_metadata/verified_contents.json": "{}" }, true))
   const folder = path.join(ROOT, "ext")
   fs.mkdirSync(folder)
   fs.writeFileSync(path.join(folder, "stale.js"), "old")
-  assert.equal(unpackCrx(openCrx(made.crx, made.id), folder), "1.2.3")
+  assert.equal(await unpackCrx(openCrx(made.crx, made.id), folder), "1.2.3")
   assert.equal(fs.readFileSync(path.join(folder, "js/bg.js"), "utf8"), "go()")
   assert.equal(fs.existsSync(path.join(folder, "_metadata")), false)
   assert.equal(fs.existsSync(path.join(folder, "stale.js")), false)

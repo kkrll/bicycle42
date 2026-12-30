@@ -317,6 +317,8 @@ async function createWindow() {
   if (last) page.setBounds(last)
   page.setBounds(null)
   page.load(core.lastUrl())
+  // The agent and the saved state come back while the window's page is still loading.
+  core.start()
   await win.loadFile(path.join(__dirname, "renderer/index.html"))
 }
 
@@ -371,7 +373,6 @@ else {
     // From source on macOS the dock would show Electron's own icon.
     if (appIcon && process.platform === "darwin") app.dock?.setIcon(appIcon)
     await createWindow()
-    core.start()
     void checkForUpdates(false)
     if (process.env.BICYCLE42_CPU) cpuLines()
   })

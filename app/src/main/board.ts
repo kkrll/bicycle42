@@ -105,6 +105,8 @@ const KEEP_MS = 10000
 const KEPT = BOARD_LIVE + 2
 /** A live frame's picture is taken again this often while it is shown and used. */
 const REFRESH_MS = 2500
+/** Between the pictures of a refresh, so several frames don't stall the event loop back to back. */
+const REFRESH_STAGGER_MS = 30
 /** Pictures are kept no wider than this (device px): a frame that small on screen needs no more,
  *  and one larger is live. */
 const PICTURE_WIDEST = BOARD_WIDE
@@ -181,6 +183,9 @@ export function sharper(pic: { width: number; cover: number } | undefined, shown
   const scale = shown.width / frame.width
   return Math.min(1, shown.height / scale / frame.height) > pic.cover + 0.02
 }
+
+/** Lets the event loop run (IPC, timers) between the slow steps of a picture. */
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 /** The links of a page, read in an isolated world (the page's scripts don't see it). */
 const LINKS = `[...document.querySelectorAll("a[href]")].slice(0, 400).map((a) => ({ href: a.href, text: (a.innerText || a.getAttribute("aria-label") || "").slice(0, 80) }))`
@@ -330,6 +335,9 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       img = img.resize({ width: PICTURE_WIDEST, quality: "good" })
       width = PICTURE_WIDEST
     }
+    // Scaling and encoding a large frame are both slow: let the event loop run between them.
+    await tick()
+    if (disposed || f.r !== r || !img || img.isEmpty()) return
     f.picture = `data:image/jpeg;base64,${img.toJPEG(82).toString("base64")}`
     f.picWidth = width
     f.shot++
@@ -687,12 +695,26 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
       .catch(() => {})
   }
 
-  // Only the views the reviewer did something in: an idle board takes no pictures.
+  // Only the views the reviewer did something in: an idle board takes no pictures. Each one is
+  // pictured a little after the one before it, so several frames don't block back to back.
+  const refreshTimers = new Set<ReturnType<typeof setTimeout>>()
   const refresh = setInterval(() => {
+    let delay = 0
     for (const f of frames)
       if (f.r?.kind === "view" && f.r.shown && f.r.touched && !f.loading) {
-        f.r.touched = false
-        void snap(f)
+        const r = f.r
+        r.touched = false
+        const at = delay
+        delay += REFRESH_STAGGER_MS
+        if (!at) {
+          void snap(f)
+          continue
+        }
+        const timer = setTimeout(() => {
+          refreshTimers.delete(timer)
+          if (!disposed && f.r === r) void snap(f)
+        }, at)
+        refreshTimers.add(timer)
       }
   }, REFRESH_MS)
 
@@ -761,6 +783,8 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     dispose() {
       if (disposed) return
       clearInterval(refresh)
+      for (const t of refreshTimers) clearTimeout(t)
+      refreshTimers.clear()
       for (const f of frames) free(f)
       disposed = true
       log("info", "board: closed")

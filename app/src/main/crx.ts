@@ -11,7 +11,11 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { promisify } from "node:util"
 import zlib from "node:zlib"
+
+/** Inflates a deflated entry off the event loop. */
+const inflateRaw = promisify(zlib.inflateRaw) as (buf: Buffer) => Promise<Buffer>
 
 export type Crx = {
   /** The extension's id, the one the store and Chrome know it by (32 letters a–p). */
@@ -98,7 +102,7 @@ export function openCrx(file: Buffer, expectId?: string): Crx {
 
 /** Every file of a zip, by its path inside. Stored and deflated entries only (what extensions
  *  are packed with); a path that would leave the folder it is put in is refused. */
-export function unzip(zip: Buffer): Map<string, Buffer> {
+export async function unzip(zip: Buffer): Promise<Map<string, Buffer>> {
   // The end of the central directory: its signature, searched for from the end (a comment may follow).
   let end = -1
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--)
@@ -127,7 +131,7 @@ export function unzip(zip: Buffer): Map<string, Buffer> {
     if (local + 30 > zip.length || zip.readUInt32LE(local) !== 0x04034b50) throw new Error("The extension's archive is damaged.")
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
     const raw = zip.subarray(start, start + compressed)
-    const data = method === 0 ? Buffer.from(raw) : method === 8 ? zlib.inflateRawSync(raw) : undefined
+    const data = method === 0 ? Buffer.from(raw) : method === 8 ? await inflateRaw(raw) : undefined
     if (!data) throw new Error(`The extension's archive packs ${name} in a way this app does not read.`)
     if (data.length !== size) throw new Error("The extension's archive is damaged.")
     files.set(name, data)
@@ -154,22 +158,27 @@ export function fitManifest(manifest: Record<string, unknown>, key: string): Rec
 
 /** The extension's files put in `folder` (made anew: written beside it, then moved into place),
  *  its manifest fitted. Returns the manifest's version. */
-export function unpackCrx(crx: Crx, folder: string): string {
-  const files = unzip(crx.zip)
+export async function unpackCrx(crx: Crx, folder: string): Promise<string> {
+  const files = await unzip(crx.zip)
   const raw = files.get("manifest.json")
   if (!raw) throw new Error("The extension has no manifest.")
-  const manifest = JSON.parse(raw.toString("utf8").replace(/^﻿/, "")) as Record<string, unknown>
+  const manifest = JSON.parse(raw.toString("utf8").replace(/^\ufeff/, "")) as Record<string, unknown>
   const version = typeof manifest.version === "string" ? manifest.version : "0"
   const temp = `${folder}.part-${process.pid}-${Date.now()}`
-  for (const [name, data] of files) {
-    // Chrome's own record of the store's hashes: of no use outside Chrome.
-    if (name.startsWith("_metadata/")) continue
-    const to = path.join(temp, name)
-    fs.mkdirSync(path.dirname(to), { recursive: true })
-    fs.writeFileSync(to, data)
+  try {
+    for (const [name, data] of files) {
+      // Chrome's own record of the store's hashes: of no use outside Chrome.
+      if (name.startsWith("_metadata/")) continue
+      const to = path.join(temp, name)
+      await fs.promises.mkdir(path.dirname(to), { recursive: true })
+      await fs.promises.writeFile(to, data)
+    }
+    await fs.promises.writeFile(path.join(temp, "manifest.json"), JSON.stringify(fitManifest(manifest, crx.key), null, 1))
+    await fs.promises.rm(folder, { recursive: true, force: true })
+    await fs.promises.rename(temp, folder)
+    return version
+  } catch (err) {
+    await fs.promises.rm(temp, { recursive: true, force: true }).catch(() => undefined)
+    throw err
   }
-  fs.writeFileSync(path.join(temp, "manifest.json"), JSON.stringify(fitManifest(manifest, crx.key), null, 1))
-  fs.rmSync(folder, { recursive: true, force: true })
-  fs.renameSync(temp, folder)
-  return version
 }

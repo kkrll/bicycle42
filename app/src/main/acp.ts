@@ -363,14 +363,47 @@ export function createAcp(opts: AcpOptions): Acp {
     if (changed) save()
   }
   let saveTimer: ReturnType<typeof setTimeout> | undefined
-  if (file) lostAtLoad(fileTime(file))
-  function save(now = false) {
-    if (!file) return
-    clearTimeout(saveTimer)
-    if (!now) return void (saveTimer = setTimeout(() => save(true), timing.save))
+  /** Each write's number: a newer save makes an older one in flight drop its temp file. */
+  let saveNo = 0
+  /** Asynchronous writes, one after another (as store.ts's writeLater). */
+  let saving: Promise<void> = Promise.resolve()
+  function pruneLedger() {
     const ids = Object.keys(ledger.sessions)
     if (ids.length > SESSIONS_KEPT)
       for (const id of ids.sort((a, b) => ledger.sessions[a]!.updated - ledger.sessions[b]!.updated).slice(0, ids.length - SESSIONS_KEPT)) delete ledger.sessions[id]
+  }
+  /** Writes the ledger off the event loop, after any write already under way. */
+  function saveLater() {
+    if (!file) return
+    const n = ++saveNo
+    pruneLedger()
+    const text = JSON.stringify(ledger)
+    const step = async () => {
+      // A newer save is queued, or was written at once by save(true): nothing older lands after it.
+      if (n !== saveNo) return
+      const tmp = `${file}.${process.pid}.${n}.tmp`
+      try {
+        await fs.promises.mkdir(path.dirname(file), { recursive: true })
+        await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+        if (n !== saveNo) return void (await fs.promises.rm(tmp, { force: true }).catch(() => undefined))
+        fs.renameSync(tmp, file)
+      } catch (err) {
+        warn("The agent's ledger can't be written", String(err))
+        await fs.promises.rm(tmp, { force: true }).catch(() => undefined)
+      }
+    }
+    saving = saving.then(step, step)
+  }
+  function save(now = false) {
+    if (!file) return
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    if (!now) {
+      saveTimer = setTimeout(saveLater, timing.save)
+      return
+    }
+    saveNo++
+    pruneLedger()
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       const tmp = `${file}.${process.pid}.tmp`
@@ -380,6 +413,7 @@ export function createAcp(opts: AcpOptions): Acp {
       warn("The agent's ledger can't be written", String(err))
     }
   }
+  if (file) lostAtLoad(fileTime(file))
   /** Keeps the ids waiting in a conversation's queue with its ledger. */
   function queuedNow(c: Conv) {
     const k = ledger.sessions[c.id]

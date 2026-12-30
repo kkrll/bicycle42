@@ -86,7 +86,7 @@ export function createExtensions(opts: Options): Extensions {
         const id = ids[kind]
         log("info", `extensions: downloading ${kind}'s from the Chrome Web Store`)
         const crx = openCrx(await download(id), id)
-        const version = unpackCrx(crx, folder)
+        const version = await unpackCrx(crx, folder)
         log("info", `extensions: ${kind}'s is here, version ${version}`)
         return folder
       })()
@@ -243,9 +243,9 @@ export function createExtensions(opts: Options): Extensions {
           const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "b42-mhtml-")), "page.mhtml")
           try {
             await wc.savePage(file, "MHTML")
-            return fs.readFileSync(file).toString("base64")
+            return (await fs.promises.readFile(file)).toString("base64")
           } finally {
-            fs.rmSync(path.dirname(file), { recursive: true, force: true })
+            await fs.promises.rm(path.dirname(file), { recursive: true, force: true })
           }
         }
       }
