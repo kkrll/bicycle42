@@ -118,6 +118,15 @@
   color: var(--muted);
 }
 
+/* Each section out of view skips layout and paint; horizontal padding keeps room for the
+   negative margins of .ds-ramp, .ds-cards and .ds-row so paint containment never clips them. */
+.ds-section {
+  margin: 0 -8px;
+  padding: 0 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 .ds-section-title {
   display: flex;
   align-items: baseline;

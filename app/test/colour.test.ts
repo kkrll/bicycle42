@@ -5,6 +5,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { NOTATIONS, fromOklch, inSrgb, intoSrgb, maxChroma, notationOf, rgbOfLch, toOklch, write, writeBare, type Rgb } from "../src/renderer/colour"
+import { lchOfCss } from "../src/renderer/colour-dom"
 
 const rgb = (hex: string): Rgb => ({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255, a: 1 })
 
@@ -83,4 +84,73 @@ test("a colour the page's engine read is its sRGB, with its alpha; out of sRGB, 
   assert.deepEqual([c.r, c.g, c.b].map((x) => Math.round(x * 255)), [177, 167, 159])
   assert.equal(c.a, 0.5)
   assert.ok(inSrgb(rgbOfLch([0.7, 0.35, 145, 1])))
+})
+
+test("lchOfCss fast-paths #hex (3/4/6/8) and rgb()/rgba() without touching the DOM", () => {
+  // Without globalThis.document, any DOM probe access throws: proves pure-JS fast-path handles all of these.
+  const red = lchOfCss("#f00")!
+  const red6 = lchOfCss("#ff0000")!
+  const red8 = lchOfCss("#ff000080")!
+  const red4 = lchOfCss("#f008")!
+  assert.deepEqual(red, red6)
+  assert.ok(Math.abs(red[0] - 0.628) < 0.001 && Math.abs(red[1] - 0.2577) < 0.001 && Math.abs(red[2] - 29.23) < 0.05 && red[3] === 1)
+  assert.ok(Math.abs(red8[3] - 128 / 255) < 1e-6)
+  assert.ok(Math.abs(red4[3] - 136 / 255) < 1e-6)
+
+  // Grey chroma is zeroed (< 2e-4 -> 0), matching Chromium's probe normalization.
+  const grey = lchOfCss("#808080")!
+  assert.equal(grey[1], 0)
+  assert.equal(grey[2], 0)
+  assert.equal(grey[3], 1)
+
+  // Legacy comma and modern space/slash rgb()/rgba() syntaxes (with numbers, percentages, and clamping).
+  const cases: Array<[string, number, number]> = [
+    ["rgb(255, 0, 0)", red[0], 1],
+    ["rgba(255, 0, 0, 0.5)", red[0], 0.5],
+    ["rgb(100%, 0%, 0%)", red[0], 1],
+    ["rgba(100%, 0%, 0%, 25%)", red[0], 0.25],
+    ["rgb(255 0 0)", red[0], 1],
+    ["rgb(255 0 0 / 50%)", red[0], 0.5],
+    ["rgba(100% 0 0% / 0.75)", red[0], 0.75],
+    ["rgb(300, -10, 0)", red[0], 1],
+    ["rgba(255, 0, 0, 1.5)", red[0], 1],
+    ["rgba(255, 0, 0, -0.5)", red[0], 0],
+  ]
+  for (const [input, expectedL, expectedA] of cases) {
+    const out = lchOfCss(input)
+    assert.ok(out, input)
+    assert.ok(Math.abs(out[0] - expectedL) < 1e-6 && Math.abs(out[3] - expectedA) < 1e-6, `${input}: ${JSON.stringify(out)}`)
+  }
+
+  // var() and currentcolor return null without touching the DOM.
+  assert.equal(lchOfCss("var(--primary)"), null)
+  assert.equal(lchOfCss("currentColor"), null)
+  assert.equal(lchOfCss("   "), null)
+
+  // Invalid rgb/hex forms must NOT match the fast-path (they fall through to the DOM probe).
+  let probeReads = 0
+  const prevDoc = globalThis.document
+  const prevGcs = globalThis.getComputedStyle
+  try {
+    const fakeEl = {
+      setAttribute() {},
+      style: { cssText: "", color: "" },
+    }
+    ;(globalThis as any).document = {
+      createElement: () => fakeEl,
+      documentElement: { append() {} },
+    }
+    ;(globalThis as any).getComputedStyle = () => {
+      probeReads++
+      return { color: "" }
+    }
+    for (const invalid of ["#12", "#12345", "#gggggg", "rgb(255, 0)", "rgb(255, 50%, 0)", "rgb(255, 0 0)", "rgb(255 0 0, 0.5)", "rgb(255, 0, 0 / 0.5)", "rgb(255 0 0 0.5)"]) {
+      const before = probeReads
+      assert.equal(lchOfCss(invalid), null, invalid)
+      assert.equal(probeReads, before + 1, `${invalid} should fall through to DOM probe`)
+    }
+  } finally {
+    ;(globalThis as any).document = prevDoc
+    ;(globalThis as any).getComputedStyle = prevGcs
+  }
 })

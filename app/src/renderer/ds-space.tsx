@@ -10,7 +10,7 @@
 // one chosen under "Declared in" (another theme's keeps its own). "Send to agent" says the
 // changes to the agent in words, as a message, and the agent writes them into the code. Like a
 // dock it keeps nothing of the page's: what is drawn is what the overlay last said, as text.
-import { For, Index, Show, batch, createEffect, createMemo, createSelector, createSignal, mapArray, on, onCleanup, onMount, untrack } from "solid-js"
+import { For, Index, Show, batch, createComputed, createEffect, createMemo, createSelector, createSignal, mapArray, on, onCleanup, onMount, untrack } from "solid-js"
 import { unwrap } from "solid-js/store"
 import type { Lch, Token, TokenKind, TokensAct } from "../../../overlay/protocol-tokens"
 import type { PromptFile } from "../shared/types"
@@ -54,6 +54,9 @@ function slotOf(t: Token, at: At): { at: At; scope?: string; value: string; was?
 }
 /** As the list says a variable: what is written where an edit would go. */
 const written = (t: Token) => slotOf(t, firstAt(t)).value
+
+const NAME_COLLATOR = new Intl.Collator("en", { numeric: true })
+const STEM_END = /[-_][^-_]*$/
 
 const KINDS: Array<{ kind: TokenKind; title: string }> = [
   { kind: "colour", title: "Colours" },
@@ -230,17 +233,32 @@ function Picker(props: {
     }
     emit()
   }
+  const l = createMemo(() => o().l)
+  const c = createMemo(() => o().c)
+  const h = createMemo(() => o().h)
+  const hChroma = createMemo(() => Math.max(c(), 0.08))
   const now = () => write("oklch", o(), alpha())
-  const mine = (): Lch => [o().l, o().c, o().h, alpha()]
-  const out = () => !inSrgb(fromOklch(o()))
+  const mine = (): Lch => [l(), c(), h(), alpha()]
+  const out = createMemo(() => !inSrgb(fromOklch({ l: l(), c: c(), h: h() })))
+  const srgbMark = createMemo(() => maxChroma(l(), h()) / 0.37)
+  const solidHex = createMemo(() => write("hex", { l: l(), c: c(), h: h() }))
   const stops = (f: (x: number) => string, steps = 8) => Array.from({ length: steps + 1 }, (_, i) => f(i / steps)).join(", ")
   const track = {
-    l: () => `linear-gradient(to right, ${stops((x) => write("hex", { ...o(), l: x }))})`,
-    c: () => `linear-gradient(to right, ${stops((x) => write("hex", { ...o(), c: x * 0.37 }))})`,
-    h: () => `linear-gradient(to right, ${stops((x) => write("hex", { ...o(), c: Math.max(o().c, 0.08), h: x * 360 }), 24)})`,
-    a: () => `linear-gradient(to right, transparent, ${write("hex", o())})`,
+    l: createMemo(() => {
+      const ch = c(), hu = h()
+      return `linear-gradient(to right, ${stops((x) => write("hex", { l: x, c: ch, h: hu }))})`
+    }),
+    c: createMemo(() => {
+      const li = l(), hu = h()
+      return `linear-gradient(to right, ${stops((x) => write("hex", { l: li, c: x * 0.37, h: hu }))})`
+    }),
+    h: createMemo(() => {
+      const li = l(), ch = hChroma()
+      return `linear-gradient(to right, ${stops((x) => write("hex", { l: li, c: ch, h: x * 360 }), 24)})`
+    }),
+    a: createMemo(() => `linear-gradient(to right, transparent, ${solidHex()})`),
   }
-  const solid = () => rgbOfLch([o().l, o().c, o().h, 1])
+  const solid = createMemo(() => rgbOfLch([l(), c(), h(), 1]))
   const gamut = () => (!out() ? "" : !props.bare && (notation() === "oklch" || notation() === "oklab") ? "Outside sRGB: a wide-gamut screen shows it, others the nearest they can." : `Outside sRGB: written as the nearest ${props.bare?.fn ?? notation()} can say.`)
   createEffect(() => props.onGamut?.(gamut()))
   onCleanup(() => props.onGamut?.(""))
@@ -292,9 +310,9 @@ function Picker(props: {
           <span class="ds-big-value">{said()}</span>
         </div>
       </div>
-      <Slider label="Lightness" short="L" value={o().l} max={1} step={0.001} scale={100} by={1} min={1} most={2} track={track.l()} onInput={(l) => change({ l })} />
-      <Slider label="Chroma" short="C" value={o().c} max={0.37} step={0.001} by={0.005} min={3} most={4} track={track.c()} mark={maxChroma(o().l, o().h) / 0.37} onInput={(c) => change({ c })} />
-      <Slider label="Hue" short="H" value={o().h} max={360} step={0.5} by={1} min={0} most={1} wraps track={track.h()} onInput={(h) => change({ h })} />
+      <Slider label="Lightness" short="L" value={l()} max={1} step={0.001} scale={100} by={1} min={1} most={2} track={track.l()} onInput={(l) => change({ l })} />
+      <Slider label="Chroma" short="C" value={c()} max={0.37} step={0.001} by={0.005} min={3} most={4} track={track.c()} mark={srgbMark()} onInput={(c) => change({ c })} />
+      <Slider label="Hue" short="H" value={h()} max={360} step={0.5} by={1} min={0} most={1} wraps track={track.h()} onInput={(h) => change({ h })} />
       <Show when={!props.bare}>
         <Slider
           label="Alpha"
@@ -318,9 +336,9 @@ function Picker(props: {
         when={props.pairs.length}
         fallback={
           <p class="ds-contrast">
-            <span style={{ background: write("hex", o(), 1), color: "#fff" }}>Aa</span>
+            <span style={{ background: solidHex(), color: "#fff" }}>Aa</span>
             {contrast(solid(), WHITE).toFixed(1)} with white
-            <span style={{ background: write("hex", o(), 1), color: "#000" }}>Aa</span>
+            <span style={{ background: solidHex(), color: "#000" }}>Aa</span>
             {contrast(solid(), BLACK).toFixed(1)} with black
           </p>
         }
@@ -532,8 +550,11 @@ export function DsSpace() {
     data: createMemo(() => {
       const list = shown().filter((t) => t.kind === k.kind)
       // (Not colours: those of one name together, --space-* then --radius-*, a scale in its order.)
-      const stem = (t: Token) => t.name.replace(/[-_][^-_]*$/, "")
-      if (k.kind !== "colour") list.sort((a, b) => stem(a).localeCompare(stem(b)) || (a.size ?? Infinity) - (b.size ?? Infinity) || a.name.localeCompare(b.name, "en", { numeric: true }))
+      if (k.kind !== "colour" && list.length > 1) {
+        const keyed = list.map((t) => ({ t, stem: t.name.replace(STEM_END, ""), size: t.size ?? Infinity }))
+        keyed.sort((a, b) => (a.stem === b.stem ? 0 : NAME_COLLATOR.compare(a.stem, b.stem)) || a.size - b.size || NAME_COLLATOR.compare(a.t.name, b.t.name))
+        for (let i = 0; i < keyed.length; i++) list[i] = keyed[i]!.t
+      }
       const f = families(list)
       if (ramps.size > 2000) ramps.clear()
       return {
@@ -577,17 +598,48 @@ export function DsSpace() {
     if (to === tab()) return
     batch(() => (findNow(""), setTab(to)))
   }
-  // What was read, as one text: a line a variable, each kept by a computation of its own, so
-  // that a value set (sixty a second under a slider) reads again the few variables it changes
-  // and not the thousands it does not.
+  /** Every value set here and not put back: one a rule (or the root element's slot). */
+  type Change = { key: string; t: Token; at: At; scope?: string; from: string; to: string }
+  // What was read, as one line per variable, each kept by a computation of its own: a value set
+  // (sixty a second under a slider) updates only the changed token's line and its entry in
+  // `editedByToken`, without concatenating thousands of strings or scanning all tokens on every
+  // tick. The full snapshot `read()` is joined only when debounced `work()` runs.
+  const editedByToken = new Map<Token, { index: () => number; list: Change[] }>()
+  const [editRev, setEditRev] = createSignal(0)
+  const [readRev, setReadRev] = createSignal(0)
   const lines = createMemo(
-    mapArray(all, (t) => createMemo(() => (edited(t) ? `${t.name}*${t.set ?? ""}*${t.where.map((w) => w.set ?? "").join("*")}` : `${t.name} ${t.value} ${t.uses} ${t.where.length}`))),
+    mapArray(all, (t, index) => {
+      const line = createMemo(() => (edited(t) ? `${t.name}*${t.set ?? ""}*${t.where.map((w) => w.set ?? "").join("*")}` : `${t.name} ${t.value} ${t.uses} ${t.where.length}`))
+      createComputed(on(line, () => setReadRev((n) => n + 1), { defer: true }))
+      const own = createMemo((): Change[] | null => {
+        if (!edited(t)) return null
+        const raw = unwrap(t)
+        const out: Change[] = []
+        t.where.forEach((w, i) => w.set !== undefined && w.set !== (w.was ?? w.value) && out.push({ key: `${t.name}\n${i}`, t: raw, at: i, scope: w.scope, from: w.was ?? w.value, to: w.set }))
+        if (t.set !== undefined) out.push({ key: `${t.name}\nroot`, t: raw, at: "root", from: t.was ?? "", to: t.set })
+        return out.length ? out : null
+      })
+      createComputed(() => {
+        const list = own()
+        if (list) {
+          editedByToken.set(t, { index, list })
+          setEditRev((n) => n + 1)
+        } else if (editedByToken.delete(t)) {
+          setEditRev((n) => n + 1)
+        }
+      })
+      onCleanup(() => {
+        if (editedByToken.delete(t)) setEditRev((n) => n + 1)
+      })
+      return line
+    }),
   )
   const around = createMemo(() => {
     const v = view()
     return v ? `${v.unread}\n${JSON.stringify(v.loose)}\n${JSON.stringify(v.pairs ?? [])}` : ""
   })
-  const read = createMemo(() => (view() ? `${lines().map((line) => line()).join("\n")}\n${around()}` : ""))
+  createComputed(on([lines, around], () => setReadRev((n) => n + 1), { defer: true }))
+  const read = () => (view() ? `${lines().map((line) => line()).join("\n")}\n${around()}` : "")
   // The suggestions are worked out from all of it (and leave out a variable with a value set
   // here: ds-suggest.ts): once what was read has stood still for a moment, not once a frame.
   // And never under the hand: not while a slider is held, and when the window has nothing else
@@ -619,9 +671,10 @@ export function DsSpace() {
     settling = window.setTimeout(() => (idling = requestIdleCallback(work, { timeout: 2000 })), ms)
   }
   createEffect(() => {
-    const now = read()
+    readRev()
+    const has = !!view()
     // (The first reading, and a page gone: at once.)
-    if (!now || !basis) {
+    if (!has || !basis) {
       clearTimeout(settling)
       const held = sliding
       sliding = false
@@ -784,17 +837,12 @@ export function DsSpace() {
     if (asked) for (const act of waiting.values()) send(act)
   })
 
-  /** Every value set here and not put back: one a rule (or the root element's slot). */
-  type Change = { key: string; t: Token; at: At; scope?: string; from: string; to: string }
   const changes = createMemo(() => {
-    const out: Change[] = []
-    // (Gone through as it is kept, when anything read has changed: see `lines`.)
-    read()
-    for (const t of unwrap(view())?.tokens ?? []) {
-      t.where.forEach((w, i) => w.set !== undefined && w.set !== (w.was ?? w.value) && out.push({ key: `${t.name}\n${i}`, t, at: i, scope: w.scope, from: w.was ?? w.value, to: w.set }))
-      if (t.set !== undefined) out.push({ key: `${t.name}\nroot`, t, at: "root", from: t.was ?? "", to: t.set })
-    }
-    return out
+    lines()
+    editRev()
+    if (!editedByToken.size) return []
+    if (editedByToken.size === 1) return editedByToken.values().next().value!.list
+    return [...editedByToken.values()].sort((a, b) => a.index() - b.index()).flatMap((x) => x.list)
   })
   const unsent = createMemo(() => changes().filter((c) => told().get(c.key) !== c.to))
 
@@ -928,9 +976,25 @@ export function DsSpace() {
   // control, or back in the list when the column has emptied.
   let keysOn: HTMLElement | undefined
   createEffect(() => {
-    read()
+    const t = token()
     chosen()
     at()
+    if (t) {
+      void t.set
+      void t.kind
+      void t.bare
+      void t.local
+      void t.value
+      void t.lch
+      for (const w of t.where) {
+        void w.set
+        void w.value
+        void w.on
+      }
+      refers()
+      pairsOf()
+    }
+    if (!keysOn) return
     queueMicrotask(() => {
       const was = keysOn
       if (!was || was.isConnected || (document.activeElement && document.activeElement !== document.body)) return

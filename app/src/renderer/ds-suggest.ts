@@ -445,7 +445,10 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   const pointed = new Set<string>()
   // The colours the rules write out, to tell those a hair apart.
   const lits: Array<{ value: string; lch: Lch; lab: Lab; rules: number; ref: string }> = []
-  const pal = paletteNames(tokens)
+  // Computed once per suggest() call and reused for both loose-value ranking and palette analysis below.
+  const { palette, named } = palettes(tokens)
+  const pal = new Set<string>()
+  for (const t of palette) pal.add(t.name)
   for (const read of loose) {
     // (A variable being edited says another value by the moment: not what to point a rule at.)
     const named = read.tokens.filter((n) => !off.has(n))
@@ -543,7 +546,6 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   // that share a colour the palette lacks may want it there. A variable is judged rule by rule
   // (a theme's rule may write a colour out where the root's refers to one), and only by the
   // rules that write a colour themselves: `var(--grey-400, #9ca3af)` refers already.
-  const { palette, named } = palettes(tokens)
   const colours = tokens.filter((t) => t.kind === "colour" && !t.local && !edited(t)).slice(0, 2000)
   type Written = { scope: string; value: string; lch: Lch }
   /** The colours a variable's rules write themselves. Of a variable no readable rule declares,
@@ -975,24 +977,34 @@ export function suggest(tokens: readonly Token[], loose: readonly LooseValue[], 
   // …and of the colours the rules write out themselves, each in two rules or more: those within a
   // hair of one another (and none further than two from the most written) are one line.
   const litLines: Array<Item & { eg: string }> = []
-  const taken = new Set<number>()
+  const taken = new Uint8Array(lits.length)
   for (let i = 0; i < lits.length; i++) {
-    if (taken.has(i)) continue
+    if (taken[i]) continue
+    const seed = lits[i]!
+    const cands: number[] = []
+    for (let j = 0; j < lits.length; j++) {
+      if (j === i || taken[j]) continue
+      const c = lits[j]!
+      if (Math.abs(c.lch[3] - seed.lch[3]) <= 0.01 && far(c.lab, seed.lab) < 2 * ALIKE) cands.push(j)
+    }
     const set = [i]
-    for (let grew = true; grew; ) {
-      grew = false
-      for (let j = 0; j < lits.length; j++) {
-        if (taken.has(j) || set.includes(j)) continue
-        const c = lits[j]!
-        if (Math.abs(c.lch[3] - lits[i]!.lch[3]) > 0.01 || far(c.lab, lits[i]!.lab) >= 2 * ALIKE) continue
-        if (!set.some((k) => far(c.lab, lits[k]!.lab) < ALIKE)) continue
-        set.push(j)
-        grew = true
+    if (cands.length) {
+      const queued = new Uint8Array(cands.length)
+      for (let head = 0; head < set.length; head++) {
+        const cur = lits[set[head]!]!.lab
+        for (let ci = 0; ci < cands.length; ci++) {
+          if (queued[ci]) continue
+          const j = cands[ci]!
+          if (far(lits[j]!.lab, cur) < ALIKE) {
+            queued[ci] = 1
+            set.push(j)
+          }
+        }
       }
     }
     const all = set.map((k) => lits[k]!).sort((a, b) => b.rules - a.rules)
     if (new Set(all.map((c) => keyOf(c.lch))).size < 2) continue
-    for (const k of set) taken.add(k)
+    for (const k of set) taken[k] = 1
     const n = all.length, count = COUNT[n] ?? String(n), has = all.find((c) => c.ref)
     const what = all.every((c) => c.lch[1] < 0.02) ? "near-greys" : "colours a hair apart"
     const said = all.map((c, k) => `${code(c.value)} (${k ? c.rules : rules(c.rules)})`).join(", ")
