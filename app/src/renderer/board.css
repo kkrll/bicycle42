@@ -159,6 +159,7 @@
   white-space: nowrap;
   /* Moved by a transform on every pan: a layer of its own. */
   will-change: transform;
+  contain: layout style;
 }
 
 .board-head {
@@ -176,6 +177,7 @@
   min-width: 0;
   overflow: hidden;
   will-change: transform;
+  contain: layout style;
 }
 
 .board-head:hover {

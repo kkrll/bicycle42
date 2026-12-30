@@ -15,7 +15,7 @@
 // main hands the gesture here). Shift+1 fits everything, shift+0 is 100%, a frame's picture
 // double-clicked fits that frame. A frame's name makes it the page under review again and
 // closes the board; Esc, the board's key again (mod+shift+B) or Close closes it as it was.
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { keyOf } from "../shared/keys"
 import { BOARD_DESKTOP, BOARD_LIVE, BOARD_SHOW, BOARD_THEMES, BOARD_WIDTHS, frameSize, type BoardPaneState, type BoardShow, type Rect, type Shortcut } from "../shared/types"
@@ -52,6 +52,12 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
   const [size, setSize] = createSignal({ width: 0, height: 0 })
   const [cam, setCam] = createSignal<Camera>({ x: 0, y: 0, zoom: 0.3 })
   const [moving, setMoving] = createSignal(false)
+  /** Header width follows the zoom settled at rest so active zoom ticks stay compositor-only. */
+  const [settledZoom, setSettledZoom] = createSignal(0.3)
+  createEffect(() => {
+    if (moving()) return
+    setSettledZoom(cam().zoom)
+  })
   onMount(() => {
     const watch = new ResizeObserver(() => setSize({ width: room.clientWidth, height: room.clientHeight }))
     watch.observe(room)
@@ -62,7 +68,31 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
   const hosts = () => new Set(props.panes.map((p) => where(p.url, true).split("/")[0])).size > 1
 
   // ── the camera ───────────────────────────────────────────────────────────────────────────────
-  const fitAll = () => setCam(fitCamera(layout().bounds, size()))
+  // Coalesce high-frequency pointermove and wheel camera deltas into one setCam per animation frame.
+  let pendingCam: Camera | null = null
+  let camFrame = 0
+  let roomOrigin: { x: number; y: number } | null = null
+  const cancelPendingCam = () => {
+    if (camFrame) {
+      cancelAnimationFrame(camFrame)
+      camFrame = 0
+    }
+    pendingCam = null
+    roomOrigin = null
+  }
+  const flushCam = () => {
+    camFrame = 0
+    roomOrigin = null
+    if (!pendingCam) return
+    const next = pendingCam
+    pendingCam = null
+    setCam(next)
+  }
+  const commitCam = (next: Camera) => {
+    cancelPendingCam()
+    setCam(next)
+  }
+  const fitAll = () => commitCam(fitCamera(layout().bounds, size()))
   /** The first row whole (what the board was opened for), as the board opens. */
   let placed = false
   createEffect(() => {
@@ -72,15 +102,15 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
     placed = true
     const first = props.panes.map((p, i) => [p, l.frames[i]!] as const).filter(([p]) => p.row === props.panes[0]!.row)
     const r = first.reduce<Rect | undefined>((a, [, b]) => (a ? union(a, b) : b), undefined)!
-    setCam(fitCamera({ ...r, y: r.y - 60, height: r.height + 60 }, s))
+    commitCam(fitCamera({ ...r, y: r.y - 60, height: r.height + 60 }, s))
   })
   const actual = () => {
     const s = size()
-    setCam((c) => zoomAt(c, 1, { x: s.width / 2, y: s.height / 2 }))
+    commitCam(zoomAt(pendingCam ?? cam(), 1, { x: s.width / 2, y: s.height / 2 }))
   }
   const fitFrame = (i: number) => {
     const f = layout().frames[i]
-    if (f) setCam(fitCamera({ ...f, y: f.y - 30, height: f.height + 30 }, size(), 24, 1))
+    if (f) commitCam(fitCamera({ ...f, y: f.y - 30, height: f.height + 30 }, size(), 24, 1))
   }
 
   // ── moving and at rest ───────────────────────────────────────────────────────────────────────
@@ -92,11 +122,20 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
       report(true)
     }
     clearTimeout(rest)
-    rest = window.setTimeout(() => setMoving(false), REST_MS)
+    rest = window.setTimeout(() => {
+      batch(() => {
+        if (pendingCam) {
+          cancelAnimationFrame(camFrame)
+          flushCam()
+        }
+        setMoving(false)
+      })
+    }, REST_MS)
   }
   const move = (to: (c: Camera) => Camera) => {
     stir()
-    setCam(to)
+    pendingCam = to(pendingCam ?? cam())
+    if (!camFrame) camFrame = requestAnimationFrame(flushCam)
   }
 
   // Pan: a drag on the canvas.
@@ -126,8 +165,8 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
   // or mod+wheel, about the pointer.
   const wheel = (e: WheelEvent) => {
     e.preventDefault()
-    const at = room.getBoundingClientRect()
     if (e.ctrlKey || e.metaKey) {
+      const at = roomOrigin ?? (roomOrigin = room.getBoundingClientRect())
       const d = Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY))
       move((c) => zoomAt(c, c.zoom * Math.exp(-d * 0.01), { x: e.clientX - at.x, y: e.clientY - at.y }))
       return
@@ -188,13 +227,13 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
     act("setBoardBounds", { board: props.id, moving: hold, live })
   }
   createEffect(() => {
+    // Hiding must not wait a frame: whatever needs the room is already on screen.
+    if (props.hidden) return void report(true)
+    if (moving()) return
     layout()
     size()
-    const still = !moving()
     cam()
-    // Hiding must not wait a frame: whatever needs the room is already on screen.
-    if (props.hidden) report(true)
-    else if (still && !frame) frame = requestAnimationFrame(() => report())
+    if (!frame) frame = requestAnimationFrame(() => report())
   })
   onMount(() => {
     const moved = () => void (frame || (frame = requestAnimationFrame(() => report())))
@@ -203,6 +242,7 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
     onCleanup(() => {
       window.removeEventListener("resize", moved)
       cancelAnimationFrame(frame)
+      cancelPendingCam()
       clearTimeout(rest)
     })
   })
@@ -361,11 +401,15 @@ export function Board(props: { id: string; panes: BoardPaneState[]; show?: Board
           {(pane, i) => (
             <Show when={layout().frames[i()]}>
               {(f) => {
-                const s = () => onScreen(f(), cam())
+                const pos = () => {
+                  const s = onScreen(f(), cam())
+                  return `translate(${s.x}px, ${s.y - HEAD}px)`
+                }
+                const headWidth = () => `${Math.max(48, f().width * settledZoom())}px`
                 return (
                   <button
                     class="board-head"
-                    style={{ transform: `translate(${s().x}px, ${s().y - HEAD}px)`, width: `${Math.max(48, s().width)}px` }}
+                    style={{ transform: pos(), width: headWidth() }}
                     title={`Open ${pane.label} on its own: ${pane.url}`}
                     onClick={() => act("closeBoard", pane.id)}
                   >

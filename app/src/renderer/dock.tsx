@@ -13,13 +13,14 @@
 // this phone" (PhoneAside, facts-pane.tsx): a pane of the window's that is no mode's dock. In Edit
 // and Motion the column is the mode's dock and nothing else (and the page's facts are not worked
 // out). A desktop's page has no column and no facts pane.
-import { Show, type Component } from "solid-js"
+import { Show, Suspense, lazy, type Component } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { Dock } from "../shared/types"
-import { CanvasDock } from "./canvas-dock"
-import { FactsPane } from "./facts-pane"
-import { MotionDock } from "./motion-dock"
 import { state } from "./store"
+
+const CanvasDock = lazy(() => import("./canvas-dock").then((m) => ({ default: m.CanvasDock })))
+const FactsPane = lazy(() => import("./facts-pane").then((m) => ({ default: m.FactsPane })))
+const MotionDock = lazy(() => import("./motion-dock").then((m) => ({ default: m.MotionDock })))
 
 /** The component of each dock the window can draw. One that is not here yet is the overlay's. */
 const DOCKS: Partial<Record<Dock, Component>> = {
@@ -40,7 +41,11 @@ export function DockRegion(props: { dock: Dock }) {
   return (
     <section class="dock" data-dock={props.dock} aria-label={NAME[props.dock]}>
       <Show when={DOCKS[props.dock]} fallback={<p class="dock-empty">{NAME[props.dock]}</p>}>
-        {(dock) => <Dynamic component={dock()} />}
+        {(dock) => (
+          <Suspense>
+            <Dynamic component={dock()} />
+          </Suspense>
+        )}
       </Show>
     </section>
   )
@@ -51,7 +56,9 @@ export function DockRegion(props: { dock: Dock }) {
 export function PhoneAside() {
   return (
     <Show when={state.review.docks.includes("facts")} fallback={<section class="dock" aria-label="This page on this phone" />}>
-      <FactsPane />
+      <Suspense fallback={<section class="dock" aria-label="This page on this phone" />}>
+        <FactsPane />
+      </Suspense>
     </Show>
   )
 }

@@ -7,21 +7,22 @@
 //   · no page is open yet, or the connect screen is up
 //   · the settings dialog is open
 //   · the panel is being resized (the native view would swallow the drag)
-import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Suspense, Switch, batch, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
 import { PHONES, phoneOf, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
 import { isKey } from "../shared/keys"
 import { sizeOf } from "../shared/wire"
 import { zedButton, openSelectionInZed, choosingSource, ZedPicker } from "./zed"
 import { DockRegion, PhoneAside, dockShown } from "./dock"
-import { DsSpace } from "./ds-space"
-import { Board } from "./board"
 import { copyText } from "./copy"
 import { CAPTURES, ConnectScreen, ModelScreen, ServerButton, SettingsDialog, SetupSteps, firstRunConnecting } from "./connect"
 import { Icon, Kbd, type IconName } from "./icons"
 import { frameOf } from "./phone"
 import { StatusStrip, surroundOf } from "./phone-frame"
-import { KeysSheet } from "./keys-sheet"
 import { Switcher } from "./switcher"
+
+const DsSpace = lazy(() => import("./ds-space").then((m) => ({ default: m.DsSpace })))
+const Board = lazy(() => import("./board").then((m) => ({ default: m.Board })))
+const KeysSheet = lazy(() => import("./keys-sheet").then((m) => ({ default: m.KeysSheet })))
 import { TakesRow, takeBeingRead } from "./takes"
 import { Panel, RepoScreen, countNotes, countWords, shortWords } from "./panel"
 import {
@@ -1378,11 +1379,17 @@ export function App() {
           style={{ "--dock-height": `${dockHeight()}px`, "--dock-width": columnWidth() === undefined ? undefined : `${columnWidth()}px` }}
         >
         <Show when={ds()}>
-          <DsSpace />
+          <Suspense>
+            <DsSpace />
+          </Suspense>
         </Show>
         {/* Keyed on the board's id: one opened over another is a new canvas (its camera, its pictures). */}
         <Show when={state.board?.id} keyed>
-          {(id) => <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} compare={state.board?.compare} hidden={setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || pageCovered()} />}
+          {(id) => (
+            <Suspense>
+              <Board id={id} panes={state.board?.panes ?? []} show={state.board?.show} compare={state.board?.compare} hidden={setup() || settings() || settingsLeaving() || keysOpen() || choosingSource() || !!switcherOpen() || resizing() || pageCovered()} />
+            </Suspense>
+          )}
         </Show>
         {/* A phone's page has a column of its own: in the middle of it, with air around, and
             which phone it is above it. (A desktop's page is the stage's own child: the wrapper
@@ -1567,7 +1574,9 @@ export function App() {
         <RepoScreen />
       </Show>
       <Show when={keysOpen()}>
-        <KeysSheet onClose={() => setKeysOpen(false)} />
+        <Suspense>
+          <KeysSheet onClose={() => setKeysOpen(false)} />
+        </Suspense>
       </Show>
       <Show when={settings() || settingsLeaving()}>
         <SettingsDialog onClose={closeSettings} />
