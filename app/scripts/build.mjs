@@ -5,7 +5,7 @@
 //   preload.cjs   the bridge into the app window      (esbuild, src/preload.ts)
 //   board-preload.cjs  the board's panes' preload (src/board-preload.ts): their scroll only
 //   page-preload.cjs  the isolated bridge for the page under review (src/page-preload.ts)
-//   page-overlay.js   the review layer for the top frame and admitted srcdoc frames
+//   page-overlay.js   the review layer for the top frame and admitted srcdoc frames, minified
 //   renderer/     the app window's UI                 (vite + solid, src/renderer)
 //   ext-worker-preload.cjs, ext-page-preload.cjs  what Figma's and Paper's extensions are
 //                 given of a browser (src/ext-*.ts, see src/main/extensions.ts)
@@ -49,7 +49,7 @@ const node = {
 const pageOverlay = {
   name: "page-overlay",
   setup(b) {
-    b.onStart(() => fs.writeFileSync(path.join(dist, "page-overlay.js"), buildOverlay()))
+    b.onStart(() => fs.writeFileSync(path.join(dist, "page-overlay.js"), buildOverlay("", { minify: true })))
     b.onResolve({ filter: /^b42:page-overlay$/ }, () => ({ path: "page-overlay", namespace: "b42" }))
     b.onLoad({ filter: /.*/, namespace: "b42" }, () => ({
       contents: `export function lookup() {\n${buildLookup()}\n}\n`,

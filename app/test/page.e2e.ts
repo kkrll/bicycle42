@@ -492,29 +492,24 @@ async function main() {
   page.load(moved)
   await until(() => !page.state().loading && !page.state().error && wc.getURL() === moved)
   {
-    // The check above wins or loses this by timing: whether the good load starts before
-    // Chromium's error page for the failed one has finished loading. Then the error page's frame,
-    // replaced, reports its own load as aborted (-3, chrome-error://chromewebdata/) as the main
-    // frame after the good page has committed, and that must not become the error over the good
-    // page. Started from did-fail-load itself the good load is as early as it can be, and it
-    // usually wins: a few tries make sure the case is met, and each try must end without an error.
-    const stale: string[] = []
-    const watch = (_e: unknown, code: number, _d: string, failed: string) => void (code === -3 && failed.startsWith("chrome-error:") && stale.push(failed))
-    wc.on("did-fail-load", watch)
+    // Chromium's error page for the failed load is a frame of its own. Replaced by the good page
+    // while it still loads, it reports its own load as aborted (-3, chrome-error://chromewebdata/)
+    // as the main frame after the good page has committed, and that must not become the error over
+    // the good page. The good load starts from did-fail-load itself, as early as it can be.
+    // (That page met this each time while it waited for the overlay's code. It is done in a few ms
+    // now, before it can be replaced: so the late report is given here, as Electron gave it.)
     const wrong: string[] = []
-    let tries = 0
-    while (tries < 8 && (tries < 2 || !stale.length)) {
-      tries++
+    for (let tries = 1; tries <= 2; tries++) {
       const ready = count("ready")
       wc.once("did-fail-load", () => page.load(moved))
       page.load(first)
       await until(() => !page.state().loading && wc.getURL() === moved && count("ready") > ready)
       if (wc.getURL() !== moved || count("ready") === ready) wrong.push(`try ${tries}: did not load (${wc.getURL()})`)
       if (page.state().error !== undefined) wrong.push(`try ${tries}: ${page.state().error}`)
+      wc.emit("did-fail-load", {}, -3, "", "chrome-error://chromewebdata/", true, wc.mainFrame.processId, wc.mainFrame.routingId)
+      if (page.state().error !== undefined) wrong.push(`try ${tries}, the late report: ${page.state().error}`)
     }
-    wc.off("did-fail-load", watch)
-    console.log(`  (${stale.length} of ${tries} tries had the error page's frame report its aborted load)`)
-    check("a good load started as the error page is drawn loads, with no error", !wrong.length && page.state().url === moved && stale.length > 0, `${stale.length} of ${tries}${wrong.length ? `; ${wrong.join("; ")}` : ""}`)
+    check("a good load started as the error page is drawn loads, with no error", !wrong.length && page.state().url === moved, wrong.join("; "))
   }
   await until(() => inOverlay("!!window.__b42"), 2000)
 
@@ -1956,6 +1951,61 @@ async function main() {
     heldWatch.close()
     fs.rmSync(saved, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     fs.rmSync(held, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+
+  // ── the overlay comes when it comes: the page does not wait for it ─────────────────────────
+  // Main's answer held back until the page has long loaded: what the overlay promises holds all the
+  // same (its place ahead of the page's listeners, what the host said meanwhile, an agent's command).
+  {
+    const site = http.createServer((_req, res) => {
+      res.setHeader("content-type", "text/html")
+      res.end(`<!doctype html><script>
+        heard = []
+        for (const t of ["keydown", "keypress", "input", "keyup", "mousemove", "pointermove"]) window.addEventListener(t, (e) => heard.push(t), true)
+      </script><p id="p" style="margin:100px">A paragraph to press.</p>`)
+    })
+    await new Promise<void>((done) => site.listen(0, "127.0.0.1", done))
+    const said: PageMessage[] = []
+    const slow = await createPage(win, {
+      preload: path.join(__dirname, "../page-preload.cjs"),
+      partition: "page-e2e-slow-overlay",
+      onMessage: (msg) => void said.push(msg),
+      onChange: () => {},
+      onShortcut: () => {},
+      log: () => {},
+    })
+    const swc = slow.view.webContents
+    const sjs = (code: string) => swc.executeJavaScript(code)
+    slow.setBounds({ x: 0, y: 0, width: 800, height: 600 })
+    let give!: () => void
+    const held = new Promise<void>((done) => (give = done))
+    swc.ipc.removeHandler("b42:overlay-code")
+    swc.ipc.handle("b42:overlay-code", async () => (await held, fs.readFileSync(path.join(__dirname, "../page-overlay.js"), "utf8")))
+    slow.load(`http://127.0.0.1:${(site.address() as { port: number }).port}/`)
+    await until(() => !slow.state().loading && swc.getURL().startsWith("http"))
+    check("a page loads whole while the overlay's code is still on its way", (await sjs("document.readyState")) === "complete" && said.length === 0 && (await swc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: "typeof window.__b42" }])) === "undefined")
+    // (No "state" is sent on "ready" here: review is on only if these two waited, in their order.)
+    slow.send({ type: "enabled", enabled: false })
+    slow.send({ type: "enabled", enabled: true })
+    const groups = slow.variantCommand!({ op: "groups" }).then((r) => JSON.stringify(r), String)
+    await sleep(50)
+    give()
+    await until(() => said.some((m) => m.type === "ready"))
+    check("what the host said before the overlay was there reaches it, in order", (await until(() => sjs("document.documentElement.hasAttribute('data-b42-review')"), 2000)) === true && said.filter((m) => m.type === "ready").length === 1)
+    check("an agent's command sent before the overlay was there is answered by it", (await groups) === "[]", await groups)
+    swc.debugger.attach("1.3")
+    await swc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
+    const at = (await sjs("(() => { const r = p.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 5 } })()")) as { x: number; y: number }
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await swc.debugger.sendCommand("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 })
+    await until(() => sjs(`${shadow}.activeElement?.localName === "textarea"`), 2000)
+    await sjs("heard.length = 0")
+    await swc.debugger.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "x", code: "KeyX", windowsVirtualKeyCode: 88, text: "x" })
+    await swc.debugger.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", key: "x", code: "KeyX", windowsVirtualKeyCode: 88 })
+    const typed = String(await sjs(`${shadow}.querySelector("textarea").value`))
+    const heard = String(await sjs("heard.join()"))
+    check("…and a page that listened at the window long before it hears no key typed in a note", typed === "x" && heard === "", `${typed} | ${heard}`)
+    slow.dispose()
+    site.close()
   }
 
   // ── the page's renderer dies ───────────────────────────────────────────────────────────────

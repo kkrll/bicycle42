@@ -1,6 +1,6 @@
 // The page under review: one WebContentsView inside the app window, with the overlay injected.
 //
-// The preload starts the overlay (dist/page-overlay.js) before the top document's own scripts.
+// The preload starts the overlay (dist/page-overlay.js) as the top document begins to load.
 // It also starts it in admitted opaque srcdoc previews. It runs in the preload's script
 // world (WORLD), which is the page's DOM but not the page's scripts: they can't see the overlay's
 // globals or its way back to the app, window.__review, which sends over IPC. A debugger is
@@ -285,6 +285,8 @@ const TWO_FRAMES = `new Promise((done) => { setTimeout(done, 300); requestAnimat
 
 /** The preload's question at a document's start: is this page shown as a phone's? (Answered at once.) */
 const IS_PHONE = "b42:is-phone"
+/** The preload's other question, which the document does not wait on: the overlay's code. */
+const OVERLAY_CODE = "b42:overlay-code"
 
 const EMPTY = `<!doctype html><meta charset=utf-8><style>
 html{height:100%;background:#f1eadf;color:#0a0a0a;font:14px/1.5 system-ui,sans-serif}
@@ -821,24 +823,34 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   // desktop's (setDevice says so on the same channel). It has to know at once: asked and
   // answered in one go, the one such question in the app.
   // (Answered whatever view asks: a renderer waits on the answer, a view being closed too.)
-  // Include the packaged overlay in the existing startup reply. Each view's
-  // srcdoc previews share that version until the next top-level navigation.
+  // The page's thread stands still for it, so it is this one word: the overlay, hundreds of
+  // kilobytes, is asked for apart and comes when it comes.
   each((w) => {
-    let code = ""
+    const top = (event: { senderFrame: unknown }) => w === wc && event.senderFrame === w.mainFrame
     w.ipc.on(IS_PHONE, (event) => {
-      event.returnValue = w === wc && event.senderFrame === w.mainFrame ? startup() : null
+      event.returnValue = top(event) ? { phone: device === "phone" } : null
     })
-    function startup() {
-      if (!code || !app.isPackaged) {
-        try {
-          code = fs.readFileSync(path.join(path.dirname(opts.preload), "page-overlay.js"), "utf8")
-        } catch (err) {
-          // (the phone's answer still goes: it needs no overlay)
-          code = ""
-          log("error", "page: the overlay bundle could not be read", { error: String(err) })
+    // Each view's srcdoc previews share the version its top document got, until the next
+    // top-level navigation.
+    let code = ""
+    let readAt = 0 // the file's mtimeMs when `code` was read
+    w.ipc.handle(OVERLAY_CODE, (event) => (top(event) ? overlayCode() : ""))
+    function overlayCode() {
+      if (code && app.isPackaged) return code
+      const file = path.join(path.dirname(opts.preload), "page-overlay.js")
+      try {
+        // (A dev build may write it anew at any time. Asked before it is read: written in
+        // between, it is read once more the next time, and not kept half written.)
+        const { mtimeMs } = fs.statSync(file)
+        if (!code || mtimeMs !== readAt) {
+          code = fs.readFileSync(file, "utf8")
+          readAt = mtimeMs
         }
+      } catch (err) {
+        code = ""
+        log("error", "page: the overlay bundle could not be read", { error: String(err) })
       }
-      return { phone: device === "phone", code }
+      return code
     }
     relaySrcdoc(w, () => code)
   })
@@ -1485,7 +1497,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       // Only a fixed function in the isolated overlay world receives the JSON data.
       // Chromium rejects a thrown exception with a generic execution error.
       // Carry the overlay's reason back so the agent can correct its request.
-      const code = `(() => {
+      // (A document that has only just begun may not have the overlay yet: the preload says when.)
+      const code = `(async () => {
+        if (!window.__b42) await window.__b42Started
         try { return { result: window.__b42.variantCommand(${JSON.stringify(command)}) } }
         catch (error) { return { error: String(error.message || error) } }
       })()`

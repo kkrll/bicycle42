@@ -6,7 +6,9 @@
 // same as it always was, window.__review(json), defined in this world only; the app's messages
 // come in over IPC and go to window.__b42.receive.
 //
-// Main supplies the installed bundle only to the top frame and admitted emails.
+// Main supplies the installed bundle only to the top frame and admitted emails, and the page does
+// not wait for it: its scripts may run first. What has to be ahead of them is put in here at once
+// (the lookup, and the overlay's places in line: firstInLine).
 // The sandboxed preload cannot read files, and has no page-facing script API.
 import { contextBridge, ipcRenderer, webFrame } from "electron"
 import { joinSrcdoc, routeSrcdocs } from "./srcdoc-preload"
@@ -18,6 +20,33 @@ const FROM_OVERLAY = "b42:overlay-says"
 const TO_OVERLAY = "b42:host-says"
 /** Asked at once, before the page's first script: is this document shown as a phone's? */
 const IS_PHONE = "b42:is-phone"
+/** Asked for as the document begins, and not waited on: the overlay's code. */
+const OVERLAY_CODE = "b42:overlay-code"
+
+/** The events the overlay has to hear at the window before any listener of the page's: those it
+ *  listens to as its script starts, not when it mounts (TYPED_IN_OURS in overlay/src/input.js, KEPT
+ *  in hover.js, and the answers of the lookup in page.js and motion/source.js). */
+const FIRST = [
+  "keydown", "keyup", "keypress", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend",
+  "pointermove", "pointerover", "pointerout", "pointerenter", "pointerleave", "mousemove", "mouseover", "mouseout", "mouseenter", "mouseleave",
+  "b42:component-is", "b42:from-is",
+]
+/** Holds the overlay's places in line. Listeners of one target are called in the order they were
+ *  added, whichever script world added them: so ours are added now, before the page's first
+ *  script, and the first listener the overlay adds for each event is called from the one here.
+ *  Its later ones (mount) are added as ever. Returns what ends the taking: places no one took
+ *  stay empty. */
+function firstInLine() {
+  const taken = new Map<string, EventListener>()
+  const add = window.addEventListener
+  for (const type of FIRST) add.call(window, type, (e) => taken.get(type)?.call(window, e), { capture: true, passive: false })
+  // (This world's own window object: the page's is another, and its addEventListener is not touched.)
+  window.addEventListener = (type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    if (typeof fn === "function" && FIRST.includes(type) && !taken.has(type)) taken.set(type, fn)
+    else add.call(window, type, fn, opts)
+  }
+  return () => void delete (window as Partial<Window>).addEventListener
+}
 
 // Only code from main, always in Electron's isolated preload world (WORLD in page.ts).
 // No code (a view being closed, or the bundle missing: main logs that) starts nothing.
@@ -41,6 +70,8 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
   // (main/page.ts says how). Once it is a phone's the rule changes nothing, and it goes, so the
   // page's own rules for its scrollbar count as they did.
   const startup = ipcRenderer.sendSync(IS_PHONE)
+  const code: Promise<string> = ipcRenderer.invoke(OVERLAY_CODE)
+  const placesTaken = firstInLine()
   try {
     if (startup?.phone === true) {
       const rule = webFrame.insertCSS("html::-webkit-scrollbar { width: 0; height: 0 }")
@@ -58,14 +89,33 @@ if (window === window.top && !/^(data|about):$/.test(location.protocol)) {
   }
   const router = routeSrcdocs((json) => ipcRenderer.send(FROM_OVERLAY, json))
   Object.defineProperty(window, "__review", { value: router.outgoing })
-  ipcRenderer.on(TO_OVERLAY, (_event, msg: string) => router.incoming(msg))
-  void overlay(startup?.code).then(() => {
-    const api = window.__b42
-    if (!api) return
-    api.onPagePress = router.focusPage
-    const busy = api.busy
-    api.busy = (action) => busy(action) || router.busy()
-  })
+  // What the host says before the overlay is there waits for it, in order.
+  let waiting: string[] | null = []
+  ipcRenderer.on(TO_OVERLAY, (_event, msg: string) => void (waiting ? waiting.push(msg) : router.incoming(msg)))
+  const started = code
+    .catch((err) => void console.error("[b42] main did not give the overlay", err))
+    .then((text) => overlay(text ?? ""))
+    .then(() => {
+      placesTaken()
+      const api = window.__b42
+      if (api) {
+        api.onPagePress = router.focusPage
+        const busy = api.busy
+        api.busy = (action) => busy(action) || router.busy()
+      }
+      // (With no overlay too: the emails hear the host all the same.)
+      const queued = waiting ?? []
+      waiting = null
+      for (const msg of queued) {
+        try {
+          router.incoming(msg)
+        } catch (err) {
+          console.error("[b42] a message from main failed", err)
+        }
+      }
+    })
+  // For main, which may ask something of a document that has only just begun (variantCommand).
+  Object.defineProperty(window, "__b42Started", { value: started })
 } else if (window !== window.top && location.href === "about:srcdoc" && window.origin === "null") {
   joinSrcdoc(overlay)
 }
