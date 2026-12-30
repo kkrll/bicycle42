@@ -28,6 +28,7 @@ import { remoteVariantBridge } from "./remote-mcp"
 import { variantBridge } from "./variant-bridge"
 import { createVariantTimings } from "./variant-timing"
 import crypto from "node:crypto"
+import fs from "node:fs"
 import path from "node:path"
 import { notePrompt, noteWords, TEMPLATES } from "../../../overlay/prompt.js"
 import { createAcp, needsSignIn, type Acp, type AcpOptions, type Transport } from "./acp"
@@ -82,7 +83,7 @@ import { noteImages, notePicture, type Frame } from "./images"
 import { isPlaceholder, placeholderTitle, titleFrom } from "./naming"
 import { parseNote } from "./chat-items"
 import type { HeldDownload, Page, PageMessage } from "./page"
-import { createReview, imageUri, pageNote, type PageNote, type Review } from "./review"
+import { REVIEW_VERSION, createReview, imageUri, pageNote, type PageNote, type Review } from "./review"
 import { createOutbox, type Outgoing } from "./outbox"
 import { createShots } from "./shots"
 import { createTurnPictures, samePage, settledCapture } from "./turn-pictures"
@@ -465,6 +466,61 @@ export function createCore(host: Host): Core {
     blocked = { url, error, again }
     page?.load("")
     push()
+  }
+
+  /** Set by `dispose`: what still waits to run in the background does not start. */
+  let disposed = false
+
+  /** Every note there is on disk, of every agent: the review files, read off the main thread and
+   *  left as they are (store.ts reads the ones that are opened). Not those of the servers put
+   *  aside (`retired`), which nothing reaches, nor of files moved aside. Undefined when that can't
+   *  be said for sure: a file that can't be read, or from a newer version. */
+  async function savedNotes(): Promise<{ id: string; status?: unknown }[] | undefined> {
+    if (store.readOnly) return undefined
+    const { prefix, servers, retired } = store.settings()
+    const spacePrefix = (x: { space?: unknown }) => (x.space as { prefix?: string } | undefined)?.prefix
+    const live = new Set([prefix ?? "", ...(servers ?? []).map(spacePrefix)])
+    const aside = new Set((retired ?? []).map(spacePrefix).filter((x) => x !== undefined && !live.has(x)))
+    const dir = path.join(host.dataDir, "reviews")
+    const out: { id: string; status?: unknown }[] = []
+    try {
+      for (const f of await fs.promises.readdir(dir).catch((err) => (err.code === "ENOENT" ? [] : Promise.reject(err)))) {
+        if (!f.endsWith(".json")) continue
+        // The key it was saved under (reviewKey): an agent's prefix, if it has one, and the place.
+        if (aside.has(/^(?:srv_|r)[0-9a-z]+~/.exec(decodeURIComponent(f))?.[0] ?? "")) continue
+        const text = await fs.promises.readFile(path.join(dir, f), "utf8")
+        let data: { version?: unknown; notes?: unknown } | null
+        try {
+          data = JSON.parse(text)
+        } catch {
+          // Its notes are lost to the app: opened, it is moved aside.
+          continue
+        }
+        if (typeof data?.version === "number" && data.version > REVIEW_VERSION) return undefined
+        for (const n of Array.isArray(data?.notes) ? data.notes : []) if (typeof n?.id === "string") out.push(n)
+      }
+      return out
+    } catch (err) {
+      log("warn", "can't read every saved note; only what is old is cleaned up", say(err))
+      return undefined
+    }
+  }
+
+  /** Removes the notes' pictures and what they send once they are a week old (SHOT_KEEP_DAYS), and
+   *  what is of no note any more. In the background, a file at a time. A note still to be sent, or
+   *  with the agent, keeps what it sends. */
+  async function sweepFiles() {
+    // A note made from here on is not among those collected: its files are newer than this. (A
+    // second to spare, for file times that lag the clock.)
+    const now = Date.now() - 1000
+    const saved = await savedNotes()
+    if (disposed) return
+    const loaded = [...sites.values()].flatMap((s) => s.review.rows())
+    const all = [...(saved ?? []), ...loaded]
+    const known = saved && new Set([...all.map((n) => n.id), ...outbox.keys()])
+    const waiting = new Set([...all.filter((n) => n.status !== "done" && n.status !== "failed").map((n) => n.id), ...outbox.keys()])
+    const [shots, sent] = await Promise.all([noteShots.sweep({ keepIds: known, now }), outboxFiles.sweep({ keepIds: waiting, knownIds: known, now })])
+    if (shots.removedFiles || shots.removedTurns || sent.removed) log("info", "old pictures of notes were removed", { ...shots, removedSent: sent.removed, freedBytes: shots.freedBytes + sent.freedBytes })
   }
 
   /** The conversation's pictures, served to the window by address (pictures.ts). A note's own
@@ -3238,8 +3294,13 @@ export function createCore(host: Host): Core {
       return typeof id === "string" ? (board?.picture(id) ?? null) : null
     },
 
-    turnPictures(id) {
-      return typeof id === "string" && site?.review.note(id)?.compare ? noteShots.read(id, "page") : {}
+    async turnPictures(id) {
+      const s = site
+      if (typeof id !== "string" || !s?.review.note(id)?.compare) return {}
+      const got = await noteShots.read(id, "page")
+      // Gone since (a week old): nothing to compare, and no button that says there is.
+      if (!(got.before && got.after) && s.review.mark(id, { compare: undefined })) changed(s)
+      return got
     },
 
     setPageBounds(bounds) {
@@ -3403,8 +3464,12 @@ export function createCore(host: Host): Core {
       if (typeof id === "string") (void noteShots.drop(id), void outboxFiles.drop(id))
       changed(site)
     },
-    notePictures(id) {
-      return typeof id === "string" && site?.review.note(id)?.pictures ? noteShots.read(id) : {}
+    async notePictures(id) {
+      const s = site
+      if (typeof id !== "string" || !s?.review.note(id)?.pictures) return {}
+      const got = await noteShots.read(id)
+      if (!got.before && !got.after && s.review.mark(id, { pictures: undefined })) changed(s)
+      return got
     },
     async noteDiff(id) {
       const s = site
@@ -3886,6 +3951,16 @@ export function createCore(host: Host): Core {
       // The agent says so too (sessionGone); by then the site has moved on, so that it goes to
       // the conversation before this one and not to a new one.
       for (const s of sitesOf(id)) if (s.review.gone(id)) changed(s)
+      // Its notes stay in the list, without their pictures. (What one sends is still in memory, if
+      // it was sent in this run: Retry has it until the app quits.)
+      for (const s of sites.values()) {
+        for (const { id: note } of s.review.rows()) {
+          if (s.review.note(note)?.session !== id) continue
+          void noteShots.drop(note)
+          void outboxFiles.drop(note)
+          if (s.review.mark(note, { pictures: undefined, compare: undefined })) changed(s)
+        }
+      }
       const open = session?.id === id
       if (open) await leave(id)
       sessions = sessions.filter((x) => x.id !== id)
@@ -4063,6 +4138,7 @@ export function createCore(host: Host): Core {
       sittingTimer = setInterval(() => void today(), 5 * 60_000)
       sittingTimer.unref?.()
       void reconnectSaved()
+      void sweepFiles().catch((err) => log("warn", "can't clean up old pictures of notes", say(err)))
       void takes.cleanStale().catch((err) => log("warn", "can't remove takes left from before", say(err)))
       if (store.readOnly)
         host.dialog({
@@ -4072,6 +4148,7 @@ export function createCore(host: Host): Core {
         })
     },
     dispose() {
+      disposed = true
       clearInterval(sittingTimer)
       closeBoardNow()
       unlisten?.()

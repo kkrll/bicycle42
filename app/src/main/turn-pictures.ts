@@ -26,6 +26,8 @@ export const pictureTiming = {
   settle: 700,
 }
 const AFTER_TRIES = 40
+/** The widest a turn's picture is kept, image px: a retina page is twice what a window shows. */
+const TURN_WIDEST = 1440
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -111,7 +113,7 @@ export function createTurnPictures(deps: {
       const where = await p.scrolled()
       const scroll: [number, number] = where ? [where.x, where.y] : [0, 0]
       const got = await captureNow(p, frame)
-      return got && { uri: jpeg(got.frame), scroll, width: got.width, url: p.state().url }
+      return got && { uri: await turnJpeg(got.frame), scroll, width: got.width, url: p.state().url }
     } catch (err) {
       log("warn", "no picture of the page at a turn's edge", String(err))
       return undefined
@@ -127,7 +129,7 @@ export function createTurnPictures(deps: {
     const stillHere = () => page() === p && site() === s && !boardOpen() && samePage(p.state().url, before.url)
     try {
       const got = await settledCapture(p, frame, { scroll: before.scroll, width: before.width, stillHere })
-      return got && { ...before, uri: jpeg(got) }
+      return got && { ...before, uri: await turnJpeg(got) }
     } catch (err) {
       log("warn", "no picture of the page at a turn's edge", String(err))
       return undefined
@@ -171,4 +173,17 @@ export function createTurnPictures(deps: {
   }
 }
 
-const jpeg = (f: Frame) => `data:image/jpeg;base64,${f.toJPEG(82).toString("base64")}`
+/** Lets the event loop run before the next slow step (as images.ts: this is the main thread). */
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/** The picture as it is kept: at most TURN_WIDEST wide, its shape kept, never made larger. */
+export async function turnJpeg(f: Frame): Promise<string> {
+  const { width, height } = f.getSize()
+  let small = f
+  if (width > TURN_WIDEST) {
+    await tick()
+    small = f.resize({ width: TURN_WIDEST, height: Math.max(1, Math.round((height * TURN_WIDEST) / width)) })
+  }
+  await tick()
+  return `data:image/jpeg;base64,${small.toJPEG(82).toString("base64")}`
+}

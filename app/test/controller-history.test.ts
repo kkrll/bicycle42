@@ -2,6 +2,7 @@
 // repo, the docks the window draws, and the app's own file history (snapshots.ts). The harness, and
 // what it stands in for: controller-harness.ts.
 import assert from "node:assert/strict"
+import crypto from "node:crypto"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
@@ -235,6 +236,91 @@ test("a turn's note keeps the whole page from when the turn began and from once 
     // Gone with the note.
     await h.cmd("removeNote", a)
     assert.deepEqual(await h.cmd("turnPictures", a), {})
+  } finally {
+    await t.close()
+  }
+})
+
+/** Files as an earlier run left them in `sub`, `days` ago, by the note's id and what follows its hash. */
+function leave(dir: string, sub: "shots" | "outbox", files: Array<[id: string, rest: string, days: number]>) {
+  fs.mkdirSync(path.join(dir, sub), { recursive: true })
+  for (const [id, rest, days] of files) {
+    const at = path.join(dir, sub, crypto.createHash("sha1").update(id).digest("hex") + rest)
+    fs.writeFileSync(at, sub === "outbox" ? JSON.stringify({ text: id, files: [] }) : id)
+    const then = new Date(Date.now() - days * 86_400_000)
+    fs.utimesSync(at, then, then)
+  }
+}
+const isThere = (dir: string, sub: string, id: string, rest: string) => fs.existsSync(path.join(dir, sub, crypto.createHash("sha1").update(id).digest("hex") + rest))
+
+test("at start, pictures and unsent notes a week old go, and those of notes that are no more; every other note's stay, and one that lost its pictures stops offering them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-ctl-"))
+  const note = (id: string, n: number, more: object = {}) => ({ id, n, text: id, status: "done", lane: "main", anchor: {}, pictures: "before", ...more })
+  leave(dir, "shots", [["old", "-before.jpg", 8], ["new", "-before.jpg", 6], ["elsewhere", "-before.jpg", 6], ["removed", "-before.jpg", 1], ["retired", "-before.jpg", 1]])
+  leave(dir, "outbox", [["waiting", ".json", 30], ["failed", ".json", 6], ["failed long ago", ".json", 8], ["removed", ".json", 1]])
+  const work = folder("sweep")
+  const h = await boot({
+    dir,
+    settings: { version: 1, folder: work, lastUrl: `${SITE}/`, sites: { [SITE]: { directory: work } }, prefix: "", retired: [{ url: "http://box.example", space: { sites: {}, prefix: "srv_x~" } }] },
+    reviews: {
+      [SITE]: { version: 1, notes: [note("old", 1, { compare: true }), note("new", 2)] },
+      // Another agent's, not opened in this run, and one of a server no longer used.
+      "srv_b~http://other.test": { version: 1, notes: [note("elsewhere", 1), note("waiting", 2, { status: "queued", held: true }), note("failed", 3, { status: "failed" }), note("failed long ago", 4, { status: "failed" })] },
+      "srv_x~http://other.test": { version: 1, notes: [note("retired", 1)] },
+    },
+  })
+  try {
+    await until(() => ["old", "removed", "retired"].every((id) => !isThere(dir, "shots", id, "-before.jpg")) && ["failed long ago", "removed"].every((id) => !isThere(dir, "outbox", id, ".json")))
+    await h.core.dispose()
+    for (const id of ["new", "elsewhere"]) assert.ok(isThere(dir, "shots", id, "-before.jpg"), id)
+    for (const id of ["waiting", "failed"]) assert.ok(isThere(dir, "outbox", id, ".json"), id)
+
+    await h.relaunch()
+    await h.ready(work)
+    const row = (id: string) => h.snap().review.notes.find((r) => r.id === id)!
+    assert.deepEqual([row("old").pictures, row("old").compare], ["before", true])
+    assert.deepEqual([await h.cmd("notePictures", "old"), await h.cmd("turnPictures", "old")], [{}, {}])
+    await until(() => !row("old").pictures && !row("old").compare)
+    assert.ok(((await h.cmd("notePictures", "new")) as { before?: string }).before)
+    assert.equal(row("new").pictures, "before")
+  } finally {
+    await h.close()
+  }
+})
+
+test("a review that can't be told from a newer version's: nothing is taken for a lost note's, only what is old goes", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-ctl-"))
+  leave(dir, "shots", [["old", "-before.jpg", 8], ["theirs", "-before.jpg", 1]])
+  const h = await boot({ dir, settings: { version: 1 }, reviews: { "http://other.test": { version: 99, list: ["theirs"] } } })
+  try {
+    await until(() => !isThere(dir, "shots", "old", "-before.jpg"))
+    await h.core.dispose()
+    assert.ok(isThere(dir, "shots", "theirs", "-before.jpg"))
+  } finally {
+    await h.close()
+  }
+})
+
+test("deleting a conversation removes its notes' pictures and what they sent; the notes stay, without them, and another conversation's keep theirs", async () => {
+  const t = await historyOf()
+  const { h } = t
+  try {
+    h.page.capture = () => shot("page")
+    h.page.viewport = { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }
+    const row = (id: string) => h.snap().review.notes.find((r) => r.id === id)!
+    const a = h.note("a")
+    await until(() => h.w.prompts.length === 1)
+    await t.agentTurn(() => undefined, "1:done")
+    await until(() => !!row(a).compare && row(a).pictures === "both")
+    await h.cmd("newSession")
+    const b = h.note("b")
+    await until(() => h.notes() === "1:done 2:working" && isThere(h.dir, "outbox", b, ".json"))
+
+    await h.cmd("deleteSession", t.s)
+    assert.deepEqual([row(a).status, row(a).pictures, row(a).compare], ["done", undefined, undefined])
+    await until(() => ["-before.jpg", "-after.jpg", "-turn"].every((f) => !isThere(h.dir, "shots", a, f)) && !fs.readdirSync(path.join(h.dir, "shots", "turns")).length)
+    assert.equal(row(b).pictures, "before")
+    assert.ok(isThere(h.dir, "shots", b, "-before.jpg") && isThere(h.dir, "outbox", b, ".json"))
   } finally {
     await t.close()
   }
