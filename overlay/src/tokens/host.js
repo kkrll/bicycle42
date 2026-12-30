@@ -24,9 +24,9 @@
 
 import { adopt, restyled } from "../page.js";
 import { hosted, onAct, onHosted, putView } from "../panel.js";
-import { root } from "../mount.js";
+import { domVersion, root } from "../mount.js";
 import { TOKEN_NAME } from "../canvas/suggest-model.js";
-import { colourOf, sizeOf, tokensOf } from "../canvas/tokens.js";
+import { askAll, channelsOf, colourOf, learnColours, learnSizes, NOT_ONE, sizeOf, tokensOf } from "../canvas/tokens.js";
 
 /** Variables listed; a page with more says so. */
 const MAX = 2000;
@@ -52,6 +52,10 @@ const ASKED = "b42-in-effect";
 /** How long after the page's stylesheets change they are read again, and how often it is asked
  *  whether a rule a value is set in is still the page's. */
 const SWAP_MS = 150;
+/** …how often with the view not up; and how often the elements a value is written for are counted
+ *  again where nothing of the document changed: what is in a shadow root changes unheard. */
+const AWAY_MS = 500;
+const COUNT_MS = 1000;
 /** Elements with a shadow root whose stylesheets are read (one of a tag), of this many looked at. */
 const MAX_HOSTS = 300;
 const MAX_ELEMENTS = 20000;
@@ -179,29 +183,92 @@ function probing() {
 
 const part = (s, whole) => (s === "none" ? 0 : s.endsWith("%") ? (parseFloat(s) / 100) * whole : parseFloat(s));
 
+/** (Put back to a colour no value comes to by chance before each: one the engine does not
+ *  take leaves that, never the colour of the value before.) */
+const writeLch = (style, value) => {
+  style.color = NO_COLOUR;
+  style.color = `oklch(from ${value} l c h)`;
+};
+const LCH = /^oklch\(\s*(\S+)\s+(\S+)\s+(\S+?)(?:\s*\/\s*(\S+?))?\s*\)$/;
+/** @returns {import("../../protocol-tokens").Lch | null} */
+function readLch(style, cs) {
+  const m = style.color !== NO_COLOUR && LCH.exec(cs.color);
+  if (!m) return null;
+  const lch = [part(m[1], 1), part(m[2], 0.4), part(m[3], 360), m[4] === undefined ? 1 : part(m[4], 1)];
+  if (lch[1] < 2e-4) lch[1] = 0;
+  return lch.every(Number.isFinite) ? /** @type {any} */ (lch) : null;
+}
+
+// A colour of sRGB's (`#2a6df4`, `rgb(…)`) is not asked: it is worked out as Chromium does it
+// (ui/gfx/color_conversions.cc), step by step and in floats as there, so that the six digits it
+// writes are the same ones, give or take the last: sRGB, linear, XYZ (D50, then D65), the cones, Oklab.
+const f32 = Math.fround;
+const matrix = (...rows) => rows.map((r) => r.map(f32));
+const TO_D50 = matrix([0.43606567, 0.3851471, 0.1430664], [0.2224884, 0.71687317, 0.06060791], [0.013916016, 0.097076416, 0.71409607]);
+const TO_D65 = matrix([0.95553666, -0.023060042, 0.0632184], [-0.028315326, 1.0099512, 0.021025995], [0.012308772, -0.02050053, 1.3301946]);
+const TO_LMS = matrix([0.8190224, 0.36190626, -0.12887378], [0.03298367, 0.92928684, 0.036144666], [0.0481772, 0.26423952, 0.63354784]);
+const TO_LAB = matrix([0.21045427, 0.7936178, -0.004072043], [1.9779985, -2.4285922, 0.4505937], [0.025904031, 0.7827717, -0.80867577]);
+const times = (m, v) => m.map((r) => f32(f32(f32(r[0] * v[0]) + f32(r[1] * v[1])) + f32(r[2] * v[2])));
+const LINEAR = Array.from({ length: 256 }, (_, i) => {
+  const x = f32(i / 255);
+  return x <= f32(0.04045) ? f32(f32(1 / 12.92) * x) : f32(f32(f32(f32(1 / 1.055) * x) + f32(0.055 / 1.055)) ** f32(2.4));
+});
+const root3 = (x) => (x < 0 ? -f32((-x) ** f32(1 / 3)) : f32(x ** f32(1 / 3)));
+const six = (x) => Number(x.toPrecision(6));
+
+/** Under what chroma a colour has no hue: Chromium 159 says 0.02, 152 (the app's, Electron 44)
+ *  gives every colour one. Undefined until it is asked, null for an engine that does
+ *  neither, or writes other numbers than are worked out here: all colours are then asked of it. */
+let hueless;
+/** @returns {import("../../protocol-tokens").Lch} */
+function workedOut([r, g, b, alpha], least) {
+  const [l, x, y] = times(TO_LAB, times(TO_LMS, times(TO_D65, times(TO_D50, [LINEAR[r], LINEAR[g], LINEAR[b]]))).map(root3));
+  const c = f32(Math.sqrt(f32(f32(x * x) + f32(y * y))));
+  const h = f32(f32(f32(f32(f32(Math.atan2(y, x)) * 180) / f32(Math.PI)) + 360) % 360);
+  const chroma = six(c);
+  return [six(l), chroma < 2e-4 ? 0 : chroma, c <= least ? 0 : six(h), six(f32(alpha))];
+}
+/** The engine asked which it is: of a grey, of a colour of a chroma just under 0.02 and of one
+ *  just over, and of one well away from it. */
+function askHueless() {
+  const had = [];
+  askAll(["#808080", "#e9d7d7", "#d5c1c1", "#3b82f6"], box, writeLch, (value, style, cs) => had.push({ value, said: cs.color, lch: readLch(style, cs) }));
+  if (had.some((x) => !x.said)) return undefined; // (the layer is not in the page this moment)
+  const none = had.map((x) => / none\b/.test(x.said)).join();
+  const least = none === "true,true,false,false" ? f32(0.02) : none === "false,false,false,false" ? -1 : null;
+  const close = (a, b) => !!a && Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5 && (b[1] === 0 || Math.abs(a[2] - b[2]) < 0.01);
+  return least !== null && had.every((x) => close(x.lch, workedOut(channelsOf(x.value), least))) ? least : null;
+}
+/** A colour that needs no asking; undefined for one that does. */
+function plainLch(value) {
+  if (NOT_ONE.test(value)) return null;
+  const rgb = channelsOf(value);
+  if (!rgb) return undefined;
+  if (hueless === undefined) hueless = askHueless();
+  return hueless == null ? undefined : workedOut(rgb, hueless);
+}
+
+const keepLch = (value, c) => {
+  if (lchs.size >= MAX_LCH) lchs.delete(lchs.keys().next().value);
+  lchs.set(value, c);
+  return c;
+};
 /** `value` as [l, c, h, alpha], null when the engine reads no colour in it.
  *  @returns {import("../../protocol-tokens").Lch | null} */
 function lchOf(value) {
   let c = lchs.get(value);
   if (c !== undefined) return c;
-  c = null;
-  if (!/^(inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(value)) {
-    // (Put back to a colour no value comes to by chance before each: one the engine does not
-    // take leaves that, never the colour of the value before.)
-    probe.style.color = NO_COLOUR;
-    probe.style.color = `oklch(from ${value} l c h)`;
-    if (probe.style.color !== NO_COLOUR) {
-      const m = /^oklch\(\s*(\S+)\s+(\S+)\s+(\S+?)(?:\s*\/\s*(\S+?))?\s*\)$/.exec(getComputedStyle(probe).color);
-      if (m) {
-        const lch = [part(m[1], 1), part(m[2], 0.4), part(m[3], 360), m[4] === undefined ? 1 : part(m[4], 1)];
-        if (lch[1] < 2e-4) lch[1] = 0;
-        if (lch.every(Number.isFinite)) c = /** @type {any} */ (lch);
-      }
-    }
+  c = plainLch(value);
+  if (c === undefined) {
+    writeLch(probe.style, value);
+    c = readLch(probe.style, getComputedStyle(probe));
   }
-  if (lchs.size >= MAX_LCH) lchs.delete(lchs.keys().next().value);
-  lchs.set(value, c);
-  return c;
+  return keepLch(value, c);
+}
+/** …of many values, asked at once and kept for lchOf. */
+function learnLchs(values) {
+  const ask = [...new Set(values)].filter((v) => !lchs.has(v) && plainLch(v) === undefined);
+  askAll(ask.slice(0, MAX_LCH), box, writeLch, (value, style, cs) => keepLch(value, readLch(style, cs)));
 }
 
 // ── values written out with no variable ─────────────────────────────────────────────────────
@@ -297,7 +364,7 @@ function reach(sel, c) {
  *  in the rules while they are walked (see read). */
 function walk() {
   const found = new Map(); // name → { decls, uses, fn?, registered? }
-  const loose = new Map(); // kind and value → { kind, key, rules, said, where }
+  const literals = []; // the literal values met: { kind, value, style, c, sel }
   const pairs = new Map(); // fg and bg → { fg, bg, rules, where }
   const rootEl = document.documentElement;
   const entry = (name) => {
@@ -380,21 +447,16 @@ function walk() {
     const sel = rule.type === CSSRule.PAGE_RULE ? "" : selectorOf(rule);
     if (sel) {
       let to, live;
-      const once = new Set(); // a value counts once a rule, on however many sides it is
+      let kindWas = "", valueWas = "";
       for (let i = 0; i < style.length; i++) {
         const name = style[i];
         const kind = LOOSE.get(name);
         if (kind) {
           const value = short(style.getPropertyValue(name));
           if (!value || value.includes("var(")) continue;
-          const key = looseKey(kind, value);
-          if (!key || once.has(`${kind} ${key}`)) continue;
-          once.add(`${kind} ${key}`);
-          let l = loose.get(`${kind} ${key}`);
-          if (!l) loose.set(`${kind} ${key}`, (l = { kind, key, rules: 0, said: new Map(), where: [] }));
-          l.rules++;
-          l.said.set(value, (l.said.get(value) || 0) + 1);
-          if (l.where.length < 3) l.where.push((c.text + sel).slice(0, 80));
+          // (The four sides of one `padding: 8px`: they come one after the other.)
+          if (kind === kindWas && value === valueWas) continue;
+          literals.push({ kind: (kindWas = kind), value: (valueWas = value), style, c, sel });
           continue;
         }
         if (!listable(name)) continue;
@@ -478,11 +540,15 @@ function walk() {
   const top = { text: "", live: true, still: true, dead: false, media: NONE, layered: false, start: "", scoped: false, shadow: "", root: null };
   sheets([...document.styleSheets, ...(document.adoptedStyleSheets || [])], top);
 
-  // Open shadow roots: one host of a tag (a component's stylesheet is the same in each).
+  // The page's elements, once: the open shadow roots, one host of a tag (a component's stylesheet
+  // is the same in each), and the style attributes that use a variable (counted below).
   const all = document.querySelectorAll("*");
-  const tags = new Set();
-  for (let i = 0; i < all.length && i < MAX_ELEMENTS && tags.size < MAX_HOSTS; i++) {
-    const sr = all[i].shadowRoot, tag = all[i].localName;
+  const tags = new Set(), styled = [];
+  for (let i = 0; i < all.length; i++) {
+    const own = styled.length < MAX_INLINE && all[i].getAttribute("style");
+    if (own && own.includes("var(")) styled.push(own);
+    if (i >= MAX_ELEMENTS || tags.size >= MAX_HOSTS) continue;
+    const sr = all[i].shadowRoot, tag = sr && all[i].localName;
     if (!sr || tags.has(tag) || /^b42-/.test(tag)) continue;
     tags.add(tag);
     sheets([...sr.styleSheets, ...(sr.adoptedStyleSheets || [])], { ...top, text: `<${tag}> `, shadow: tag, root: sr });
@@ -506,10 +572,9 @@ function walk() {
     }
   }
   // …and the variables elements' own styles use.
-  const styled = document.querySelectorAll('[style*="var("]');
-  for (let i = 0; i < styled.length && i < MAX_INLINE; i++) {
+  for (const own of styled) {
     const names = new Set();
-    for (const m of (styled[i].getAttribute("style") || "").matchAll(USES)) names.add(m[1]);
+    for (const m of own.matchAll(USES)) names.add(m[1]);
     for (const name of names) if (listable(name)) entry(name).uses++;
   }
 
@@ -537,7 +602,37 @@ function walk() {
     e.on = enlist(e, mark(name, e, cs, null), null);
   }
   contest(false);
-  return { found, loose, pairs, unread, tokens: [], partial: false, looseOut: [], pairsOut: [], sels: matched, media, lit: "", inline: "" };
+  return { found, loose: countLoose(literals), pairs, unread, tokens: [], partial: false, looseOut: [], pairsOut: [], sels: matched, media, lit: "", inline: "" };
+}
+
+/** The literal values of the rules by what they come to: kind and value → { kind, key, rules,
+ *  said, where }. (After the walk, so that the colours are asked at once, not one a rule.) */
+function countLoose(literals) {
+  const colours = new Set();
+  for (const l of literals) if (l.kind === "colour") colours.add(l.value);
+  learnColours(colours, root);
+  const loose = new Map();
+  const ids = new Map(); // `kind value` → `kind key`, "" for one that is not counted
+  const once = new Set(); // a value counts once a rule, on however many sides it is
+  let last = null;
+  for (const { kind, value, style, c, sel } of literals) {
+    if (style !== last) once.clear();
+    last = style;
+    const said = `${kind} ${value}`;
+    let id = ids.get(said);
+    if (id === undefined) {
+      const key = looseKey(kind, value);
+      ids.set(said, (id = key && `${kind} ${key}`));
+    }
+    if (!id || once.has(id)) continue;
+    once.add(id);
+    let l = loose.get(id);
+    if (!l) loose.set(id, (l = { kind, key: id.slice(kind.length + 1), rules: 0, said: new Map(), where: [] }));
+    l.rules++;
+    l.said.set(value, (l.said.get(value) || 0) + 1);
+    if (l.where.length < 3) l.where.push((c.text + sel).slice(0, 80));
+  }
+  return loose;
 }
 
 const NONE = [];
@@ -950,6 +1045,29 @@ function tokenOf(name, e) {
   return t;
 }
 
+const inOrder = new Intl.Collator("en", { numeric: true }).compare;
+
+/** What tokenOf will ask of the engine for these variables, asked at once: the colours and the
+ *  sizes among what they come to and what their rules write. (One missed is asked by itself.) */
+function learn(w, names, cs) {
+  const colours = [], sizes = [];
+  for (const { name } of names) {
+    const e = w.found.get(name);
+    for (const v of new Set([short(cs.getPropertyValue(name)), ...e.listed.map((d) => d.value)])) {
+      // (Nor is one asked that lchOf and sizeOf read by themselves.)
+      if (!v || v.length > MAX_VALUE || v.includes("var(") || lchs.has(v) || LENGTH.test(v) || channelsOf(v)) continue;
+      if (supports("color", v)) colours.push(v);
+      else if (supports("margin-left", v)) sizes.push(v);
+      else {
+        const bare = bareOf(name, v, e.fn);
+        if (bare) colours.push(bare.css);
+      }
+    }
+  }
+  learnLchs(colours);
+  learnSizes(sizes, root);
+}
+
 /** The tokens of what a walk found: which are listed, then each; the literal values and the
  *  pairs that go with them. */
 function list(w) {
@@ -966,7 +1084,8 @@ function list(w) {
   // More than are listed: the ones the page uses most, the root element's before a component's.
   w.partial = names.length > MAX;
   if (w.partial) names = names.sort((a, b) => b.uses - a.uses || Number(b.here) - Number(a.here)).slice(0, MAX);
-  names.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  names.sort((a, b) => inOrder(a.name, b.name));
+  learn(w, names, cs);
   const tokens = [];
   for (const { name } of names) {
     const t = tokenOf(name, w.found.get(name));
@@ -1065,6 +1184,16 @@ function look(asked) {
   if (!T.want) forget();
 }
 
+/** Whether two things of a view say the same: plain values, lists, objects of the same fields. */
+function equal(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const k of keys) if (!(k in b) || !equal(a[k], b[k])) return false;
+  return true;
+}
+
 /** The tokens just made that came out as the ones that went are the objects that went, and the
  *  list itself where every one is; the literal values and the pairs too (putView sends what is
  *  not the object that went). */
@@ -1073,13 +1202,13 @@ function keep(w, old, loose, pairs) {
   let all = old.length === w.tokens.length;
   const next = w.tokens.map((t, i) => {
     const o = was.get(t.name);
-    const kept = o && JSON.stringify(o) === JSON.stringify(t) ? o : t;
+    const kept = o && equal(o, t) ? o : t;
     if (kept !== old[i]) all = false;
     return kept;
   });
   w.tokens = all ? old : next;
-  if (JSON.stringify(loose) === JSON.stringify(w.looseOut)) w.looseOut = loose;
-  if (JSON.stringify(pairs) === JSON.stringify(w.pairsOut)) w.pairsOut = pairs;
+  if (equal(loose, w.looseOut)) w.looseOut = loose;
+  if (equal(pairs, w.pairsOut)) w.pairsOut = pairs;
 }
 
 // ── a page that changes under the view ──────────────────────────────────────────────────────
@@ -1096,7 +1225,7 @@ function keep(w, old, loose, pairs) {
 // it is asked, while a value is set, whether its rule is still the page's.
 // A value set outlasts the view (the page is looked at beside a working agent, the values still
 // on it): while one is set the stylesheets are watched, and its rule asked after, view or none.
-let seen = null, sheets = null, dark = null, due = 0, soon = 0, asking = 0;
+let seen = null, sheets = null, dark = null, due = 0, soon = 0, asking = 0, pace = 0;
 let heard = []; // the media queries listened to
 const THEME = 1, INLINE = 2;
 
@@ -1233,17 +1362,28 @@ function astray() {
   for (const ed of T.edits.values()) for (const [k, s] of ed.slots) if (k !== ROOT && !s.lost && gone(s)) return true;
   return false;
 }
+let counted = -1, countedAt = 0; // the document's version when moved() was last asked, and when
+/** Whether moved() is worth asking: something in the document changed since it was, or a while went. */
+function stirred() {
+  const now = performance.now();
+  if (domVersion === counted && now - countedAt < COUNT_MS) return false;
+  counted = domVersion;
+  countedAt = now;
+  return true;
+}
 /** While a value is set, it is asked every so often whether its rule is still there: rules a
- *  script takes out and puts in (CSS in JS) are told to no one. */
+ *  script takes out and puts in (CSS in JS) are told to no one. Less often while the view is not up. */
 function tend() {
-  if (!T.edits.size) {
-    clearInterval(asking);
-    asking = 0;
-  } else if (!asking) {
+  const every = !T.edits.size ? 0 : T.want ? SWAP_MS : AWAY_MS;
+  if (every === pace) return;
+  pace = every;
+  clearInterval(asking);
+  asking = 0;
+  if (every) {
     asking = setInterval(() => {
       if (!astray()) {
         // An element of a component came or went: the value is written in the new one's rule.
-        if (!moved()) return;
+        if (!stirred() || !moved()) return;
         if (!T.walk) return look();
         write();
         for (const name of T.edits.keys()) {
@@ -1257,7 +1397,7 @@ function tend() {
       look();
       // (Not found again and still set: not asked of again, until the rules are next read.)
       for (const ed of T.edits.values()) for (const [k, s] of ed.slots) if (k !== ROOT && gone(s)) s.lost = true;
-    }, SWAP_MS);
+    }, every);
   }
 }
 
@@ -1333,6 +1473,7 @@ function remark(what = THEME) {
 function looseOf(loose, tokens) {
   const colours = new Map(), sizes = { space: new Map(), radius: new Map(), text: new Map() };
   const uses = new Map();
+  learnColours(tokens.filter((t) => t.kind === "colour").map((t) => t.css || t.value), root);
   const add = (map, key, t) => {
     (map.get(key) || map.set(key, []).get(key)).push(t.name);
     uses.set(t.name, t.uses);

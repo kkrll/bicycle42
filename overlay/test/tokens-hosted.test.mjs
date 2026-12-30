@@ -6,6 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { build } from "../scripts/build.mjs";
 import { serve } from "../scripts/serve.mjs";
 
 const CANDIDATES = [
@@ -1084,6 +1085,93 @@ test("values set in the root element's own style and the body's, put back: both 
   await f.evaluate(() => (document.documentElement.style.color = "red"));
   await act(page, { type: "reset" });
   assert.equal((await attrs())[0], "--inline: 3px; color: red;");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a colour worked out by the layer is the one the engine reads, its alpha and a near-grey's hue with it", async () => {
+  const two = (n) => n.toString(16).padStart(2, "0");
+  const values = ["#fff", "#000", "#808080", "#f008", "#12345601", "#ABCDEF", "#e9d7d7", "#847474", "#010203", "rgb(255, 0, 0)", "rgba(1, 2, 3, 0.5)", "rgba(9, 8, 7, 33.3%)", "rgb(1 2 3 / 0.5)", "rgb(200 100 50 / 12%)", "rgb(300, 0, 999)", "rgba(1, 2, 3, 0)", "rgb(1.5 2 3)", "rgb(10% 20% 30%)", "hsl(210 40% 98%)", "rebeccapurple"];
+  for (let i = 0; i < 256; i += 5) values.push(`#${two(i).repeat(3)}`, `#${two(i)}${two((i * 7) % 256)}${two((i * 13 + 90) % 256)}`, `#${two(200 + (i % 50))}${two(205 + (i % 47))}${two(210 + (i % 43))}${two(i)}`);
+  const { page, f, errors } = await open(`:root { ${values.map((v, i) => `--c${i}: ${v};`).join(" ")} }`);
+  const by = Object.fromEntries((await view(page)).tokens.map((t) => [t.name, t]));
+  const said = await f.evaluate((all) => all.map((v) => {
+    const el = document.body.appendChild(document.createElement("i"));
+    el.style.color = `oklch(from ${v} l c h)`;
+    return getComputedStyle(el).color;
+  }), values);
+  for (const [i, v] of values.entries()) {
+    const [l, c, h, alpha] = said[i].match(/none|[\d.]+(e-?\d+)?/g).map((x) => (x === "none" ? 0 : Number(x)));
+    const got = by[`--c${i}`].lch;
+    assert.ok(near(got[0], l, 2e-6) && near(got[1], c < 2e-4 ? 0 : c, 2e-6) && near(got[2], h, 2e-3), `${v}: ${got} for ${said[i]}`);
+    assert.equal(got[3], alpha ?? 1, v);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a colour and a size read by the layer are what getComputedStyle writes, whatever way they are written; the variable a computed value is", async () => {
+  const page = await browser.newPage();
+  await page.setContent(`<!doctype html><html style="font-size: 17.3px"><body></body></html>`);
+  await page.addScriptTag({ content: build(`import { colourOf, learnColours, learnSizes, sizeOf, tokenMatch } from "./canvas/tokens.js"; import { root } from "./mount.js"; window.__t = { colourOf, learnColours, learnSizes, sizeOf, tokenMatch, root };`) });
+  const off = await page.evaluate(() => {
+    const { colourOf, learnColours, learnSizes, sizeOf, root } = window.__t, bad = [];
+    const el = root.appendChild(document.createElement("div"));
+    el.style.position = "absolute";
+    const colours = ["#abc", "#abcd", "#aabbcc", "#AABBCC80", "#ab", "#abcde", "#ggg", "red", "RGB(1,2,3)", "rgb(1 2 3)", "rgb(1, 2 3)", "rgb(1 2 3, .5)", "rgb(1 2 3/.5)", "rgb(1 2 3 / 0.999)", "rgb(300, 0, 999)", "rgb(-1, 2, 3)", "rgb(1.5, 2, 3)", "rgb(none 2 3)", "hsl(9 9% 9%)", "12px", "var(--no", "transparent"];
+    for (let i = 0; i < 256; i++) colours.push(`#010203${i.toString(16).padStart(2, "0")}`, `rgba(1, 2, 3, ${i / 250})`, `rgb(1 2 3 / ${i / 2}%)`);
+    // (Half of them asked together, half one by one.)
+    learnColours(colours.filter((_, i) => i % 2), root);
+    for (const v of colours) {
+      el.style.color = "";
+      el.style.color = v;
+      const want = el.style.color ? getComputedStyle(el).color : "";
+      if (colourOf(v, root) !== want) bad.push([v, colourOf(v, root), want]);
+    }
+    const sizes = ["0px", "-0px", "+4px", "16PX", "1.px", "1e3px", "2184.125px", "0.3333333px", "-99999999px", "1rem", ".5rem", "-2rem", "126.25rem", "9125rem", "calc(1rem + 2px)", "1em", "50%", "#fff", "rgb(1, 2, 3)", "auto"];
+    for (let i = 0; i < 300; i++) sizes.push(`${i / 16}rem`, `${i / 7}px`);
+    learnSizes(["auto", "calc(1rem + 2px)", "1em", "50%", "red", "0.3333333px"], root);
+    for (const v of sizes) {
+      el.style.marginLeft = "";
+      el.style.marginLeft = v;
+      const want = el.style.marginLeft && !v.includes("%") ? parseFloat(getComputedStyle(el).marginLeft) : NaN;
+      if (!Object.is(sizeOf(v, root), want)) bad.push([v, sizeOf(v, root), want]);
+    }
+    el.remove();
+    return bad;
+  });
+  assert.deepEqual(off, []);
+
+  const toks = Object.entries({
+    "--space-4": "16px", "--gap": "calc(8px * 2)", "--space-near": "16.04px", "--space-far": "16.06px", "--space-em": "1em", "--radius": "16px", "--z": "16",
+    "--other": "rgb(255 0 0)", "--color-red": "#f00", "--red-too": "hsl(0 100% 50%)", "--font-sans": '"Inter", serif', "--font-weight-bold": "700",
+  }).map(([name, value]) => ({ name, value }));
+  const match = (prop, v, list = toks) => page.evaluate(([p, v, l]) => window.__t.tokenMatch(p, v, l, window.__t.root), [prop, v, list]);
+  assert.deepEqual(await match("padding", "16px"), { names: ["--space-4"], others: ["--space-near"] });
+  assert.deepEqual(await match("gap", "16px"), { names: ["--gap"], others: ["--space-4", "--space-near"] });
+  assert.deepEqual(await match("border-radius", "16px"), { names: ["--radius"], others: [] });
+  assert.equal(await match("padding", "16px 3px"), null);
+  assert.deepEqual(await match("color", "rgb(255, 0, 0)"), { names: ["--color-red"], others: ["--other", "--red-too"] });
+  assert.deepEqual(await match("font-family", "Inter, serif"), { names: ["--font-sans"], others: [] });
+  assert.deepEqual(await match("font-weight", "700"), { names: ["--font-weight-bold"], others: [] });
+  assert.equal(await match("display", "flex"), null);
+  assert.equal(await match("padding", "16px", [{ name: "--space-em", value: "1em" }]), null);
+  await page.close();
+});
+
+test("a component's stylesheet replaced inside its shadow root, which nothing in the document tells: the value set is in the new rule, the view up or not", async () => {
+  const CSS = ":host { --pad: 8px; display: block; padding: var(--pad); }";
+  const card = `<x-card><template shadowrootmode="open"><style>${CSS}</style></template></x-card>`;
+  const { page, f, errors } = await open(":root { --y: 1px; }", { body: card + card });
+  const swap = () => f.evaluate((css) => (document.querySelectorAll("x-card")[1].shadowRoot.innerHTML = `<style>${css}</style>`), CSS);
+  const both = () => until(page, () => [...document.getElementById("page").contentDocument.querySelectorAll("x-card")].every((el) => getComputedStyle(el).paddingTop === "24px"));
+  await act(page, { type: "set", name: "--pad", value: "24px", scope: 0 });
+  await both();
+  await swap();
+  await both();
+  await act(page, { type: "stop" });
+  await swap();
+  await both();
   assert.deepEqual(errors, []);
   await page.close();
 });
