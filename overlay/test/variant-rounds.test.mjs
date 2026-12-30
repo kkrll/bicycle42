@@ -436,3 +436,36 @@ test("the prompts: saved in steps with the note's mark, and one script at the en
   assert.match(promptOf("variant-round"), /may have been stopped midway/);
   assert.doesNotMatch(promptOf("show-states"), /data-b42-round|Save in steps/);
 });
+
+test("while a round is waited for, a change elsewhere reads no option again, and a class or a word in one ends its mark", async () => {
+  const { page, f } = await open();
+  const id = await ask(page, f);
+  await save(f, ["0", "1", "2", "3"], id);
+  await frames(f);
+  await agent(f, { op: "remove", key: "2", group: "hero" });
+  await agent(f, { op: "remove", key: "3", group: "hero" });
+  await bar(f, "vmore").click();
+  await sent(page, 2);
+  await frames(f);
+  await f.evaluate(() => {
+    window.walks = 0;
+    const was = document.createTreeWalker;
+    document.createTreeWalker = function (el, ...more) { return el.matches?.("#hero > *") && window.walks++, was.call(this, el, ...more); };
+  });
+  const elsewhere = (change = "") => f.evaluate((change) => {
+    const o = (k) => document.querySelector(`#hero [data-b42-variant="${k}"] button`);
+    if (change === "class") o(2).className = "anew";
+    if (change === "word") o(3).firstChild.data = "Buy 3";
+    document.body.append(document.createElement("p"));
+    return window.__b42.variantCommand({ op: "list", group: "hero" }).filter((v) => v.removed).map((v) => v.key).join();
+  }, change);
+  for (let i = 0; i < 5; i++) (await elsewhere(), await frames(f));
+  assert.equal(await f.evaluate(() => window.walks), 0);
+  await elsewhere("class");
+  await frames(f);
+  assert.equal(await elsewhere(), "3");
+  await elsewhere("word");
+  await frames(f);
+  assert.equal(await elsewhere(), "");
+  await page.close();
+});

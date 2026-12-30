@@ -59,6 +59,30 @@ export function printOf(el) {
   return h.toString(36);
 }
 
+// An option's print is kept until something in the option changes: a round is waited for while the
+// rest of the page goes on changing, and an option may have thousands of nodes. Each is watched
+// for what its print is made of, until the first change; the next print watches again.
+/** @type {WeakMap<Element, { print: string, seen: MutationObserver }>} */
+const prints = new WeakMap();
+const WATCHED = { subtree: true, childList: true, characterData: true, attributeFilter: ["class"] };
+
+function forgetPrint(el) {
+  prints.get(el)?.seen.disconnect();
+  prints.delete(el);
+}
+
+function keptPrint(el) {
+  const was = prints.get(el);
+  // (takeRecords: a change made just now, that the observer has not been told of yet.)
+  if (was && !was.seen.takeRecords().length) return was.print;
+  forgetPrint(el);
+  const seen = new MutationObserver(() => forgetPrint(el));
+  seen.observe(el, WATCHED);
+  const print = printOf(el);
+  prints.set(el, { print, seen });
+  return print;
+}
+
 /** A group as it is on the page now: marks of designs that are gone go, and the choice is an
  *  option that can be shown. */
 export function sync(g) {
@@ -66,8 +90,9 @@ export function sync(g) {
   let changed = false;
   for (const o of g.options) {
     const m = st.marks[o.k];
-    if (!m || (m.label === o.label && (m.print === undefined || m.print === printOf(o.el)))) continue;
+    if (!m || (m.label === o.label && (m.print === undefined || m.print === keptPrint(o.el)))) continue;
     delete st.marks[o.k];
+    forgetPrint(o.el);
     st.undo = st.undo.filter((s) => s.key !== o.k);
     changed = true;
   }
@@ -125,8 +150,10 @@ export function asked(g) {
     if (stays && !st.marks[o.k]) continue;
     /** @type {Mark} */
     const m = (st.marks[o.k] ??= { label: o.label });
-    if (stays) delete m.print;
-    else m.print = printOf(o.el);
+    if (stays) {
+      delete m.print;
+      forgetPrint(o.el);
+    } else m.print = keptPrint(o.el);
   }
   save();
 }

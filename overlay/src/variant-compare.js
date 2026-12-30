@@ -1,6 +1,6 @@
 import { S } from "./state.js";
 import { icon } from "./ui.js";
-import { adopt, rectOf } from "./page.js";
+import { adopt, onRestyle, rectOf } from "./page.js";
 import { kick, pool } from "./render.js";
 import { hostEl, root, styleVersion, variantsEl } from "./mount.js";
 import { C as Canvas } from "./canvas/state.js";
@@ -36,6 +36,7 @@ const L = {
   left: /** @type {any} */ (null), // where a comparison was scrolled to, for when it comes back
   command: /** @type {(command: any) => unknown} */ (() => {}),
   tick: 0,
+  sign: 0, // when the page last gave a sign that something may lie elsewhere on it now (covered())
 };
 let sheet = /** @type {CSSStyleSheet | null} */ (null);
 let ui = /** @type {any} */ (null);
@@ -72,6 +73,25 @@ function say(words) {
 // With review off nothing else asks for a frame (render.js), and Compare works there too.
 const follow = () => void (S.enabled || kick());
 const FOLLOWED = ["scroll", "resize", "pointerup", "keyup"];
+/** The slow tick for when review is off. On, render.js has one of its own. */
+function tick(on) {
+  if (on === !!L.tick) return;
+  clearInterval(L.tick);
+  L.tick = on ? window.setInterval(follow, 250) : 0;
+}
+
+// What may put something over a label, or take it away, without moving the label: any change of
+// the page's elements (a class that opens a menu too, which mount.js does not count), and what a
+// stylesheet does by itself (:hover, :focus, a transition). For a while after each the labels are
+// asked again, for what is still sliding in. On a page that gives no sign nothing is asked.
+const SETTLE_MS = 500;
+const ASK_MS = 100; // and no more often than this for a label that stays where it is
+const SIGNS = ["pointerover", "pointerdown", "pointerup", "keyup", "focusin", "focusout", "resize", "load", "toggle",
+  "transitionrun", "transitionend", "transitioncancel", "animationstart", "animationiteration", "animationend", "animationcancel"];
+const sign = () => void (L.sign = performance.now());
+const scrolled = (e) => void (e.target === document || sign()); // (the document's own scroll moves the labels)
+const changes = new MutationObserver(sign);
+onRestyle(sign);
 
 /** Esc on the layer's own labels or panel ends the comparison. On the page it is the page's (a menu closes at it). */
 export function compareEscape() {
@@ -89,15 +109,19 @@ function write(css) {
   adopt(sheet, !!css);
 }
 
-/** What an option needs to stay as it is alone in the wrapper. The others are out of the flow
- *  meanwhile and not hidden: hiding would take the focus and the scroll from what is in them. */
+/** An option measured alone in the wrapper. The others are out of the flow meanwhile and not
+ *  hidden: hiding would take the focus and the scroll from what is in them. */
 function measure(g, o) {
   write(`${wrapper(g.id)} > [data-b42-variant] { transition: none !important; }
 ${wrapper(g.id)} > [data-b42-variant]:not(${option(o.k)}) { position: absolute !important; }`);
-  const cs = getComputedStyle(o.el);
+  return specOf(o.el, getComputedStyle(o.el));
+}
+
+/** What an option needs to stay as it is now, when it is alone in the wrapper or as good as. */
+function specOf(el, cs) {
   const width = parseFloat(cs.width); // (as `width` means it for this element: its box-sizing is in it)
   let css = "";
-  let w = o.el.getBoundingClientRect().width;
+  let w = el.getBoundingClientRect().width;
   if (cs.display === "contents") css = "display: flow-root !important; width: 100% !important; ";
   // A button or a chip is as wide as its words, and goes on being so when they change.
   else if (!cs.display.startsWith("inline-") && Number.isFinite(width))
@@ -107,6 +131,72 @@ ${wrapper(g.id)} > [data-b42-variant]:not(${option(o.k)}) { position: absolute !
   if (cs.position !== "static") css += "position: relative !important; inset: auto !important; ";
   if (cs.display === "contents") w = TAG_W;
   return `${css}margin: 0 ${Math.max(0, Math.ceil(TAG_W - w))}px ${FRAME + 2}px 0 !important;`;
+}
+
+const BLOCKS = ["block", "flow-root", "list-item"];
+const BOXES = [...BLOCKS, "flex", "grid", "inline-block", "inline-flex", "inline-grid"];
+const outOfFlow = (cs) => cs.display === "none" || (cs.display !== "contents" && (cs.position === "absolute" || cs.position === "fixed"));
+const given = (map, ...names) => names.every((n) => /^(auto|none|[\d.]+px)$/.test(String(map.get(n))));
+const total = (...lengths) => lengths.reduce((sum, v) => sum + (parseFloat(v) || 0), 0);
+
+/** Whether the options, one under another in this wrapper, have nothing but its width to do with
+ *  how wide each is. No layout is asked for here. */
+function stacks(el, options, styles) {
+  const cs = getComputedStyle(el);
+  if (!BLOCKS.includes(cs.display) || cs.writingMode !== "horizontal-tb" || cs.columnCount !== "auto" || cs.columnWidth !== "auto") return false;
+  if (/auto|scroll/.test(cs.overflowY)) return false; // (whether it has a scrollbar goes by what it had before)
+  // (A float beside an option may take from its width. The options' own are cleared.)
+  if (getComputedStyle(el, "::before").float !== "none") return false;
+  for (const child of el.children) if (!options.some((o) => o.el === child) && !outOfFlow(getComputedStyle(child))) return false;
+  return options.every((o, i) => {
+    const c = styles[i];
+    return c.display === "none" || (BOXES.includes(c.display) && !outOfFlow(c) && c.float === "none" && c.writingMode === "horizontal-tb" &&
+      // (A height that is a part of the wrapper's is another when the others are in the wrapper.)
+      given(o.el.computedStyleMap(), "height", "min-height", "max-height"));
+  });
+}
+
+/** A wrapper that is plainly as wide as what is in it: measuring its options together would be for nothing. */
+function hugs(el) {
+  const cs = getComputedStyle(el), around = el.parentElement && getComputedStyle(el.parentElement);
+  const width = String(el.computedStyleMap().get("width"));
+  if (width !== "auto") return width.endsWith("-content");
+  if (cs.float !== "none" || outOfFlow(cs)) return true;
+  const align = cs.alignSelf === "auto" ? around?.alignItems : cs.alignSelf;
+  return !!around && around.display.endsWith("flex") && around.flexDirection.startsWith("column") && align !== "normal" && align !== "stretch";
+}
+
+/** Every option's rule from one layout of the page, or from two, and not from one each: null when
+ *  it is not certain that each would be as wide alone (a row, a grid, a line of text, a float). */
+function measureTogether(g) {
+  const at = wrapper(g.id);
+  const inFlow = `${at} > [data-b42-variant] { transition: none !important; clear: both !important; }`;
+  if (L.css) write(inFlow); // (they may be laid out for Compare already: their own styles are asked for)
+  const styles = g.options.map((o) => getComputedStyle(o.el));
+  const apart = styles.every(outOfFlow); // none is in the others' way as it is
+  if (!apart && !stacks(g.el, g.options, styles)) return null;
+  const fixed = (o) => {
+    const map = o.el.computedStyleMap();
+    return String(map.get("width")) !== "auto" && given(map, "width", "min-width", "max-width", "padding-left", "padding-right");
+  };
+  const sure = apart || g.options.every((o, i) => styles[i].display === "none" || fixed(o));
+  if (!sure && hugs(g.el)) return null;
+  write(inFlow);
+  if (!apart && g.options.some((o) => o.el.getClientRects().length > 1)) return null; // (over two columns of the page's)
+  const specs = g.options.map((o, i) => specOf(o.el, styles[i]));
+  if (sure) return specs;
+  // The rest are as wide as the wrapper lets them be. Now it is as wide as all of them make it;
+  // with none in it, it is as narrow as it gets, and one alone is between the two. So when both
+  // are the same, that is its width around each of them. The ::before is as wide as a float of
+  // the page's beside the wrapper leaves room for.
+  const box = getComputedStyle(g.el);
+  const width = box.width;
+  write(`${at} > [data-b42-variant] { transition: none !important; position: absolute !important; }
+${at}::before { content: "" !important; display: flow-root !important; position: static !important; float: none !important; clear: none !important; box-sizing: content-box !important;
+  width: auto !important; min-width: 0 !important; max-width: none !important; height: 1px !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; }`);
+  if (box.width !== width) return null;
+  const room = parseFloat(width) - (box.boxSizing === "border-box" ? total(box.paddingLeft, box.paddingRight, box.borderLeftWidth, box.borderRightWidth) : 0);
+  return Math.abs(parseFloat(getComputedStyle(g.el, "::before").width) - room) < 0.1 ? specs : null;
 }
 
 /** What says how wide an option is, as far as its root shows it: a hot reload may write another
@@ -121,7 +211,8 @@ function layout(g, shown) {
   }
   const fresh = g.options.filter((o) => L.specs.get(o.el)?.as !== madeOf(o));
   const x = window.scrollX, y = window.scrollY;
-  for (const o of fresh) L.specs.set(o.el, { as: madeOf(o), css: measure(g, o) });
+  const together = fresh.length > 2 ? measureTogether(g) : null;
+  for (const o of fresh) L.specs.set(o.el, { as: madeOf(o), css: together ? together[g.options.indexOf(o)] : measure(g, o) });
   const at = wrapper(g.id);
   write(`${at} { display: flex !important; flex-flow: row wrap !important; place-content: flex-start !important; align-items: flex-start !important;
   gap: ${ROW - FRAME - 2}px ${GAP}px !important; height: auto !important; max-height: none !important; overflow: visible !important; scroll-margin-top: 72px; }
@@ -129,7 +220,7 @@ ${at}::before { content: "" !important; display: block !important; position: sta
   height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; pointer-events: none !important; }
 ${at} > [data-b42-variant]:not(${shown.map((o) => option(o.k)).join(", ")}) { display: none !important; }
 ${shown.map((o) => `${at} > ${option(o.k)} { ${L.specs.get(o.el)?.css} }`).join("\n")}`);
-  // The page was shorter while the options were measured one by one, which may have moved its scroll.
+  // The page was shorter while the options were measured, which may have moved its scroll.
   if (fresh.length) scrollBack(x, y);
 }
 
@@ -146,7 +237,9 @@ function start(g) {
   document.documentElement.toggleAttribute(MARK, true);
   L.g = g;
   for (const t of FOLLOWED) window.addEventListener(t, follow, { capture: true, passive: true });
-  L.tick = window.setInterval(follow, 250);
+  for (const t of SIGNS) window.addEventListener(t, sign, { capture: true, passive: true });
+  window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+  changes.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 }
 
 function stop() {
@@ -155,7 +248,10 @@ function stop() {
   const seen = el.isConnected && inView(rectOf(el));
   const y = window.scrollY;
   for (const t of FOLLOWED) window.removeEventListener(t, follow, { capture: true });
-  clearInterval(L.tick);
+  for (const t of SIGNS) window.removeEventListener(t, sign, { capture: true });
+  window.removeEventListener("scroll", scrolled, { capture: true });
+  changes.disconnect();
+  tick(false);
   write("");
   document.documentElement.toggleAttribute(MARK, false);
   L.g = null;
@@ -238,17 +334,38 @@ function makeUi() {
  *  A label is in the browser's top layer and would cover it. (What reaches out of its own option
  *  is no reason: a glow around a card is there all the time.) */
 function covered(g, el, x, y, w) {
+  y += 14;
+  if (y < 0 || y > window.innerHeight) return false;
   return [x + 4, x + w / 2, x + w - 4].some((px) => {
-    const top = document.elementsFromPoint(px, y + 14).find((n) => n !== hostEl);
+    if (px < 0 || px > window.innerWidth) return false; // (nothing is found there)
+    const top = document.elementsFromPoint(px, y).find((n) => n !== hostEl);
     return !!top && !top.contains(g.el) && !el.contains(top);
   });
+}
+
+/** The same, asked again only when the label is somewhere else or the page gave a sign. */
+function coveredNow(cell, g, el, x, y, w, now) {
+  const was = cell._cover;
+  if (was && was.el === el && was.g === g.el && was.x === x && was.y === y && was.w === w && (was.at > L.sign + SETTLE_MS || now - was.at < ASK_MS)) return was.is;
+  const is = covered(g, el, x, y, w);
+  cell._cover = { el, g: g.el, x, y, w, at: now, is };
+  return is;
 }
 
 function draw(g, shown) {
   if (!ui) makeUi();
   const cells = pool(ui.cells, shown.length, makeCell);
   const stars = g.options.filter((o) => o.starred).length;
-  // The words first, then every place is read, then written.
+  tick(!S.enabled);
+  // Every place is read first, then the words and widths are written, and then only the labels
+  // that were written to are measured.
+  const places = shown.map((o) => rectOf(o.el));
+  places.forEach((r, i) => {
+    const max = Math.max(TAG_W, Math.min(r.w, 320));
+    if (cells[i]._max === max) return;
+    cells[i]._tag.style.maxWidth = `${(cells[i]._max = max)}px`;
+    cells[i]._tagW = 0;
+  });
   shown.forEach((o, i) => {
     const cell = cells[i];
     cell._o = o;
@@ -257,6 +374,7 @@ function draw(g, shown) {
     const drawn = `${o.k}|${o.label}|${o.starred}|${o.selected}|${full}`;
     if (cell._drawn === drawn) return;
     cell._drawn = drawn;
+    cell._tagW = 0;
     const title = original ? "Original" : `${o.k}${o.label ? ` · ${o.label}` : ""}`;
     cell._pick.firstChild.textContent = title;
     cell._tag.setAttribute("aria-label", title);
@@ -276,14 +394,9 @@ function draw(g, shown) {
   if (ui.only.textContent !== words) ui.only.textContent = words;
   ui.only.setAttribute("aria-pressed", String(!!L.favourites));
 
-  const places = shown.map((o, i) => {
-    const r = rectOf(o.el);
-    const max = Math.max(TAG_W, Math.min(r.w, 320));
-    if (cells[i]._max !== max) cells[i]._tag.style.maxWidth = `${(cells[i]._max = max)}px`;
-    return r;
-  });
-  const widths = cells.map((c) => c._tag.offsetWidth);
-  const hidden = places.map((r, i) => covered(g, shown[i].el, r.x, r.y - LABEL, widths[i]));
+  const widths = cells.map((c) => (c._tagW ||= c._tag.offsetWidth));
+  const now = performance.now();
+  const hidden = places.map((r, i) => coveredNow(cells[i], g, shown[i].el, r.x, r.y - LABEL, widths[i], now));
   const put = (el, x, y, w = 0, h = 0) => {
     const k = `${x}|${y}|${w}|${h}`;
     if (el._at === k) return;

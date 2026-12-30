@@ -180,3 +180,56 @@ test("typing goes on through a resize, and with review off the labels follow a s
   });
   await page.close();
 });
+
+test("each option is as wide as it is alone, also where the others or a float of the page's would change that", async () => {
+  // [the wrapper's css, what is around it, each option's css]
+  const cases = [
+    ["", "", ["", "padding:10px", "max-width:400px", "width:50%"]],
+    ["width:fit-content", "", ["", "width:300px", "padding:0 30px", "width:90px;padding:0 5%"]],
+    ["", '<i style="float:left;width:200px;height:320px"></i>', ["display:flex", "display:flex", "display:flex", "display:flex"]],
+    ["display:flex", "", ["", "flex:1", "width:80%", "width:2000px"]],
+  ];
+  for (const [css, before, options] of cases) {
+    const { page, f } = await open("");
+    await f.evaluate(([css, before, options]) => {
+      const w = document.getElementById("w");
+      w.style.cssText = css;
+      w.insertAdjacentHTML("beforebegin", before);
+      options.forEach((o, i) => (w.children[i].style.cssText = `${o};height:150px`));
+    }, [css, before, options]);
+    const alone = [];
+    for (const k of options.keys()) {
+      await command(f, { op: "show", key: String(k) });
+      alone.push((await rects(f))[k].w);
+    }
+    await compare(f);
+    assert.deepEqual((await rects(f)).map((r) => r.w), alone, `${css} ${before}`);
+    await page.close();
+  }
+});
+
+test("on a quiet page nothing is asked about the labels; a class alone that puts something over one hides it", async () => {
+  for (const enabled of [true, false]) {
+    const { page, f } = await open("width:300px", enabled);
+    await f.evaluate(() => {
+      document.head.append(Object.assign(document.createElement("style"), { textContent: "#over{display:none;position:fixed;inset:0;z-index:9} #over.open{display:block}" }));
+      document.body.append(Object.assign(document.createElement("div"), { id: "over" }));
+    });
+    await compare(f);
+    await f.evaluate(() => {
+      window.asked = 0;
+      const was = document.elementsFromPoint;
+      document.elementsFromPoint = function (...at) { return window.asked++, was.apply(this, at); };
+    });
+    await page.waitForTimeout(1200);
+    const asked = await f.evaluate(() => window.asked);
+    await page.waitForTimeout(700);
+    assert.equal(await f.evaluate(() => window.asked), asked, "quiet");
+    const first = (visibility) => f.waitForFunction((v) => getComputedStyle(document.querySelector("b42-review").shadowRoot.querySelector(".cp-tag")).visibility === v, visibility);
+    await f.evaluate(() => (document.getElementById("over").className = "open"));
+    await first("hidden");
+    await f.evaluate(() => (document.getElementById("over").className = ""));
+    await first("visible");
+    await page.close();
+  }
+});
