@@ -99,6 +99,11 @@ export type AcpOptions = {
   /** How it is signed in to, in a terminal on its computer ("codex login"): said with an error
    *  that is a sign-in's, so the window can say what to do (a known agent's). */
   signIn?: string
+  /** The mode every conversation is put in each time the agent opens it, when it offers it
+   *  (agents.ts: `mode`). */
+  mode?: string
+  /** Sent as `_meta` each time a conversation is opened (agents.ts: `sessionMeta`). */
+  sessionMeta?: Record<string, unknown>
   /** The program and its arguments. */
   command: string[]
   /** The folder the ledger is kept in. Without one it is kept in memory only. */
@@ -1202,9 +1207,11 @@ export function createAcp(opts: AcpOptions): Acp {
       // Let go while idle: what is here of it is whole. Taken up as it is; read again only if
       // the agent can't.
       let resumed = false
+      let res: Raw = {}
       if (c.letGo && c.items.length && has("resume")) {
         try {
-          configured(c, await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start))
+          res = await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd), ...meta }, timing.start)
+          configured(c, res)
           resumed = true
         } catch (err) {
           warn("Could not take a conversation up again without reading it", said(err))
@@ -1223,7 +1230,7 @@ export function createAcp(opts: AcpOptions): Acp {
         c.turn = undefined
         c.tools.clear()
         try {
-          const res = await call("session/load", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start)
+          res = await call("session/load", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd), ...meta }, timing.start)
           configured(c, res)
         } catch (err) {
           failed = true
@@ -1242,10 +1249,11 @@ export function createAcp(opts: AcpOptions): Acp {
         }
         for (const item of c.items) if (item.kind === "assistant") item.done = true
       } else if (has("resume")) {
-        const res = await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) }, timing.start)
+        res = await call("session/resume", { sessionId: c.id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd), ...meta }, timing.start)
         configured(c, res)
         c.items = [{ kind: "marker", id: `resumed_${c.id}`, time: Date.now(), tone: "info", text: `${name} does not show what was said before it was started again.` }]
       } else throw gone(c.id)
+      await putInMode(c, res)
       // The process ended while the conversation was read: it is loaded in none.
       if (proc !== p) throw new Error(p.why ?? `${name} stopped while the conversation was read.`)
       // What waits in the queue is still part of the conversation, at its end.
@@ -1328,6 +1336,34 @@ export function createAcp(opts: AcpOptions): Acp {
     save()
     // The first conversation of an agent that says its models only per conversation.
     if (offer() !== before) emit({ type: "agent" })
+  }
+
+  const meta = opts.sessionMeta ? { _meta: opts.sessionMeta } : {}
+
+  /** Puts a conversation just opened in the app's mode for this agent. Asked at every open, and
+   *  of what that open answered (`res`), not of what is remembered: Antigravity is back in its
+   *  first mode after each load and resume, and Mistral Vibe's resume does not say its mode. */
+  async function putInMode(c: Conv, res: Raw) {
+    const mode = opts.mode
+    if (!mode) return
+    const told = list(res.configOptions).map(rec).find((o) => o.category === "mode")
+    if ((str(told?.currentValue) ?? str(rec(res.modes).currentModeId)) === mode) return
+    const option = c.options.find((o) => o.category === "mode")
+    const offered = option ? choices(option).map((o) => str(o.value)) : list(rec(c.modes).availableModes).map((m) => str(rec(m).id))
+    if (!offered.includes(mode)) return
+    try {
+      if (option) {
+        const now = await call("session/set_config_option", { sessionId: c.id, configId: str(option.id), value: mode })
+        if (Array.isArray(now.configOptions)) c.options = list(now.configOptions).map(rec)
+        else option.currentValue = mode
+      } else {
+        await call("session/set_mode", { sessionId: c.id, modeId: mode })
+        c.modes = { ...c.modes, currentModeId: mode }
+      }
+    } catch (err) {
+      // The conversation goes on in the agent's own mode, which asks more.
+      warn(`Could not switch to ${mode}`, said(err))
+    }
   }
 
   function pictures(files: PromptFile[]) {
@@ -1654,7 +1690,7 @@ export function createAcp(opts: AcpOptions): Acp {
 
   async function newSession(directory: string, extra: Raw = {}): Promise<{ c: Conv; res: Raw }> {
     const p = await ensure()
-    const res = await call("session/new", { cwd: directory, mcpServers: await mcpServers(directory), ...extra })
+    const res = await call("session/new", { cwd: directory, mcpServers: await mcpServers(directory), ...meta, ...extra })
     const id = str(res.sessionId)
     if (!id) throw new Error(`${name} did not say which conversation it made.`)
     const c = conv(id)
@@ -1662,6 +1698,7 @@ export function createAcp(opts: AcpOptions): Acp {
     c.items = []
     kept(id, directory)
     configured(c, res)
+    await putInMode(c, res)
     return { c, res }
   }
 
@@ -1908,7 +1945,7 @@ export function createAcp(opts: AcpOptions): Acp {
       const k = kept(id)
       if (!k) throw gone(id)
       const p = await ensure()
-      const res = await call("session/fork", { sessionId: id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd) })
+      const res = await call("session/fork", { sessionId: id, cwd: k.cwd, mcpServers: await mcpServers(k.cwd), ...meta })
       const copied = str(res.sessionId)
       if (!copied) throw new Error(`${name} did not say which conversation it made.`)
       const c = conv(copied)
@@ -1916,6 +1953,7 @@ export function createAcp(opts: AcpOptions): Acp {
       configured(c, res)
       // Its history is read from the agent when it is opened.
       c.attached = caps.loadSession === true ? 0 : p.gen
+      if (c.attached) await putInMode(c, res)
       save()
       return summary(c)
     },

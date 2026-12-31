@@ -519,6 +519,13 @@ computer and on another one over ssh (the line is built here): each start runs w
 never what npm has newest that minute, with the reviewer's login, keys and repos. The Claude
 adapter bundles its own Claude Code (it pins `@anthropic-ai/claude-agent-sdk`), so a new model
 arrives with a new adapter. Antigravity, OpenCode, Mistral Vibe and Grok Build are the person's own CLIs: nothing to pin.
+
+Some agents start in a mode that asks before every command or edit. A conversation of theirs is
+put in the agent's own calmer mode, which runs what is safe and asks about the rest: `auto` for
+Antigravity, `smart-approve` for Mistral Vibe (`mode` in agents.ts), and `_meta.autoMode` for Grok
+Build, which offers no modes over ACP (`sessionMeta`). `acp.ts` does it at every open (new, load,
+resume, fork), since Antigravity goes back to its first mode after each load and resume.
+
 Gemini CLI is no longer in the list (Google moved all but its enterprise licences to Antigravity
 CLI in June 2026); one saved before goes on as the command it was saved with, like any other
 command typed by hand.

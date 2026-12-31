@@ -95,14 +95,16 @@ async function main() {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), `b42-real-state-`))
   execFileSync("git", ["init", "-q", "-b", "main", dir])
   const log = (level: string, msg: string, data?: unknown) => process.env.V && console.log(`[${level}] ${msg}`, data ?? "")
-  const make = () => createAcp({ id, name: known!.name, command, stateDir, log })
+  const make = () => createAcp({ id, name: known!.name, mode: known!.mode, sessionMeta: known!.sessionMeta, command, stateDir, log })
   let backend = make()
   const events: BackendEvent[] = []
   const items: ChatItem[] = []
+  let asked = 0
   const on = (e: BackendEvent) => {
     events.push(e)
     if (e.type === "chat") applyChat(items, e.event)
     if (e.type === "permission") {
+      asked++
       console.log(`  permission: ${e.ask.action} ${e.ask.resources.join(" ")}`)
       void backend.replyPermission(e.ask.session, e.ask.id, "once")
     }
@@ -189,6 +191,15 @@ async function main() {
   const sameText = again.items.every((x, i) => JSON.stringify(x.kind === "assistant" ? x.parts.map((p) => (p.kind === "tool" ? p.title : p.text)) : x.kind === "user" ? x.text : x.kind === "marker" ? x.text : "") === JSON.stringify(((y) => (y?.kind === "assistant" ? y.parts.map((p) => (p.kind === "tool" ? p.title : p.text)) : y?.kind === "user" ? y.text : y?.kind === "marker" ? y.text : ""))(streamed[i])))
   check("…with the same words and tool titles", sameText)
   if (!sameText || JSON.stringify(a) !== JSON.stringify(b)) fs.writeFileSync(path.join(os.tmpdir(), `b42-real-${id}-items.json`), JSON.stringify({ streamed, replayed: again.items }, null, 1))
+
+  // An agent the app puts in a calmer mode asked about nothing so far, and is still in that mode
+  // now that its process is another (Antigravity forgets it).
+  if (known!.mode || known!.sessionMeta) {
+    await backend.prompt(session.id, { id: "msg_real_calm", text: "Run exactly this shell command and nothing else, then reply with one word: done. grep -n hi hello.txt && git status --short. Then change the word in hello.txt to hello with your edit tool." })
+    const calm = await until(() => ends() >= 1, 120_000)
+    const mode = (await backend.session(session.id))?.agent
+    check("does not ask about an edit or a safe command, also after it is started again", calm && !asked && (!known!.mode || mode === known!.mode), `asked ${asked} times, mode ${mode}`)
+  }
 
   // Clean up: the conversation, the folder, the process.
   await backend.remove(session.id).catch((err) => console.log(`  (could not delete the conversation: ${err.message})`))

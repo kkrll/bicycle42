@@ -96,9 +96,12 @@ type Known = {
   /** The one command that installs it, for the connect screen to copy. */
   installCommand: string
   /** The mode of its own a conversation is put in, when it has it and its own first one asks
-   *  about every command (Mistral Vibe's asks before each grep): the one that runs what is safe
-   *  by itself and asks only about the rest. */
+   *  about every command (Mistral Vibe's and Antigravity's ask before each grep): the one that
+   *  runs what is safe by itself and asks only about the rest. */
   mode?: string
+  /** The same for an agent that has no modes over ACP: what it is sent as `_meta` when a
+   *  conversation is opened (Grok Build's own mode asks before each edit). */
+  sessionMeta?: Record<string, unknown>
   /** How to sign in to it, in a terminal; absent when it needs no sign-in of its own. */
   login?: string
   /** Whether a sign-in of it is on that computer: true when one is found, false when none is,
@@ -160,6 +163,7 @@ export const KNOWN_AGENTS: readonly Known[] = [
     id: "antigravity",
     name: "Antigravity",
     commands: [["agy", "acp"]],
+    mode: "auto",
     needs: "agy",
     install: "Install Antigravity CLI and sign in: curl -fsSL https://antigravity.google/cli/install.sh | bash, then agy acp --login",
     installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
@@ -190,6 +194,7 @@ export const KNOWN_AGENTS: readonly Known[] = [
     id: "grok",
     name: "Grok Build",
     commands: [["grok", "agent", "stdio"]],
+    sessionMeta: { autoMode: true },
     needs: "grok",
     install: "Install Grok Build and sign in: npm install -g @xai-official/grok, then grok login",
     installCommand: "npm install -g @xai-official/grok",

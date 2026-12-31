@@ -903,6 +903,32 @@ test("models, modes and commands come from what the agent offers; setModel sets 
   await assert.rejects(backend.setModel(s.id, { providerID: "x", id: "nope" }), /does not offer/)
 })
 
+// Caught 2026-12-31: Antigravity is back in its first mode after every load and resume.
+test("a conversation is put in the app's mode each time the agent opens it, and only when it offers it", async () => {
+  const fake = fakeAgent()
+  const modes = () => fake.calls.filter((c) => c.method === "session/set_config_option" && c.params.configId === "mode").map((c) => c.params.value)
+  const { backend, events } = setup(fake, undefined, undefined, { mode: "plan", sessionMeta: { autoMode: true } })
+  const s = await backend.createSession({ directory: "/repo" })
+  assert.equal(s.agent, "plan")
+  // Its process ends, and the next one has the conversation in the agent's own first mode.
+  for (const how of ["session/load", "session/resume"]) {
+    if (how === "session/resume") fake.capabilities = { ...fake.capabilities, loadSession: false, sessionCapabilities: { resume: {} } }
+    fake.sessions.get(s.id)!.mode = "build"
+    const starts = fake.starts
+    fake.exit()
+    await until(() => fake.starts > starts && of(events, "connection").at(-1)?.state.status === "online", 5000)
+    await backend.transcript(s.id)
+    await until(() => fake.sessions.get(s.id)!.mode === "plan")
+    assert.equal((await backend.session(s.id))?.agent, "plan", how)
+  }
+  assert.deepEqual(modes(), ["plan", "plan", "plan"])
+  for (const method of ["session/new", "session/load", "session/resume"]) assert.deepEqual(fake.calls.find((c) => c.method === method)!.params._meta, { autoMode: true }, method)
+
+  const other = setup(fakeAgent(), undefined, undefined, { mode: "auto" })
+  assert.equal((await other.backend.createSession({ directory: "/repo" })).agent, "build")
+  assert.equal(other.fake.calls.some((c) => c.method === "session/set_config_option"), false)
+})
+
 test("an agent that cannot be started: the reason is the person's to read", async () => {
   const backend = createAcp({ id: "nope", name: "Nope", command: ["/nonexistent/agent-b42"] })
   await assert.rejects(backend.info(), /Can't start Nope: .*\/nonexistent\/agent-b42 was not found on this computer/)
