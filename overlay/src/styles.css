@@ -230,7 +230,23 @@
 .meta { display: flex; align-items: center; gap: 12px; height: 20px; margin: 0 0 6px 2px; color: #d4d4d4; font-size: 12px; }
 .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fffaa0; font-weight: 500; }
 .hint.warn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fbbf24; }
-/* The card's keys: a "?" whose list shows while the pointer or the focus is on it. */
+/* The card's "/" and "?": commands on hover or click, keys while the pointer or focus is on "?". */
+.ctools { flex: none; display: flex; align-items: center; gap: 4px; }
+.thelp { position: relative; flex: none; display: flex; }
+.thelp.open::after { content: ""; position: absolute; right: -24px; top: 100%; width: min(340px, calc(100vw - 36px)); height: 8px; }
+.card.low .thelp.open::after { top: auto; bottom: 100%; }
+.tbtn { all: unset; box-sizing: border-box; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07); color: #b4b4b4; cursor: pointer;
+  font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tbtn:hover, .tbtn:focus-visible, .thelp.open .tbtn { background: rgba(255, 250, 160, 0.16); color: #fffaa0; }
+.thelp.open .tbtn { box-shadow: 0 0 0 1px rgba(255, 250, 160, 0.35); }
+.tbtn:focus-visible { box-shadow: 0 0 0 2px #fffaa0; }
+.tpop { position: absolute; right: -24px; top: calc(100% + 6px); z-index: 2; display: none;
+  width: min(340px, calc(100vw - 36px)); max-height: min(260px, 45vh); overflow: auto; padding: 4px; box-sizing: border-box;
+  background: #1a1a1b; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  font-size: 12px; line-height: 1.4; }
+.card.low .tpop { top: auto; bottom: calc(100% + 6px); }
+.thelp.open .tpop { display: block; }
 .khelp { position: relative; flex: none; display: flex; }
 .kq { all: unset; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: #8b8b8b; cursor: help; }
 .kq:hover, .kq:focus-visible { color: #ededed; background: rgba(255, 255, 255, 0.08); }

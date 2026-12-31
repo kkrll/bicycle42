@@ -9,6 +9,7 @@ import { hideSent } from "./sent.js";
 import { card, textarea, what } from "./mount.js";
 import { kick } from "../render.js";
 import { root } from "../mount.js";
+import { closeCmdMenu } from "./templates.js";
 
 // ── note card ───────────────────────────────────────────────────────────────────────────────
 export const PLACEHOLDER = "Note…"; // what else the card does (/, a pasted picture) is behind its "?"
@@ -27,7 +28,7 @@ export let cardAt = null; // where the note card last sat: the "Sent" chip appea
 
 /** The card's part of the layer. mount.js puts it in its place among the rest; mount() finds it. */
 export const CARD_HTML = `<div class="card" hidden><div class="meta"><span class="what"></span><span class="hint" hidden></span>
-      <span class="khelp"><button type="button" class="kq" aria-label="Keys" aria-describedby="b42-ckeys">${icon("help", 14)}</button><div class="kpop" id="b42-ckeys" role="tooltip"></div></span></div>
+      <span class="ctools"><span class="thelp" hidden><button type="button" class="tbtn" aria-label="Commands" aria-haspopup="menu" aria-expanded="false">/</button><div class="tpop" role="menu"></div></span><span class="khelp"><button type="button" class="kq" aria-label="Keys" aria-describedby="b42-ckeys">${icon("help", 14)}</button><div class="kpop" id="b42-ckeys" role="tooltip"></div></span></span></div>
     <button type="button" class="chip" title="Remove the template" hidden></button>
     <div class="cbody"><textarea rows="2" placeholder="${PLACEHOLDER}" spellcheck="false"></textarea>
       <button type="button" class="csend" aria-label="Send" title="Send (↵) · ${isMac ? "⌥" : "alt+"}click to work in parallel" disabled>${icon("↵")}</button></div>
@@ -43,6 +44,7 @@ export function updateCardMeta() {
 
 export function openCard() {
   hideSent();
+  closeCmdMenu();
   S.undo = null;
   S.card = true;
   updateCardMeta();
@@ -81,6 +83,7 @@ export function drawCardSend() {
 export function closeCard() {
   S.card = false;
   card.hidden = true;
+  closeCmdMenu();
   setHint("");
   if (root && root.activeElement === textarea) textarea.blur();
 }

@@ -872,3 +872,92 @@ test("a note sent back by the host whose element has gone says why it cannot go,
   assert.match(n.targets[0], /h1/);
   await page.close();
 });
+
+test("the card's / button shows commands on hover or click, picks without losing focus, and closes cleanly", async () => {
+  const { page, f } = await open();
+  await clickAt(page, f, "#cta");
+  assert.equal(await cardOpen(f), true);
+  const state = () => f.evaluate(() => {
+    const r = document.querySelector("b42-review").shadowRoot;
+    const thelp = r.querySelector(".thelp");
+    const tpop = r.querySelector(".tpop");
+    return {
+      hidden: thelp.hidden,
+      open: thelp.classList.contains("open"),
+      display: getComputedStyle(tpop).display,
+      names: [...tpop.querySelectorAll(".opt-name")].map((x) => x.textContent),
+      active: [...tpop.querySelectorAll(".opt.on .opt-name")].map((x) => x.textContent),
+      chip: r.querySelector(".chip").hidden ? null : r.querySelector(".chip").textContent,
+      text: r.querySelector("textarea").value,
+      focused: r.activeElement === r.querySelector("textarea"),
+    };
+  });
+  const rectOf = (sel) => f.evaluate((s) => {
+    const r = document.querySelector("b42-review").shadowRoot.querySelector(s).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel);
+  const frameBox = await page.locator("#page").boundingBox();
+  const move = async (sel) => {
+    const p = await rectOf(sel);
+    await page.mouse.move(frameBox.x + p.x, frameBox.y + p.y);
+  };
+  const clickShadow = async (sel) => {
+    const p = await rectOf(sel);
+    await page.mouse.click(frameBox.x + p.x, frameBox.y + p.y);
+  };
+
+  assert.equal((await state()).hidden, true, "hidden when the host sent no templates");
+  await f.evaluate(() => window.__b42.receive({
+    type: "state",
+    enabled: true,
+    pins: [],
+    templates: [
+      { name: "variants", hint: "5 options, from tame to wild" },
+      { name: "knobs", hint: "do it, with knobs to tune it" },
+      { name: "keep", hint: "keep the one shown" },
+      { name: "bake", hint: "write the knob values" },
+      { name: "polish", hint: "Refine the visual details" },
+    ],
+  }));
+  assert.equal((await state()).hidden, false);
+  assert.deepEqual((await state()).names, ["/variants", "/knobs", "/polish"], "internal templates stay out");
+  assert.equal((await state()).display, "none");
+
+  await page.keyboard.type("make it bolder");
+  // Hover "/" → opens popover; move into popover and click /variants → keeps words & caret, closes popover
+  await move(".tbtn");
+  await f.waitForFunction(() => document.querySelector("b42-review").shadowRoot.querySelector(".thelp").classList.contains("open"));
+  assert.equal((await state()).display, "block");
+  await clickShadow('.tpop .opt[data-name="variants"]');
+  let s = await state();
+  assert.equal(s.open, false);
+  assert.equal(s.display, "none");
+  assert.equal(s.chip, "/variants");
+  assert.equal(s.text, "make it bolder");
+  assert.equal(s.focused, true, "picking a command keeps the caret in the textarea");
+  assert.deepEqual(s.active, ["/variants"]);
+
+  // Hovering away closes after the leave grace
+  await move(".tbtn");
+  await f.waitForFunction(() => document.querySelector("b42-review").shadowRoot.querySelector(".thelp").classList.contains("open"));
+  await page.mouse.move(frameBox.x + 10, frameBox.y + 10);
+  await f.waitForFunction(() => !document.querySelector("b42-review").shadowRoot.querySelector(".thelp").classList.contains("open"));
+
+  // Clicking "/" pins it open; first Escape closes only the popover and keeps the note
+  await clickShadow(".tbtn");
+  await page.mouse.move(frameBox.x + 10, frameBox.y + 10);
+  await page.waitForTimeout(220);
+  assert.equal((await state()).open, true, "clicking / pins the popover open");
+  await page.keyboard.press("Escape");
+  assert.equal((await state()).open, false);
+  assert.equal(await cardOpen(f), true, "first Escape closes only the popover");
+  assert.equal((await state()).text, "make it bolder");
+
+  // Hovering "?" closes an open "/" popover so the two never overlap
+  await clickShadow(".tbtn");
+  assert.equal((await state()).open, true);
+  await move(".kq");
+  assert.equal((await state()).open, false, "hovering ? closes the / popover");
+  assert.equal(await f.evaluate(() => window.pageClicks), 0, "the page never saw clicks on /");
+  await page.close();
+});

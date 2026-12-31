@@ -1,5 +1,5 @@
 import { CARD_HTML, closeCard, openCard } from "./card.js";
-import { setTemplate } from "./templates.js";
+import { setTemplate, syncTemplates } from "./templates.js";
 import { clearDraft, hasDraft, restore } from "./draft.js";
 import { finish, refuse } from "./submit.js";
 import { hideSent, showSent } from "./sent.js";
@@ -18,6 +18,6 @@ export {
   drawShift,
   /** A note in progress: something on the page is selected, framed or drawn for it. */
   hasDraft,
-  clearDraft, restore, openCard, closeCard, setTemplate,
+  clearDraft, restore, openCard, closeCard, setTemplate, syncTemplates,
   showSent, hideSent, refuse, finish,
 };

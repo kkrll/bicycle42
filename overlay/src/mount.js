@@ -233,7 +233,10 @@ window.__b42 = {
     if (!root) return;
     switch (msg.type) {
       case "state":
-        if (Array.isArray(msg.templates)) S.templates = msg.templates.filter((t) => t && typeof t.name === "string");
+        if (Array.isArray(msg.templates)) {
+          S.templates = msg.templates.filter((t) => t && typeof t.name === "string");
+          Notes.syncTemplates();
+        }
         setEnabled(!!msg.enabled);
         if (msg.pins) setPins(msg.pins);
         if (msg.draft && !Notes.hasDraft() && !Canvas.hasEdits()) restoreDraft(msg.draft);

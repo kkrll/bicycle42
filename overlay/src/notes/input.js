@@ -6,12 +6,13 @@ import { DRAG_PX, mod, S, send } from "../state.js";
 import { elementsIn, pick, strokeTargets, toView } from "../page.js";
 import { draftChanged, restoreDraft, serializeDraft } from "../draft.js";
 import { openCard, updateCardMeta } from "./card.js";
-import { drawMenu, dropSlash, pickTemplate, setTemplate } from "./templates.js";
+import { closeCmdMenu, drawMenu, dropSlash, pickTemplate, setTemplate } from "./templates.js";
 import { setImages } from "./pictures.js";
 import { clearDraft, hasDraft } from "./draft.js";
 import { submit } from "./submit.js";
 import { hideSent, offerUndo } from "./sent.js";
-import { textarea } from "./mount.js";
+import { tbtn, textarea } from "./mount.js";
+import { root } from "../mount.js";
 import * as Canvas from "../canvas/api.js";
 import { setBrush } from "../mode.js";
 import { block, isOurs, pagePress } from "../input.js";
@@ -20,6 +21,7 @@ import { kick } from "../render.js";
 // ── the page's pointer ───────────────────────────────────────────────────────────────────
 export function pointerDown(e) {
   if (!pagePress(e)) return;
+  closeCmdMenu();
   S.drag = {
     x0: e.clientX,
     y0: e.clientY,
@@ -153,6 +155,8 @@ export function key(e) {
     if (S.menu) {
       // First Esc closes the template list and keeps the selection, and the words before the "/".
       dropSlash();
+    } else if (closeCmdMenu()) {
+      // First Esc closes the "/" popover and keeps the note.
     } else if (S.card || hasDraft()) {
       // Typed words are not thrown away on a slip: for a few seconds mod+Z brings the note back.
       const kept = textarea.value.trim() ? { ...serializeDraft(), images: S.images } : null;
@@ -199,6 +203,7 @@ export function key(e) {
     return;
   }
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    if (root?.activeElement === tbtn) return;
     block(e);
     submit(e.altKey);
     return;

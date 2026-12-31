@@ -549,8 +549,13 @@ async function main() {
 
   // ── templates: "/" in the note card ────────────────────────────────────────────────────────
   await click("#cta")
+  const tb = (await js(`(() => { const r = ${shadow}.querySelector('.tbtn').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)) as { x: number; y: number }
+  await mouse("mouseMoved", tb.x, tb.y, { button: "none" })
+  await until(async () => (await js(`getComputedStyle(${shadow}.querySelector('.tpop')).display`)) === "block", 2000)
+  check("the / button shows the templates on hover", (await js(`getComputedStyle(${shadow}.querySelector('.tpop')).display === 'block' && [...${shadow}.querySelectorAll('.tpop .opt-name')].map((x) => x.textContent).join() === '/variants,/grade,/done'`)) === true)
   await dbg.sendCommand("Input.insertText", { text: "/" })
-  await until(async () => (await js(`${shadow}.querySelectorAll('.menu:not([hidden]) .opt').length`)) === 4, 2000)
+  await until(async () => (await js(`${shadow}.querySelectorAll('.menu:not([hidden]) .opt').length`)) === 3, 2000)
+  check("typing / closes the hover popover so the two lists never overlap", (await js(`getComputedStyle(${shadow}.querySelector('.tpop')).display`)) === "none")
   await snap("overlay-templates")
   await dbg.sendCommand("Input.insertText", { text: "gr" })
   await until(async () => (await js(`[...${shadow}.querySelectorAll('.menu .opt-name')].map((x) => x.textContent).join()`)) === "/grade", 2000)
