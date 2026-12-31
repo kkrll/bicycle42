@@ -301,6 +301,43 @@ test("a review that can't be told from a newer version's: nothing is taken for a
   }
 })
 
+test("a week-old note still to be sent keeps what it sends when another review is from a newer version, since not every note is known then", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-ctl-"))
+  leave(dir, "shots", [["old", "-before.jpg", 8]])
+  leave(dir, "outbox", [["waiting", ".json", 8]])
+  const h = await boot({
+    dir,
+    settings: { version: 1 },
+    reviews: {
+      "http://unopened.test": { version: 1, notes: [{ id: "waiting", n: 1, text: "waiting", status: "queued", held: true, lane: "main", anchor: {} }] },
+      "http://newer.test": { version: 99, list: [] },
+    },
+  })
+  try {
+    // (The pictures go by age, so the sweep has run.)
+    await until(() => !isThere(dir, "shots", "old", "-before.jpg"))
+    await sleep(100)
+    await h.core.dispose()
+    assert.ok(isThere(dir, "outbox", "waiting", ".json"))
+  } finally {
+    await h.close()
+  }
+})
+
+test("settings from a newer version: the start cleans up nothing, however old", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bicycle42-ctl-"))
+  leave(dir, "shots", [["old", "-before.jpg", 30]])
+  leave(dir, "outbox", [["old", ".json", 30]])
+  const h = await boot({ dir, settings: { version: 99 } })
+  try {
+    await sleep(300)
+    await h.core.dispose()
+    assert.ok(isThere(dir, "shots", "old", "-before.jpg") && isThere(dir, "outbox", "old", ".json"))
+  } finally {
+    await h.close()
+  }
+})
+
 test("deleting a conversation removes its notes' pictures and what they sent; the notes stay, without them, and another conversation's keep theirs", async () => {
   const t = await historyOf()
   const { h } = t
@@ -323,6 +360,75 @@ test("deleting a conversation removes its notes' pictures and what they sent; th
     assert.ok(isThere(h.dir, "shots", b, "-before.jpg") && isThere(h.dir, "outbox", b, ".json"))
   } finally {
     await t.close()
+  }
+})
+
+// The three moments a picture can be at when its conversation goes: being taken, the note's own
+// being written, and the turn's pair being written.
+for (const [moment, held] of [
+  ["taken", undefined],
+  ["written", /-after\.jpg$/],
+  ["written for its turn", /turns.[0-9a-f]{32}.after\.jpg$/],
+] as const)
+  test(`a conversation deleted while a note's second picture is being ${moment}: no file is left, and the note does not say it has one`, async () => {
+    const t = await historyOf()
+    const { h } = t
+    const write = fs.promises.writeFile
+    let waiting = false
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const hold = () => ((waiting = true), gate)
+    try {
+      h.page.capture = () => shot("page")
+      h.page.viewport = { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }
+      const row = (id: string) => h.snap().review.notes.find((r) => r.id === id)!
+      const a = h.note("a")
+      await until(() => h.w.prompts.length === 1)
+      // From here on, what is held waits: the pictures of the page as it was are there.
+      if (held) fs.promises.writeFile = (async (...args: Parameters<typeof write>) => (held.test(String(args[0])) && (await hold()), write(...args))) as typeof write
+      else h.page.capture = () => hold().then(() => shot("page")) as never
+      await t.agentTurn(() => undefined, "1:done")
+      await until(() => waiting)
+
+      await h.cmd("deleteSession", t.s)
+      release()
+      await sleep(PAST_PICTURE)
+      assert.deepEqual([row(a).status, row(a).pictures, row(a).compare], ["done", undefined, undefined])
+      const shots = path.join(h.dir, "shots")
+      await until(() => !fs.readdirSync(shots, { recursive: true }).some((f) => String(f) !== "turns"))
+    } finally {
+      release()
+      fs.promises.writeFile = write
+      await t.close()
+    }
+  })
+
+test("deleting a conversation removes its notes' pictures at the project's addresses not opened in this run too, and leaves their reviews as they are", async () => {
+  const work = folder("unopened")
+  const UNOPENED = "http://unopened.test"
+  const h = await boot({
+    settings: { version: 1, sites: { [SITE]: { directory: work }, [UNOPENED]: { directory: work }, "http://no-notes.test": { directory: work } } },
+  })
+  try {
+    const s = await h.ready(work)
+    const note = (id: string, n: number, status: string, session = s) => ({ id, n, text: id, status, lane: "main", anchor: {}, message: `m-${id}`, session, pictures: "both" })
+    const file = path.join(h.dir, "reviews", `${encodeURIComponent(UNOPENED)}.json`)
+    const review = JSON.stringify({ version: 1, notes: [note("done", 1, "done"), note("failed", 2, "failed"), note("queued", 3, "queued"), note("other", 4, "done", "another conversation")] })
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, review)
+    const ids = ["done", "failed", "queued", "other"]
+    leave(h.dir, "shots", ids.flatMap((id) => [[id, "-before.jpg", 0], [id, "-after.jpg", 0]] as Array<[string, string, number]>))
+    leave(h.dir, "outbox", ids.map((id) => [id, ".json", 0]))
+
+    await h.cmd("deleteSession", s)
+    await h.core.dispose()
+    const left = (sub: "shots" | "outbox", rest: string) => ids.filter((id) => isThere(h.dir, sub, id, rest))
+    assert.deepEqual([left("shots", "-before.jpg"), left("shots", "-after.jpg")], [["other"], ["other"]])
+    // The one the agent still had can be retried once its address is opened.
+    assert.deepEqual(left("outbox", ".json"), ["queued", "other"])
+    assert.equal(fs.readFileSync(file, "utf8"), review)
+  } finally {
+    await h.close()
   }
 })
 

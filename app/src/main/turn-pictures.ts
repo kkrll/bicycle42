@@ -97,10 +97,12 @@ export function createTurnPictures(deps: {
   frame: AskFrame
   /** One at a time with the notes' own pictures: each scrolls the page. */
   serial<T>(job: () => Promise<T>): Promise<T>
+  /** The conversation was deleted: its notes keep no pictures. */
+  deleted(session: string): boolean
   changed(s: Site): void
   log(level: "warn", msg: string, data?: unknown): void
 }): TurnPictures {
-  const { page, site, boardOpen, shots, frame, serial, changed, log } = deps
+  const { page, site, boardOpen, shots, frame, serial, deleted, changed, log } = deps
   /** By conversation: the picture its turn under way began with (one being taken, maybe). */
   const begun = new Map<string, Promise<PageShot | undefined>>()
 
@@ -141,13 +143,13 @@ export function createTurnPictures(deps: {
   const carries = (s: Site, session: string) =>
     s.review.rows().some((r) => r.status === "sending" || ((r.status === "queued" || r.status === "working") && r.session === session))
 
-  async function keep(s: Site, finished: string[], before: PageShot, after: PageShot) {
+  async function keep(s: Site, session: string, finished: string[], before: PageShot, after: PageShot) {
     const ids = finished.filter((id) => s.review.note(id))
-    if (!ids.length || !(await shots.saveTurn(ids, before.uri, after.uri))) return
+    if (!ids.length || deleted(session) || !(await shots.saveTurn(ids, before.uri, after.uri))) return
     let marked = false
     for (const id of ids) {
-      // Removed while the pair was written: it lets go of it again.
-      if (!s.review.note(id)) void shots.drop(id)
+      // Removed, or its conversation deleted, while the pair was written: it lets go of it again.
+      if (deleted(session) || !s.review.note(id)) void shots.drop(id)
       else marked = s.review.mark(id, { compare: true }) || marked
     }
     if (marked) changed(s)
@@ -160,7 +162,7 @@ export function createTurnPictures(deps: {
       let after: Promise<PageShot | undefined> | undefined
       if (was && edge !== "start") {
         after = was.then((before) => (before && finished.length ? serial(() => settled(s, before)).catch(() => undefined) : undefined))
-        void Promise.all([was, after]).then(([before, done]) => before && done && keep(s, finished, before, done))
+        void Promise.all([was, after]).then(([before, done]) => before && done && keep(s, session, finished, before, done))
       }
       begun.delete(session)
       if (edge === "end" || !carries(s, session)) return

@@ -476,7 +476,6 @@ export function createCore(host: Host): Core {
    *  aside (`retired`), which nothing reaches, nor of files moved aside. Undefined when that can't
    *  be said for sure: a file that can't be read, or from a newer version. */
   async function savedNotes(): Promise<{ id: string; status?: unknown }[] | undefined> {
-    if (store.readOnly) return undefined
     const { prefix, servers, retired } = store.settings()
     const spacePrefix = (x: { space?: unknown }) => (x.space as { prefix?: string } | undefined)?.prefix
     const live = new Set([prefix ?? "", ...(servers ?? []).map(spacePrefix)])
@@ -496,31 +495,41 @@ export function createCore(host: Host): Core {
           // Its notes are lost to the app: opened, it is moved aside.
           continue
         }
-        if (typeof data?.version === "number" && data.version > REVIEW_VERSION) return undefined
+        if (typeof data?.version === "number" && data.version > REVIEW_VERSION) {
+          log("warn", "a review is from a newer version; only old pictures of notes are cleaned up", { file: f, version: data.version })
+          return undefined
+        }
         for (const n of Array.isArray(data?.notes) ? data.notes : []) if (typeof n?.id === "string") out.push(n)
       }
       return out
     } catch (err) {
-      log("warn", "can't read every saved note; only what is old is cleaned up", say(err))
+      log("warn", "can't read every saved note; only old pictures of notes are cleaned up", say(err))
       return undefined
     }
   }
 
   /** Removes the notes' pictures and what they send once they are a week old (SHOT_KEEP_DAYS), and
    *  what is of no note any more. In the background, a file at a time. A note still to be sent, or
-   *  with the agent, keeps what it sends. */
+   *  with the agent, keeps what it sends: where not every note is known (`savedNotes`), which those
+   *  are can't be said, so nothing that is sent goes, and pictures go by age alone. Nothing at all
+   *  goes when a newer version's files were met: this run changes nothing on disk. */
   async function sweepFiles() {
+    if (store.readOnly) return
     // A note made from here on is not among those collected: its files are newer than this. (A
     // second to spare, for file times that lag the clock.)
     const now = Date.now() - 1000
     const saved = await savedNotes()
-    if (disposed) return
+    // (A newer version's file may have been opened meanwhile.)
+    if (disposed || store.readOnly) return
     const loaded = [...sites.values()].flatMap((s) => s.review.rows())
     const all = [...(saved ?? []), ...loaded]
     const known = saved && new Set([...all.map((n) => n.id), ...outbox.keys()])
     const waiting = new Set([...all.filter((n) => n.status !== "done" && n.status !== "failed").map((n) => n.id), ...outbox.keys()])
-    const [shots, sent] = await Promise.all([noteShots.sweep({ keepIds: known, now }), outboxFiles.sweep({ keepIds: waiting, knownIds: known, now })])
-    if (shots.removedFiles || shots.removedTurns || sent.removed) log("info", "old pictures of notes were removed", { ...shots, removedSent: sent.removed, freedBytes: shots.freedBytes + sent.freedBytes })
+    const [shots, sent] = await Promise.all([
+      noteShots.sweep({ keepIds: known, now }),
+      known ? outboxFiles.sweep({ keepIds: waiting, knownIds: known, now }) : { removed: 0, freedBytes: 0 },
+    ])
+    if (shots.removedFiles || shots.removedTurns || sent.removed) log("info", "old pictures of notes, and what old notes sent, were removed", { ...shots, removedSent: sent.removed, freedBytes: shots.freedBytes + sent.freedBytes })
   }
 
   /** The conversation's pictures, served to the window by address (pictures.ts). A note's own
@@ -1509,6 +1518,9 @@ export function createCore(host: Host): Core {
   /** What a saved agent is called: the reviewer's name, else its own. */
   const serverCalled = (x: SavedServer) => describe(x).name
 
+  /** Every saved address of a project, by its folder, opened in this run or not. */
+  const placesOf = (directory: string) => Object.keys(store.settings().sites).filter((place) => placeEntry(place)?.directory === directory)
+
   /** The project's conversations as the list shows them: the ones not put away, the pinned
    *  first, each with the count and the words of the notes it was sent at any of the project's
    *  addresses (a background conversation's with the conversation it runs beside). */
@@ -1518,7 +1530,7 @@ export function createCore(host: Host): Core {
     const pinned = new Set(project?.pinned ?? [])
     const beside = new Map(Object.entries(project?.bg ?? {}).map(([main, bg]) => [bg, main]))
     const said = new Map<string, string[]>()
-    const places = saved ? Object.keys(store.settings().sites).filter((place) => placeEntry(place)?.directory === saved.directory) : []
+    const places = saved ? placesOf(saved.directory) : []
     for (const n of places.flatMap(saidAt)) {
       const id = beside.get(n.session) ?? n.session
       said.set(id, [...(said.get(id) ?? []), n.text])
@@ -1916,19 +1928,32 @@ export function createCore(host: Host): Core {
     return run
   }
 
+  /** The conversations deleted in this run: a picture still being taken for a note of theirs is
+   *  not kept (deleteSession has removed the ones there were). */
+  const deletedSessions = new Set<string>()
+
   async function afterPicture(s: Site, id: string) {
     const p = page
     const shot = s.review.note(id)?.shot
     if (!p || !shot) return
+    /** The note was removed, or its conversation deleted: it has no pictures any more. */
+    const gone = () => {
+      const note = s.review.note(id)
+      return !note || (!!note.session && deletedSessions.has(note.session))
+    }
     // A note taken back meanwhile has nothing to show: the area is as it was before it.
-    const stillHere = () => page === p && site === s && s.review.note(id)?.status === "done" && !s.review.note(id)?.takenBack && samePage(p.state().url, shot.url)
+    const stillHere = () => !gone() && page === p && site === s && s.review.note(id)?.status === "done" && !s.review.note(id)?.takenBack && samePage(p.state().url, shot.url)
     try {
       const v = shot.viewport
       const frame = await settledCapture(p, pageFrame, { scroll: [Number(v.scrollX), Number(v.scrollY)], width: v.w, stillHere })
       if (!frame) return
       // The page has its scroll back while the picture is cut: only the area is kept.
       const file = await notePicture(frame, { bounds: shot.bounds, viewport: v }, s.review.note(id)?.n ?? 0)
-      if ((await noteShots.save(id, "after", file.uri)) && s.review.mark(id, { pictures: "both" })) changed(s)
+      if (gone()) return
+      const saved = await noteShots.save(id, "after", file.uri)
+      // Gone while it was written: it goes again, and the note is not said to have it.
+      if (gone()) return void noteShots.drop(id)
+      if (saved && s.review.mark(id, { pictures: "both" })) changed(s)
     } catch (err) {
       log("warn", "no picture of the note's area after the agent was done", say(err))
     }
@@ -1942,6 +1967,7 @@ export function createCore(host: Host): Core {
     shots: noteShots,
     frame: (p, ask) => pageFrame(p, ask),
     serial: oneAtATime,
+    deleted: (id) => deletedSessions.has(id),
     changed: (s) => changed(s),
     log,
   })
@@ -3946,7 +3972,12 @@ export function createCore(host: Host): Core {
     },
     async deleteSession(id) {
       if (typeof id !== "string" || !id) return
+      // The project's addresses, by the name their notes are saved under: as they are now, since
+      // another agent may be the one in use once this one has answered.
+      const directory = site && siteSettings(site.origin)?.directory
+      const saved = directory ? placesOf(directory).map(reviewKey) : []
       await need().remove(id)
+      deletedSessions.add(id)
       unpin(id)
       // The agent says so too (sessionGone); by then the site has moved on, so that it goes to
       // the conversation before this one and not to a new one.
@@ -3959,6 +3990,20 @@ export function createCore(host: Host): Core {
           void noteShots.drop(note)
           void outboxFiles.drop(note)
           if (s.review.mark(note, { pictures: undefined, compare: undefined })) changed(s)
+        }
+      }
+      // And those at the project's addresses not opened in this run. Their reviews are only read:
+      // a note that says it has pictures stops saying so when they are asked for (notePictures,
+      // turnPictures). One still with the agent there fails once its address is opened, and can
+      // be retried: it keeps what it sends.
+      const opened = new Set([...sites.keys()].map(reviewKey))
+      for (const key of saved) {
+        if (opened.has(key)) continue
+        const review = createReview(store.loadReview(key))
+        for (const { id: note, status } of review.rows()) {
+          if (review.note(note)?.session !== id) continue
+          void noteShots.drop(note)
+          if (status === "done" || status === "failed") void outboxFiles.drop(note)
         }
       }
       const open = session?.id === id
