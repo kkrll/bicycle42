@@ -99,12 +99,13 @@ function NoteDetail(props: { note: NoteRow }) {
   const [slow, setSlow] = createSignal(false)
 
   // One array for as long as the pictures are the same: <For> keeps each <img> (and the picture
-  // it has decoded) instead of making both anew whenever the list is read.
+  // it has decoded) instead of making both anew whenever the list is read. Each says which it is:
+  // either can be the only one left.
   const pictures = createMemo(() => {
     const s = shots()
     return [
-      ...(s?.before ? [{ name: `Note ${n().n}: before`, src: s.before }] : []),
-      ...(s?.after ? [{ name: `Note ${n().n}: after`, src: s.after }] : []),
+      ...(s?.before ? [{ label: "Before", name: `Note ${n().n}: before`, src: s.before }] : []),
+      ...(s?.after ? [{ label: "After", name: `Note ${n().n}: after`, src: s.after }] : []),
     ]
   })
   const loadDiff = () => {
@@ -226,12 +227,12 @@ function NoteDetail(props: { note: NoteRow }) {
               {(picture, i) => (
                 <button class="note-shot" title={`${picture.name}. Click to enlarge; the arrow keys go between the two.`} onClick={() => openLightbox(pictures(), i())}>
                   <img src={picture.src} alt={picture.name} loading="lazy" decoding="async" />
-                  <span>{i() === 0 ? "Before" : "After"}</span>
+                  <span>{picture.label}</span>
                 </button>
               )}
             </For>
           </div>
-          <Show when={n().status === "done" && pictures().length === 1}>
+          <Show when={n().status === "done" && shots()?.before && !shots()?.after}>
             <p class="note-aside">No picture after: the page was elsewhere, or at another width, when the agent finished.</p>
           </Show>
         </Show>

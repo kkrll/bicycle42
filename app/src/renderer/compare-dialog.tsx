@@ -40,10 +40,10 @@ function pixels(img: HTMLImageElement, w: number, h: number): ImageData {
   return g.getImageData(0, 0, w, h)
 }
 
-/** Each pair's changes, worked out once at the page's CSS size (see changes.ts). */
+/** Each pair's changes, worked out once, at most 1440 px wide (see changes.ts). */
 const changes = changesCache<Pictures>(async (p) => {
   const [b, a] = await Promise.all([loaded(p.before), loaded(p.after)])
-  const { width, height } = cssSize({ width: a.naturalWidth, height: a.naturalHeight }, window.devicePixelRatio)
+  const { width, height } = cssSize({ width: a.naturalWidth, height: a.naturalHeight })
   return { before: pixels(b, width, height), after: pixels(a, width, height) }
 })
 

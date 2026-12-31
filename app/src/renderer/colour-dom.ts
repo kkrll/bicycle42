@@ -11,8 +11,9 @@ const MOST = 2000
 
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const RGB_FN = /^rgba?\(\s*([^)]+?)\s*\)$/i
-const NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
-const PCT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%$/i
+// (A digit has to follow the point, as CSS has it: `255.` is no number.)
+const NUM = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i
+const PCT = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%$/i
 
 const clamp01 = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x)
 const lchFromSrgb = (r: number, g: number, b: number, a: number): Lch => {

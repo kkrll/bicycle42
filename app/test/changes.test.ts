@@ -36,8 +36,8 @@ test("a pair that could not be read is tried again", async () => {
   assert.equal(reads, 2)
 })
 
-test("the difference is worked out at one pixel per CSS pixel", () => {
-  assert.deepEqual(cssSize({ width: 2880, height: 1800 }, 2), { width: 1440, height: 900 })
-  assert.deepEqual(cssSize({ width: 1440, height: 900 }, 1), { width: 1440, height: 900 })
-  assert.deepEqual(cssSize({ width: 1440, height: 900 }, 0.5), { width: 1440, height: 900 }, "never larger than the pictures")
+test("the difference is worked out at most 1440 px wide, and never brought down twice", () => {
+  assert.deepEqual(cssSize({ width: 1440, height: 900 }), { width: 1440, height: 900 }, "a turn's picture, kept at 1440, as it is")
+  assert.deepEqual(cssSize({ width: 2880, height: 1800 }), { width: 1440, height: 900 }, "an older one, kept at the screen's pixels")
+  assert.deepEqual(cssSize({ width: 390, height: 844 }), { width: 390, height: 844 }, "never larger than the pictures")
 })

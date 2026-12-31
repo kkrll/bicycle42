@@ -1,11 +1,15 @@
 // What changed between the page before and after a turn (compare.tsx's Changes): the share of
 // pixels that changed, and a picture of "after" greyed out with them marked. Worked out once per
-// pair of pictures (and colour of the mark), at the page's CSS size rather than its device
-// pixels: a quarter of the work on a 2× screen, and switching back to Changes costs nothing.
+// pair of pictures (and colour of the mark), at most MAX_COMPARE_WIDTH wide: a quarter of the
+// work for a picture kept at a 2× screen's device pixels, and switching back to Changes costs
+// nothing.
 // Nothing of the DOM here but ImageData, so it is tested in node.
 
 /** A channel that moved more than this (of 255) counts as changed: JPEG's own noise stays under. */
 const CHANGED = 40
+/** The widest the difference is worked out at, image px: as wide as a turn's pictures are kept
+ *  now (main/turn-pictures.ts). Older ones were kept at the screen's own pixels. */
+const MAX_COMPARE_WIDTH = 1440
 
 export type Mark = [number, number, number]
 export type Changes = { share: number; image: ImageData }
@@ -37,10 +41,11 @@ export function changesOf(before: ImageData, after: ImageData, mark: Mark): Chan
   return { share: w * h ? changed / (w * h) : 0, image: out }
 }
 
-/** The size the difference is worked out at: the pictures' own (device pixels) over `scale`, the
- *  screen's pixel ratio, so one CSS pixel each. */
-export function cssSize(natural: { width: number; height: number }, scale: number): { width: number; height: number } {
-  const k = Math.max(1, scale || 1)
+/** The size the difference is worked out at: the pictures' own, brought down to MAX_COMPARE_WIDTH
+ *  when they are wider. Not by the screen's pixel ratio: a picture already brought down to that
+ *  width would be halved again. */
+export function cssSize(natural: { width: number; height: number }): { width: number; height: number } {
+  const k = Math.max(1, natural.width / MAX_COMPARE_WIDTH)
   return { width: Math.max(1, Math.round(natural.width / k)), height: Math.max(1, Math.round(natural.height / k)) }
 }
 

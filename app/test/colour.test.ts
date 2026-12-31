@@ -144,7 +144,7 @@ test("lchOfCss fast-paths #hex (3/4/6/8) and rgb()/rgba() without touching the D
       probeReads++
       return { color: "" }
     }
-    for (const invalid of ["#12", "#12345", "#gggggg", "rgb(255, 0)", "rgb(255, 50%, 0)", "rgb(255, 0 0)", "rgb(255 0 0, 0.5)", "rgb(255, 0, 0 / 0.5)", "rgb(255 0 0 0.5)"]) {
+    for (const invalid of ["#12", "#12345", "#gggggg", "rgb(255, 0)", "rgb(255, 50%, 0)", "rgb(255, 0 0)", "rgb(255 0 0, 0.5)", "rgb(255, 0, 0 / 0.5)", "rgb(255 0 0 0.5)", "rgb(255. 0 0)", "rgba(10,30,55,1.%)"]) {
       const before = probeReads
       assert.equal(lchOfCss(invalid), null, invalid)
       assert.equal(probeReads, before + 1, `${invalid} should fall through to DOM probe`)

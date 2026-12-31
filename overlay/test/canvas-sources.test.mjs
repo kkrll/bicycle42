@@ -149,4 +149,41 @@ test("hosted: the view says where the selection is written — its component, th
   await page.close();
 });
 
+test("hosted: a theme or state put on an ancestor looks for the selection's rules again", async () => {
+  const { page, f, errors } = await open();
+  await f.evaluate(() => {
+    const s = document.createElement("style");
+    s.setAttribute("data-vite-dev-id", "/home/k/app/src/theme.css");
+    s.textContent = [
+      ".cta { font-style: normal; }",
+      ".dark .cta { font-style: italic; }",
+      '[data-theme="night"] .cta { font-weight: 700; }',
+      '[data-state="open"] .cta { font-weight: 600; }',
+    ].join("\n");
+    document.head.appendChild(s);
+    document.getElementById("cta").classList.add("cta");
+  });
+  await clickAt(page, f, "#cta");
+  await until(page, "(v) => v.sources.length");
+  const labels = async () => (await view(page)).sources.map((s) => s.label);
+  assert.deepEqual(await labels(), [".cta"]);
+
+  // An attribute alone: nothing else of the page changes, and the selection stays.
+  await f.evaluate(() => document.documentElement.classList.add("dark"));
+  await until(page, "(v) => v.sources.length === 2");
+  assert.deepEqual(await labels(), [".dark .cta", ".cta"]);
+  await f.evaluate(() => document.documentElement.classList.remove("dark"));
+  await until(page, "(v) => v.sources.length === 1");
+  assert.deepEqual(await labels(), [".cta"]);
+
+  await f.evaluate(() => document.body.setAttribute("data-theme", "night"));
+  await until(page, "(v) => v.sources.length === 2");
+  assert.deepEqual(await labels(), ['[data-theme="night"] .cta', ".cta"]);
+  await f.evaluate(() => document.querySelector("header").setAttribute("data-state", "open"));
+  await until(page, "(v) => v.sources.length === 3");
+  assert.deepEqual(await labels(), ['[data-state="open"] .cta', '[data-theme="night"] .cta', ".cta"]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 const act = (page, a) => page.evaluate((x) => window.__harness.act("canvas", x), a);

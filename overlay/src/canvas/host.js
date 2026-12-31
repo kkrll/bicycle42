@@ -205,11 +205,20 @@ export function hostView() {
   putView("canvas", H.view);
 }
 
+/** What a page's theme and state rules match on, of the element and everything it is in. (Read as
+ *  attributes: an SVG element's className is an object.) */
+function themed(el) {
+  let s = "";
+  for (let p = el; p; p = p.parentElement) s += `\n${p.getAttribute("class")}|${p.getAttribute("data-theme")}|${p.getAttribute("data-state")}`;
+  return s;
+}
+
 /** Where the selection is written: its component's file, and the files of the page's CSS rules
  *  that match it (sources.js). Every stylesheet of the page is read for it (three thousand rules:
  *  a few ms on a page with a design system), so what that reading is made from is kept and
  *  compared here, and the list goes again only when one of those changed:
- *  - the selection, and the class it says it has (a rule matches a class that changed);
+ *  - the selection, and the class, data-theme and data-state of it and of what it is in (a rule
+ *    matches a class that changed, and `.dark .cta` one on <html>: no mutation domVersion counts);
  *  - the page's stylesheets, and the window (an @media query's answer), which the stylesheet's
  *    number and the two sizes stand for;
  *  - the page's tree (domVersion: an element put in, taken out or rewritten matches other rules),
@@ -224,7 +233,7 @@ export function hostView() {
  *  showing the one before it. */
 function sources(el) {
   const now = performance.now();
-  const key = el ? `${el.getAttribute("class") ?? ""}|${document.styleSheets.length}|${window.innerWidth}x${window.innerHeight}` : "";
+  const key = el ? `${document.styleSheets.length}|${window.innerWidth}x${window.innerHeight}${themed(el)}` : "";
   if (el === H.srcEl && key === H.srcKey && domVersion === H.srcDom && srcStyled === H.srcStyled) return H.srcs;
   if (el === H.srcEl && now - H.srcAt < 500) return H.srcs;
   H.srcEl = el;
