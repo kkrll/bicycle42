@@ -159,7 +159,7 @@ const AGENTS: MentionOption[] = [
 // The known agents' adapters as main pins them (agents.ts); "Always the newest" turned on here.
 const mockLatest = new Set<string>()
 function mockAgent(id: string, latest: boolean): LocalAgent {
-  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.16.1", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.119.0", true]
+  const [name, pkg, version, tested] = id === "codex" ? ["Codex", "@agentclientprotocol/codex-acp", "2.18.0", false] : ["Claude Code", "@agentclientprotocol/claude-agent-acp", "0.120.1", true]
   const v = latest ? "latest" : version
   return { id, name, command: `npx -y ${pkg}@${v}`, installed: true, adapter: { version: v, tested: !latest && tested, latest, own: false } }
 }
@@ -1085,7 +1085,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       const known = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", opencode: "OpenCode", vibe: "Mistral Vibe", grok: "Grok Build", pi: "Pi" }[agent.id]
       const id = known ? agent.id : "custom-1a2b3c4d"
       Object.assign(state, base(), {
-        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.119.0" },
+        connection: { status: "online", url: agent.host ? `acp://${id}@${encodeURIComponent(agent.host)}` : `acp://${id}`, version: "0.120.1" },
         harness: { kind: known ? agent.id : "custom", name: known ?? agent.command?.split(" ")[0]?.split("/").pop() ?? "agent", here: !agent.host, ...(agent.host ? { host: agent.host } : {}) },
         ...(agent.host ? { home: "/home/dev" } : {}),
         can: { queue: true, steer: true, fork: true },
