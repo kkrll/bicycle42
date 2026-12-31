@@ -20,6 +20,7 @@
 // finished. Counting `test(` in the source would miss the tests a loop declares.
 import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -42,6 +43,13 @@ if (!files.length) {
 }
 
 await heavyLock("unit tests")
+
+// Electron 44 downloads its binary lazily on first require("electron"), not during install. When
+// several test files in one shard require it at once on a fresh runner, concurrent extracts race
+// into node_modules/electron/dist. Trigger the download once here before workers spawn.
+if (files.some((f) => fs.readFileSync(f, "utf8").includes('require("electron")'))) {
+  createRequire(path.join(root, "package.json"))("electron")
+}
 
 const timeout = Number(process.env.UNIT_TIMEOUT_S ?? 600) * 1000
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "b42-unit-"))
