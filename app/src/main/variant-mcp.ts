@@ -86,17 +86,13 @@ server.registerTool("execute", {
   description: CODE_MODE_HELP,
   inputSchema: { code: z.string().max(64 * 1024) },
 }, async ({ code }, { signal }) => {
-  // A script that fails or runs out of time may leave a command in the queue, behind another
-  // script's: it goes with the script.
-  const ended = new AbortController()
-  const runSignal = AbortSignal.any([signal, ended.signal])
   try {
-    const result = await executeCode(code, (command) => invoke(command, runSignal))
+    // A script that fails or runs out of time aborts `runEnded` immediately (before its worker
+    // finishes terminating), so any command still waiting in the shared queue goes with it.
+    const result = await executeCode(code, (command, runEnded) => invoke(command, AbortSignal.any([signal, runEnded])))
     return { content: [{ type: "text", text: JSON.stringify(result ?? null) }] }
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: String(error) }] }
-  } finally {
-    ended.abort()
   }
 })
 void server.connect(new StdioServerTransport())

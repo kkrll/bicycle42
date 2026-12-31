@@ -146,10 +146,12 @@ function takeWorker() {
 }
 
 /** Runs the script and gives back the JSON value it returned (undefined when it returned nothing).
- *  Commands reach `invoke` one at a time, in the order they were asked for. */
-export async function executeCode(code: string, invoke: (command: VariantCommand) => Promise<unknown>): Promise<unknown> {
+ *  Commands reach `invoke` one at a time, in the order they were asked for. `signal` aborts as
+ *  soon as the script ends or fails, before the worker finishes terminating. */
+export async function executeCode(code: string, invoke: (command: VariantCommand, signal: AbortSignal) => Promise<unknown>): Promise<unknown> {
   if (code.length > LIMITS.code) throw new Error(`The script is too long (the limit is ${LIMITS.code} characters).`)
   const worker = takeWorker()
+  const ended = new AbortController()
 
   let over = false
   let calls = 0
@@ -160,7 +162,10 @@ export async function executeCode(code: string, invoke: (command: VariantCommand
 
   try {
     return await new Promise<unknown>((resolve, reject) => {
-      const fail = (message: string) => reject(new Error(message))
+      const fail = (message: string) => {
+        ended.abort()
+        reject(new Error(message))
+      }
 
       const send = (msg: ToWorker) => {
         if (over) return
@@ -175,7 +180,7 @@ export async function executeCode(code: string, invoke: (command: VariantCommand
         let ok = true
         let reply: string
         try {
-          reply = JSON.stringify(await invoke(readCommand(body))) ?? "null"
+          reply = JSON.stringify(await invoke(readCommand(body), ended.signal)) ?? "null"
           if (reply.length > LIMITS.reply) throw new Error("The answer is too large for a script.")
         } catch (err) {
           ok = false
@@ -212,6 +217,7 @@ export async function executeCode(code: string, invoke: (command: VariantCommand
     })
   } finally {
     over = true
+    ended.abort()
     clearTimeout(watchdog)
     clearTimeout(deadline)
     await worker.terminate()
