@@ -363,6 +363,9 @@ export function createAcp(opts: AcpOptions): Acp {
     if (changed) save()
   }
   let saveTimer: ReturnType<typeof setTimeout> | undefined
+  /** In the names of this one's temp files: one that replaces it (a reconnect) counts its writes
+   *  from 1 again, in the same process, and must not touch those still in flight here. */
+  const runId = crypto.randomUUID().slice(0, 8)
   /** Each write's number: a newer save makes an older one in flight drop its temp file. */
   let saveNo = 0
   /** Asynchronous writes, one after another (as store.ts's writeLater). */
@@ -381,7 +384,7 @@ export function createAcp(opts: AcpOptions): Acp {
     const step = async () => {
       // A newer save is queued, or was written at once by save(true): nothing older lands after it.
       if (n !== saveNo) return
-      const tmp = `${file}.${process.pid}.${n}.tmp`
+      const tmp = `${file}.${process.pid}.${runId}.${n}.tmp`
       try {
         await fs.promises.mkdir(path.dirname(file), { recursive: true })
         await fs.promises.writeFile(tmp, text, { mode: 0o600 })

@@ -33,7 +33,10 @@ function connect() {
 }
 
 /** Sends one command and waits for its answer: only one is under way at a time (`invoke`). */
-async function ask(line: string): Promise<string> {
+async function ask(line: string, signal: AbortSignal): Promise<string> {
+  // Given up by the agent, or its script has ended: nothing more of it reaches the page, neither
+  // from the queue nor sent again (below).
+  signal.throwIfAborted()
   const me = open ?? connect()
   const { socket } = me
   let timer: NodeJS.Timeout | undefined
@@ -63,16 +66,14 @@ async function ask(line: string): Promise<string> {
     me.answer = me.lost = undefined
     socket.unref()
   }
-  return ask(line)
+  return ask(line, signal)
 }
 
 let queue: Promise<unknown> = Promise.resolve()
 /** One at a time, in order, also those of two scripts at once. */
 function invoke(command: VariantCommand, signal: AbortSignal) {
   const answered = queue.then(async () => {
-    // Given up by the agent: nothing more of it reaches the page.
-    signal.throwIfAborted()
-    const { result, error } = JSON.parse(await ask(JSON.stringify({ ...command, keep: true }) + "\n")) as { result?: unknown; error?: string }
+    const { result, error } = JSON.parse(await ask(JSON.stringify({ ...command, keep: true }) + "\n", signal)) as { result?: unknown; error?: string }
     if (error) throw new Error(error)
     return result
   })
@@ -85,11 +86,17 @@ server.registerTool("execute", {
   description: CODE_MODE_HELP,
   inputSchema: { code: z.string().max(64 * 1024) },
 }, async ({ code }, { signal }) => {
+  // A script that fails or runs out of time may leave a command in the queue, behind another
+  // script's: it goes with the script.
+  const ended = new AbortController()
+  const runSignal = AbortSignal.any([signal, ended.signal])
   try {
-    const result = await executeCode(code, (command) => invoke(command, signal))
+    const result = await executeCode(code, (command) => invoke(command, runSignal))
     return { content: [{ type: "text", text: JSON.stringify(result ?? null) }] }
   } catch (error) {
     return { isError: true, content: [{ type: "text", text: String(error) }] }
+  } finally {
+    ended.abort()
   }
 })
 void server.connect(new StdioServerTransport())

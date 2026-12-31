@@ -82,6 +82,33 @@ function setup(fake: FakeAgent = fakeAgent(), stateDir?: string, beforeTurn?: (s
 
 const of = <T extends BackendEvent["type"]>(events: BackendEvent[], type: T) => events.filter((e): e is Extract<BackendEvent, { type: T }> => e.type === type)
 
+test("an agent and the one that replaces it in the same process each write the ledger through a temp file of their own", async (t) => {
+  const dir = tmp()
+  const real = fs.promises.writeFile
+  t.after(() => void (fs.promises.writeFile = real))
+  const temps: string[] = []
+  let release = () => {}
+  const both = new Promise<void>((r) => (release = r))
+  fs.promises.writeFile = (async (...args: Parameters<typeof real>) => {
+    if (!String(args[0]).startsWith(dir)) return real(...args)
+    temps.push(String(args[0]))
+    await real(...args)
+    await both
+  }) as typeof real
+  const warnings: string[] = []
+  const log: AcpOptions["log"] = (level, msg) => void (level === "warn" && warnings.push(msg))
+  const agents = [setup(fakeAgent(), dir, undefined, { log }), setup(fakeAgent(), dir, undefined, { log })]
+  for (const { backend } of agents) await backend.createSession({ directory: "/repo", title: "site" })
+  // The first write of each is under way at once.
+  await until(() => temps.length === 2)
+  release()
+  await until(() => !fs.readdirSync(dir).some((f) => f.endsWith(".tmp")))
+  await sleep(20)
+  assert.notEqual(temps[0], temps[1])
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(fs.readdirSync(dir), ["fake.json"])
+})
+
 test("streaming: a turn's words, thinking and tools show as they come, and the run ends once the queue is dry", async () => {
   const { backend, fake, events, items } = setup()
   fake.onPrompt = async (turn) => {

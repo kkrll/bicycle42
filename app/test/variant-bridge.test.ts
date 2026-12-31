@@ -98,6 +98,40 @@ test("scripts share one connection, in order; one the app ended is replaced, and
   }
 })
 
+test("a command a script leaves behind when it fails is not sent: neither from behind another script's, nor again after the app ended the connection", async () => {
+  const heard: string[] = []
+  const held = new Map<string, (socket: net.Socket) => void>()
+  /** The connection the next `op` comes in on; that one is not answered. */
+  const hold = (op: string) => new Promise<net.Socket>((r) => held.set(op, r))
+  const t = await withApp((op, socket) => {
+    heard.push(op)
+    const take = held.get(op)
+    if (!take) return say(socket, op)
+    held.delete(op)
+    take(socket)
+  })
+  try {
+    const groups = hold("groups")
+    const a = t.run("return await b42.variants.groups()")
+    const socket = await groups
+    assert.match(await t.run('b42.variants.remove("2"); throw new Error("failed")'), /failed/)
+    say(socket, "groups")
+    assert.equal(await a, '"groups"')
+    // Behind the removal in the queue: once it is answered, the removal has had its turn.
+    assert.equal(await t.run("return await b42.variants.list()"), '"list"')
+    assert.deepEqual(heard, ["groups", "list"])
+
+    const undo = hold("undo")
+    assert.match(await t.run('b42.variants.undo(); throw new Error("failed")'), /failed/)
+    ;(await undo).destroy()
+    assert.equal(await t.run("return await b42.variants.list()"), '"list"')
+    assert.deepEqual(heard, ["groups", "list", "undo", "list"])
+    assert.equal(t.connections(), 2)
+  } finally {
+    await t.close()
+  }
+})
+
 test("what takes longer than the 5 s a command or an idle connection has", { concurrency: true }, async (t) => {
   await Promise.all([
     t.test("a late answer is not taken for the next command's, and the late command is not sent again", async () => {

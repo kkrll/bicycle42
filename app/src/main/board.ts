@@ -702,8 +702,8 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
     let delay = 0
     for (const f of frames)
       if (f.r?.kind === "view" && f.r.shown && f.r.touched && !f.loading) {
+        // (`snap` clears `touched`, once it does take the picture: a view hidden meanwhile keeps it.)
         const r = f.r
-        r.touched = false
         const at = delay
         delay += REFRESH_STAGGER_MS
         if (!at) {
@@ -712,7 +712,7 @@ export function createBoard(window: BrowserWindow, opts: BoardOptions): Board {
         }
         const timer = setTimeout(() => {
           refreshTimers.delete(timer)
-          if (!disposed && f.r === r) void snap(f)
+          if (!disposed && f.r === r && r.touched) void snap(f)
         }, at)
         refreshTimers.add(timer)
       }
