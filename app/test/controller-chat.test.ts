@@ -312,7 +312,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await h.ready()
     await until(() => h.snap().can?.compact === true)
     const list = (await h.cmd("commands")) as { name: string; description?: string; builtin?: true }[]
-    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*clear", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "*takes", "review"])
+    assert.deepEqual(list.map((c) => `${c.builtin ? "*" : ""}${c.name}`), ["*compact", "*new", "*clear", "*undo", "*redo", "*rename", "*fork", "*checkpoint", "*flow", "*takes", "review"])
     assert.ok(list.every((c) => !c.builtin || c.description), "each says what it does")
   } finally {
     await h.close()
@@ -323,7 +323,7 @@ test("commands: the app's own come first and win over the agent's of the same na
     await none.ready()
     await sleep(100)
     const list = (await none.cmd("commands")) as { name: string }[]
-    assert.deepEqual(list.map((c) => c.name), ["new", "clear", "undo", "redo", "rename", "fork", "checkpoint", "takes"])
+    assert.deepEqual(list.map((c) => c.name), ["new", "clear", "undo", "redo", "rename", "fork", "checkpoint", "flow", "takes"])
   } finally {
     await none.close()
   }

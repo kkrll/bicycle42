@@ -6,6 +6,7 @@
 //   node_modules/.bin/electron --ozone-platform=headless --disable-gpu dist/test/flow-window.e2e.cjs
 import { app, BrowserWindow } from "electron"
 import path from "node:path"
+import { heavyLock } from "../scripts/heavy-lock.mjs"
 
 const results: boolean[] = []
 const check = (name: string, ok: boolean, detail: unknown = "") => {
@@ -15,6 +16,7 @@ const check = (name: string, ok: boolean, detail: unknown = "") => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function main() {
+  await heavyLock("flow window e2e")
   const win = new BrowserWindow({ width: 1440, height: 900, show: false, webPreferences: { offscreen: true } })
   win.setContentSize(1440, 900)
   const wc = win.webContents
