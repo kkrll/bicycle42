@@ -97,6 +97,7 @@ import { createStore, type Project, type SavedServer, type Settings } from "./st
 import { git as repoGit } from "./vcs"
 import { findZed, projectFile, sourceLines, type openZed } from "./zed"
 import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
+import { createFlows } from "./flow"
 
 type Level = "info" | "warn" | "error"
 
@@ -809,6 +810,7 @@ export function createCore(host: Host): Core {
     const review = site?.review
     const saved = site && siteSettings(site.origin)
     const model = defaultModel()
+    const flow = flows.state()
     return {
       connection,
       ...(serverName() ? { serverName: serverName() } : {}),
@@ -855,6 +857,7 @@ export function createCore(host: Host): Core {
       ...(update ? { update } : {}),
       ...(board ? { board: { id: boardId, panes: board.panes(), show: boardShowOf(store.settings().boardShow), ...(boardId === comparing ? { compare: true as const } : {}) } } : {}),
       ...(takes.state() ? { takes: takes.state() } : {}),
+      ...(flow ? { flow } : {}),
     }
   }
 
@@ -989,6 +992,7 @@ export function createCore(host: Host): Core {
   // ── connection ──────────────────────────────────────────────────────────────────────────────────
 
   function drop() {
+    flows.agentGone()
     forgetBusy()
     cut.clear()
     undelivered()
@@ -1136,6 +1140,8 @@ export function createCore(host: Host): Core {
     const same = !!backend && !!saved && "agent" in saved && saved.agent === agent && saved.host === where
     if (same) drop()
     const runCommand: Parameters<typeof variantBridge>[0] = async (directory, command) => {
+      // The project's map, whatever page is open.
+      if (command.op.startsWith("flow.") && backend === next) return flows.command({ ...(where ? { host: where } : {}), directory }, command)
       if (backend !== next || !page?.variantCommand || !site || siteSettings(site.origin)?.directory !== directory)
         throw new Error("Open this project's page in Bicycle42 first.")
       if (!command.op.startsWith("viewport.")) {
@@ -1324,6 +1330,7 @@ export function createCore(host: Host): Core {
       if (bgOf(origin)) owners.set(bgOf(origin)!, origin)
       for (const id of s.review.sessions()) owners.set(id, origin)
     }
+    flows.pageChanged()
     // The page is at another address of the same project: its conversation goes on as it is,
     // on screen too. Only the notes are the new address's.
     if (same && site) {
@@ -1500,6 +1507,40 @@ export function createCore(host: Host): Core {
     return { id, name: known.name, backend: b, shared: false }
   }
   const takes = createTakes({ dataDir: host.dataDir, agent: takeAgent, log, onChange: () => push() })
+
+  // ── the flow (flow.ts) ──────────────────────────────────────────────────────────────────────────
+
+  const flows = createFlows({
+    dataDir: host.dataDir,
+    project() {
+      const directory = site && siteSettings(site.origin)?.directory
+      return directory ? { ...(machine.local ? {} : { host: (machine as RemoteMachine).host }), directory } : undefined
+    },
+    origin: () => (site ? addressOf(site.origin) : ""),
+    page: () => page,
+    boardOpen: () => !!board,
+    preview: () => void (site?.review.enabled && commands.setMode("preview")),
+    frame: (p, ask) => pageFrame(p, ask),
+    serial: (job) => oneAtATime(job),
+    async open() {
+      const b = need()
+      await today()
+      return { session: needSession().id, message: b.messageId() }
+    },
+    async send({ session: id, message }, text, name) {
+      const b = need()
+      await startsRun(id, () => telling(id, text, (said) => b.prompt(id, { id: message, text: said }), message))
+      void autoName(id, name)
+    },
+    async waits({ session: id, message }) {
+      const b = need()
+      return !!(await b.session(id))?.busy || (await b.waiting(id)).includes(message)
+    },
+    cancel: ({ session: id, message }) => need().cancelQueued(id, message),
+    resume: ({ session: id }) => need().resume(id),
+    onChange: () => push(),
+    log,
+  })
 
   /** Which agent a saved one is, what it is called and where it runs: by the reviewer's name for
    *  it, else its own ("Claude Code"; a custom command's program), never by its id. */
@@ -1706,6 +1747,7 @@ export function createCore(host: Host): Core {
   function onBackend(e: BackendEvent) {
     // A take's conversation is the takes' own (takes.ts), not the reviewer's.
     if (takes.event(e)) return
+    flows.event(e)
     switch (e.type) {
       case "connection": {
         // The agent's computer out of reach, or back, with the agent at work there all along:
@@ -2439,6 +2481,7 @@ export function createCore(host: Host): Core {
   /** The page's state changed: it loads, it is somewhere else. */
   function onPageChange() {
     const url = page?.state().url ?? ""
+    flows.pageChanged()
     // A take's site is shown in the place of the reviewer's: it is not a site of its own, nor the
     // address to come back to.
     if (url && takes.which(url) !== undefined) return push()
@@ -2475,6 +2518,7 @@ export function createCore(host: Host): Core {
         review.setUnplaced([])
         takesTold = "" // (told by the push below)
         timings.document(s.origin, page?.state().url ?? "")
+        flows.document()
         page?.send({ type: "state", enabled: review.enabled, draft: review.draft, pins: pinsOf(review), templates: NOTE_TEMPLATES })
         // The docks the window draws: none of the overlay's own for those, from the first frame.
         if (docks.length) page?.send({ type: "docks", hosted: [...docks] })
@@ -2917,6 +2961,7 @@ export function createCore(host: Host): Core {
     { name: "rename", description: "Name this conversation: /rename new name", builtin: true },
     { name: "fork", description: "Go on in a copy of this conversation", builtin: true },
     { name: "checkpoint", description: "Mark this point to come back to: /checkpoint name", builtin: true },
+    { name: "flow", description: "Map a process of the site, as it is or as it should be: /flow show me how sign-up works", builtin: true },
     { name: "takes", description: "Three separate takes of an ask, each in its own copy of the project: /takes ask", builtin: true },
   ]
 
@@ -3086,6 +3131,7 @@ export function createCore(host: Host): Core {
       await unrestore(dir, r, on)
       return { say: "Brought back what was taken back." }
     },
+    flow: (_b, _current, args) => flows.start(args),
     async takes(_b, _current, args) {
       await commands.startTakes({ ask: args })
       return { say: `Making ${MAX_TAKES} takes, each in its own copy of the project. Keys 1 to ${MAX_TAKES} show one once it is ready.` }
@@ -3178,18 +3224,22 @@ export function createCore(host: Host): Core {
 
   const commands: Core["commands"] = {
     navigate(url) {
+      flows.moved()
       blocked = undefined
       elsewhere = undefined
       page?.load(url)
     },
     reload() {
+      flows.moved()
       if (blocked && !page?.state().url) return void blocked.again()
       page?.reload()
     },
     back() {
+      flows.moved()
       page?.back()
     },
     forward() {
+      flows.moved()
       page?.forward()
     },
     async saveDownload(id) {
@@ -3250,17 +3300,16 @@ export function createCore(host: Host): Core {
       line.cancelled = true
       line.held.cancel()
     },
-    // ── the flow (stubs: main/flow.ts) ──
-    openFlow() {},
-    sendFlow() {},
-    editFlow() {},
-    undoFlow() {},
-    showFlowStep() {},
-    takeFlowPictures() {},
-    useFlowPage() {},
-    flowPicture: () => null,
-    buildFlow() {},
-    dropFlow() {},
+    openFlow: (open) => flows.open(open === true),
+    sendFlow: (text) => flows.send(typeof text === "string" ? text : ""),
+    editFlow: (edit) => flows.edit(edit),
+    undoFlow: () => flows.undo(),
+    showFlowStep: (step, press) => flows.showStep(step, press === true),
+    takeFlowPictures: () => flows.takePictures(),
+    useFlowPage: (step) => flows.usePage(step),
+    flowPicture: (step) => flows.picture(step),
+    buildFlow: () => flows.build(),
+    dropFlow: () => flows.drop(),
     openBoard(what) {
       if (!host.board) throw new Error("This window can't show the board.")
       // The rows: what was asked for (the ready takes, or a list), the open page four
@@ -4077,6 +4126,7 @@ export function createCore(host: Host): Core {
       await takes.start({ dir, ask: typeof input?.ask === "string" ? input.ask : "", ...(typeof input?.n === "number" ? { n: input.n } : {}), ...(Array.isArray(input?.agents) ? { agents: input.agents.map((a) => (typeof a === "string" ? a : undefined)) } : {}) })
     },
     showTake(n) {
+      flows.moved()
       const to = typeof n === "number" && n > 0 ? takes.show(n) : (takes.show(0), undefined)
       if (to) {
         if (!takesFrom) takesFrom = page?.state().url ?? ""
@@ -4209,6 +4259,7 @@ export function createCore(host: Host): Core {
       remotes.clear()
       return Promise.all([
         takes.dispose().catch((err) => log("warn", "can't end the takes", say(err))),
+        flows.dispose(),
         outboxFiles.idle(),
         noteShots.idle(),
         timings.dispose(),

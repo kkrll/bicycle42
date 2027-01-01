@@ -38,7 +38,7 @@ test("what the agent sends is checked and copied; where steps go is not its to s
   bad((r) => (r.steps[1].id = "room"), /two steps have the id/)
   bad((r) => delete r.steps[0].screen, /needs "screen"/)
   bad((r) => r.steps.forEach((s: any) => (s.side = true)), /main path has none/)
-  for (const path of ["https://evil.example/", "//evil.example/x", "/\\evil.example", "javascript:alert(1)"]) bad((r) => (r.steps[0].screen.path = path), /address on the site/)
+  for (const path of ["https://evil.example/", "//evil.example/x", "/\\evil.example", "/.//evil.example/x", "javascript:alert(1)"]) bad((r) => (r.steps[0].screen.path = path), /address on the site/)
 })
 
 test("the app stops before a click that deletes, pays, sends or signs out, whatever the agent says", () => {

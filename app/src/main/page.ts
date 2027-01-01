@@ -98,8 +98,10 @@ export type Page = {
    *  Resolves with where `look` is (CSS px in the view), absent when it is not on the page, and
    *  with the first label it could not find (`missing`; nothing after it was pressed). Rejects
    *  with a sentence when the page can't be loaded, or once `signal` is aborted. Without `url`
-   *  the page stays as it is and the clicks go on from there. */
-  walk(to: { url?: string; clicks: string[]; look: string }, signal: AbortSignal): Promise<Walked>
+   *  the page stays as it is and the clicks go on from there. `stopped`: a label it did not press,
+   *  because the element does something for real (it sends a form, its own name is risky); nothing
+   *  after it was pressed. `asked`: the reviewer approved these clicks, so it presses them. */
+  walk(to: { url?: string; clicks: string[]; look: string; asked?: boolean }, signal: AbortSignal): Promise<Walked>
   /** Reloads once the reviewer isn't mid-note (overlay busy() is false). No-op when the page hot-reloads itself. */
   reloadWhenIdle(): void
   /** Whether the reviewer is mid-note there (the overlay's busy()). False when the page has no

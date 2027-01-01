@@ -1,10 +1,15 @@
 // Both the sandbox and the app check the same small set of commands. Keep
 // this module independent of the worker and its WebAssembly runtime.
-export type VariantCommand = { op: string; group?: string; key?: string; value?: boolean | string | number }
+// (shared/flow.ts is as independent.)
+import { readFlow, type Flow } from "../shared/flow"
+
+export type VariantCommand = { op: string; group?: string; key?: string; value?: boolean | string | number; map?: Flow }
 
 const MAX_NAME = 200
+/** Bytes of JSON a flow's map may be: under what one command may (variant-bridge.ts). */
+const MAX_MAP = 200 * 1024
 const dimension = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 240 && n <= 3840
-const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "css" }> = {
+const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "css"; map?: true }> = {
   groups: {},
   list: {},
   show: { key: true },
@@ -42,6 +47,8 @@ const NEEDS: Record<string, { key?: true | "optional"; value?: true | "knob" | "
   "canvas.diff": {},
   "canvas.reset": {},
   "canvas.styles": { key: "optional" },
+  "flow.get": {},
+  "flow.set": { map: true },
 }
 
 /** What the script asked for, checked and copied field by field: the sandbox's word is not taken. */
@@ -58,6 +65,10 @@ export function readCommand(body: string): VariantCommand {
     return v
   }
   const command: VariantCommand = { op }
+  if (needs.map) {
+    command.map = readFlow(raw.map)
+    if (Buffer.byteLength(JSON.stringify(command.map)) > MAX_MAP) throw new Error("The flow was not taken: it is too large. Say less in each step.")
+  }
   if (needs.key === true || (needs.key === "optional" && raw.key !== undefined)) command.key = name("key")
   if (op === "viewport.set") {
     if (!/^\d{3,4}$/.test(command.key!) || !dimension(Number(command.key)) || (raw.value !== undefined && !dimension(raw.value)))

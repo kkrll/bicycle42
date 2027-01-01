@@ -145,7 +145,8 @@ function sitePath(x: unknown, where: string): string {
   } catch {
     // (said below)
   }
-  if (!p.startsWith("/") || to?.origin !== root) fail(`${where} must be an address on the site, like "/settings".`)
+  // ("/.//other.example" is on the site as it stands, and its path, "//other.example", is not.)
+  if (!p.startsWith("/") || to?.origin !== root || to.pathname.startsWith("//")) fail(`${where} must be an address on the site, like "/settings".`)
   return to!.pathname + to!.search + to!.hash
 }
 

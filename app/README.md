@@ -192,6 +192,8 @@ src/main/patch.ts       an edit's old and new text as a unified diff (ACP says e
 src/main/asks.ts        what the app itself asks the agent (site, commit, take back), what it tells it, and the line the chat shows for it
 src/main/snapshots.ts   the app's own file history: a shadow git repository per folder, outside it; snapshots, diffs, exact take-backs
 src/main/takes.ts       variations as isolated takes: a git worktree, an agent session and a port each; keep one (one turn, /undo takes it back) or drop all
+src/main/flow.ts        the project's flow (/flow): its map on disk and its messages, the page brought to a step, the steps' pictures
+src/shared/flow.ts      a flow's shape: what the agent sends checked, the reviewer's edits, what Build asks for, which clicks the app never presses by itself
 src/main/ops.ts         the work done where the files are (vcs, the history's git side): by the app here, by the helper there, one call each
 src/main/pictures.ts    the conversation's pictures by address (b42-img:), served to the window by main
 src/main/store.ts       settings and notes on disk, versioned, atomic writes off the main thread (flushed at quit)
@@ -481,6 +483,7 @@ src/renderer/paths.ts   a path under the home folder as ~, and cut in the middle
   | `/redo` | brings back the newest take-back the agent was not told of yet |
   | `/rename name` | `rename` |
   | `/fork` | `fork` (where the agent offers it) |
+  | `/flow ask` | a map of a process of the site, drawn by the agent and sent through Code Mode (`b42.flow.set`); alone, it shows the map there is (`flow.ts`) |
   | `/takes ask` | three takes of the ask, each in its own worktree and agent session (`takes.ts`, below) |
 
   How full the context is comes from the agent's own count (its `usage_update`: `ContextUse`,

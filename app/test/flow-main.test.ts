@@ -1,0 +1,335 @@
+// A project's flow in the controller (src/main/flow.ts): the map the agent sends through Code Mode,
+// the messages about it, the page brought to a step and the steps' pictures, and what is kept on
+// disk. The harness, and what it stands in for: controller-harness.ts. The scripts run in the real
+// sandbox and go over the project's real socket, as an agent's do.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import net from "node:net"
+import path from "node:path"
+import { test } from "node:test"
+import { executeCode } from "../src/main/code-mode"
+import { parseAsk } from "../src/main/asks"
+import { buildPrompt, changePrompt, flowTiming, mapPrompt } from "../src/main/flow"
+import { readFlow, type FlowState } from "../src/shared/flow"
+import { boot, folder, lastPrompt, REPO, shot, SITE, sleep, turn, until, type H } from "./controller-harness"
+
+flowTiming.resume = 50
+
+const screen = (clicks: string[], more: Record<string, unknown> = {}) => ({ path: "/app", needs: "", clicks, look: "", ...more })
+const map = () => ({
+  title: "Delete an account",
+  mode: "now",
+  summary: "",
+  steps: [
+    { id: "room", title: "Your room", kind: "screen", what: "The app.", screen: screen([], { path: "/", look: "Account" }) },
+    { id: "menu", title: "Account menu", kind: "screen", what: "A menu.", screen: screen(["Account"], { needs: "signed in." }) },
+    { id: "armed", title: "Armed", kind: "screen", what: "Gone.", screen: screen(["Account", "Delete account", "Next", "Delete for good", "Done"]) },
+    { id: "mail", title: "Mail", kind: "system", what: "A letter." },
+    { id: "gone", title: "Deleted", kind: "end", what: "All of it." },
+  ],
+  links: [{ from: "room", to: "menu" }, { from: "menu", to: "armed" }, { from: "armed", to: "gone" }],
+})
+
+/** A script of the agent's, in a conversation that works in `dir`. */
+function script(h: H, code: string, dir = REPO) {
+  const made = h.w.fa.calls.filter((c) => c.params.mcpServers && c.params.cwd === dir).at(-1)!
+  const [server] = made.params.mcpServers as Array<{ args: string[] }>
+  return executeCode(code, (command) =>
+    new Promise((resolve, reject) => {
+      const socket = net.createConnection(server!.args[1]!, () => socket.write(`${JSON.stringify(command)}\n`))
+      let data = ""
+      socket.on("data", (d) => void (data += d)).on("error", reject).on("end", () => {
+        const { result, error } = JSON.parse(data) as { result?: unknown; error?: string }
+        error ? reject(new Error(error)) : resolve(result)
+      })
+    }),
+  )
+}
+const set = (h: H, m: unknown = map(), dir?: string) => script(h, `return await b42.flow.set(${JSON.stringify(m)})`, dir)
+const flow = (h: H): FlowState => h.snap().flow!
+const walks = (h: H) => h.page.calls.filter((c) => c[0] === "walk").map((c) => c[1] as { url?: string; clicks: string[]; asked?: boolean })
+/** The reviewer asks for a map, and the agent has the message. */
+async function asked(h: H, words = "show me how account deletion works now") {
+  const n = h.w.prompts.length
+  await h.cmd("runCommand", "flow", words)
+  await until(() => h.w.prompts.length === n + 1)
+}
+/** …and has sent it. */
+async function mapped(h: H, m: unknown = map()) {
+  await asked(h)
+  await set(h, m)
+  await turn(h)
+  await until(() => !flow(h).work)
+}
+const shown = async (h: H, step: string, state: string, press?: boolean) => {
+  await h.cmd("showFlowStep", step, press)
+  await until(() => flow(h).shown?.step === step && flow(h).shown?.state === state)
+  return flow(h).shown!
+}
+/** The turns of an agent's process that is gone are over, whatever the played agent thinks. */
+const buried = (h: H) => h.w.live.forEach((l) => (l.ended = true))
+const withPictures = (h: H) => {
+  h.page.viewport = { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }
+  h.page.capture = () => shot(h.snap().page.url) as never
+}
+
+test("a map is taken only in answer to the reviewer's message, edited by them, and built", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    assert.equal(await script(h, "return await b42.flow.get()"), null)
+    await assert.rejects(set(h), /only in answer to the reviewer/)
+    assert.match(((await h.cmd("runCommand", "flow", "")) as { say: string }).say, /after \/flow/)
+    await asked(h)
+    assert.deepEqual([flow(h).open, flow(h).work, flow(h).flow], [true, "mapping", undefined])
+    assert.deepEqual(parseAsk(lastPrompt(h).text), { title: "/flow show me how account deletion works now" })
+    await assert.rejects(h.cmd("runCommand", "flow", "another"), /at work on the map/)
+    await assert.rejects(set(h, { ...map(), mode: "then" }), /^Error: (Error: )?The flow was not taken: mode must be one of "now", "new"\.$/)
+    assert.deepEqual(await set(h), { steps: 5 })
+    await h.cmd("editFlow", { op: "move", step: "menu", at: { x: 5, y: 6 } })
+    await assert.rejects(h.cmd("editFlow", { op: "title", step: "room", title: "Home" }), /at work on the map/)
+    await turn(h)
+    await until(() => !flow(h).work)
+    assert.equal(flow(h).error, undefined)
+    await assert.rejects(set(h), /only in answer to the reviewer/)
+    await assert.rejects(h.cmd("buildFlow"), /nothing to build/)
+
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
+    assert.deepEqual(flow(h).changes, ["“Your room” becomes “Home”"])
+    // An edit not built is not thrown away without a word.
+    const first = (await h.cmd("runCommand", "flow", "another")) as { say: string; draft: string }
+    assert.deepEqual([first.draft, /not built/.test(first.say), h.w.prompts.length], ["/flow another", true, 1])
+    // The agent reads the reviewer's edits, and not where they put a step.
+    const got = (await script(h, "return await b42.flow.get()")) as { steps: Array<{ title: string; at?: unknown }> }
+    assert.deepEqual([got.steps[0]!.title, got.steps[1]!.at], ["Home", undefined])
+    // Two presses of Build are one message.
+    const both = await Promise.allSettled([h.cmd("buildFlow"), h.cmd("buildFlow")])
+    assert.deepEqual(both.map((x) => x.status), ["fulfilled", "rejected"])
+    await until(() => h.w.prompts.length === 2)
+    assert.equal(flow(h).work, "building")
+    assert.deepEqual(parseAsk(lastPrompt(h).text), { title: "Build the flow: 1 change" })
+    assert.match(lastPrompt(h).text, /^- “Your room” becomes “Home”$/m)
+    await set(h, { ...map(), steps: [{ ...map().steps[0], title: "Home" }, ...map().steps.slice(1)] })
+    await turn(h)
+    await until(() => !flow(h).work)
+    assert.deepEqual([flow(h).changes, flow(h).undo, flow(h).flow!.steps[1]!.at], [[], false, { x: 5, y: 6 }])
+  } finally {
+    await h.close()
+  }
+})
+
+test("what the chat shows of each message is the reviewer's words", () => {
+  const f = readFlow(map())
+  assert.deepEqual(parseAsk(mapPrompt('a "new"\nflow')), { title: '/flow a "new" flow' })
+  assert.deepEqual(parseAsk(changePrompt("add a warning", f, [])), { title: "add a warning" })
+  assert.deepEqual(parseAsk(buildPrompt(f, ["a", "b"])), { title: "Build the flow: 2 changes" })
+})
+
+test("the work on a map ends with its message, however that ends", async () => {
+  const h = await boot()
+  const ended = async (says: RegExp) => {
+    await until(() => !flow(h).work)
+    assert.match(flow(h).error ?? "", says)
+  }
+  try {
+    await h.ready()
+    await asked(h)
+    await turn(h)
+    await ended(/without sending a map/)
+    await asked(h)
+    assert.equal(flow(h).error, undefined)
+    ;(await h.agent.turn()).fail("out of credit")
+    await ended(/failed before it sent a map: .*out of credit/)
+    await asked(h)
+    await h.cmd("stop")
+    await ended(/was stopped/)
+    await asked(h)
+    h.w.fa.exit()
+    buried(h)
+    await ended(/failed|went away/)
+    await until(() => h.snap().connection.status === "online")
+
+    // Behind another message: that one's end is not its own, and its map is not taken yet.
+    await h.cmd("send", "typed", [], {})
+    await until(() => lastPrompt(h).text === "typed")
+    await h.cmd("runCommand", "flow", "one that waits")
+    await assert.rejects(set(h), /only in answer/)
+    await turn(h)
+    await until(() => lastPrompt(h).text.includes("one that waits"))
+    await sleep(30)
+    assert.equal(flow(h).work, "mapping")
+    // The next message is handed over: the map's turn is over.
+    await h.cmd("send", "after", [], { delivery: "queue" })
+    await turn(h)
+    await ended(/without sending/)
+    // Taken out of the queue, and left behind a turn that failed.
+    await h.cmd("runCommand", "flow", "cancelled")
+    await h.cmd("stop")
+    // Sent while the stopped turn is still winding down: it goes all the same.
+    await ended(/did not get to/)
+    await h.cmd("runCommand", "flow", "after a stop")
+    await until(() => lastPrompt(h).text.includes("after a stop"))
+    await turn(h)
+    await ended(/without sending/)
+    await h.cmd("send", "fails", [], {})
+    await until(() => lastPrompt(h).text === "fails")
+    await h.cmd("runCommand", "flow", "behind it")
+    ;(await h.agent.turn()).fail("no")
+    await ended(/did not get to/)
+    await asked(h)
+    await h.cmd("disconnect")
+    await sleep(20)
+    assert.equal(h.snap().flow?.work, undefined)
+  } finally {
+    await h.close()
+  }
+})
+
+test("the page is brought to a step up to the first click that is the reviewer's, and one word of theirs is one press", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await mapped(h)
+    assert.equal(h.snap().review.enabled, true)
+    await shown(h, "menu", "there")
+    assert.equal(h.snap().review.enabled, false)
+    assert.deepEqual(walks(h), [{ url: `${SITE}/app`, clicks: ["Account"], look: "" }])
+    assert.equal((await shown(h, "mail", "still")).step, "mail")
+    await assert.rejects(h.cmd("showFlowStep", "menu", true), /No click waits/)
+
+    h.page.calls.length = 0
+    assert.equal((await shown(h, "armed", "stopped")).next, "Delete account")
+    await h.cmd("showFlowStep", "armed", true)
+    await until(() => flow(h).shown?.next === "Delete for good")
+    assert.deepEqual(walks(h), [
+      { url: `${SITE}/app`, clicks: ["Account"], look: "" },
+      { clicks: ["Delete account"], look: "", asked: true },
+      { clicks: ["Next"], look: "" },
+    ])
+    // The page has moved on (another document at the same address): nothing is pressed.
+    h.page.calls.length = 0
+    h.page.message({ type: "ready", url: `${SITE}/app`, viewport: {} })
+    assert.match((await shown(h, "armed", "lost", true)).say!, /moved on/)
+    assert.deepEqual(walks(h), [])
+
+    // A click the page view would not make by itself waits like a risky one.
+    h.page.walk = (to) => (to.asked ? {} : to.clicks.includes("Account") ? { stopped: "Account" } : {})
+    assert.equal((await shown(h, "menu", "stopped")).next, "Account")
+    await shown(h, "menu", "there", true)
+    h.page.walk = () => ({ missing: "Account" })
+    assert.equal((await shown(h, "menu", "lost")).say, "“Account” was not found on the page (the step needs: signed in).")
+    h.page.walk = () => Promise.reject(new Error("The page did not load."))
+    assert.equal((await shown(h, "menu", "lost")).say, "The page did not load.")
+    h.page.busy = true
+    await assert.rejects(h.cmd("showFlowStep", "menu"), /Finish the open note/)
+    assert.equal(flow(h).shown!.state, "lost")
+  } finally {
+    await h.close()
+  }
+})
+
+test("a walk ends when another begins, the map is closed, or the page goes elsewhere, and never leaves the site", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await mapped(h)
+    const signals: AbortSignal[] = []
+    h.page.walk = (_to, signal) => (signals.push(signal), new Promise(() => undefined))
+    const ends = async (what: () => unknown) => {
+      await shown(h, "menu", "walking")
+      await until(() => signals.length && !signals.at(-1)!.aborted)
+      const mine = signals.at(-1)!
+      await what()
+      assert.equal(mine.aborted, true)
+    }
+    await ends(() => shown(h, "room", "walking"))
+    await ends(() => h.cmd("openFlow", false))
+    assert.equal(flow(h).shown, undefined)
+    await ends(() => h.cmd("navigate", `${SITE}/else`))
+    assert.equal(flow(h).shown, undefined)
+    await ends(() => h.cmd("dropFlow"))
+    assert.equal(h.snap().flow, undefined)
+
+    await mapped(h)
+    // The site itself led to another one: nothing more is pressed, and the next step is the site's again.
+    await ends(() => h.page.load("http://login.test/"))
+    await until(() => flow(h).shown?.state === "lost")
+    assert.match(flow(h).shown!.say!, /another site/)
+    delete h.page.walk
+    await shown(h, "room", "there")
+    assert.equal(walks(h).at(-1)!.url, `${SITE}/`)
+    await until(() => h.snap().site?.origin === SITE)
+  } finally {
+    await h.close()
+  }
+})
+
+test("steps are pictured where no click is risky; maps and pictures are the project's, also after a restart", async () => {
+  const h = await boot()
+  const files = () => fs.readdirSync(path.join(h.dir, "flows"), { recursive: true }).map(String).filter((f) => f.includes(".")).sort()
+  try {
+    await h.ready()
+    withPictures(h)
+    await mapped(h)
+    h.page.walk = (to) => (to.look ? { look: { x: 1, y: 2, width: 3, height: 4 } } : {})
+    await shown(h, "menu", "there")
+    await until(() => flow(h).pictures.menu)
+    await h.cmd("takeFlowPictures")
+    await until(() => flow(h).pictures.room && !flow(h).picturing && flow(h).shown?.state === "there")
+    assert.deepEqual(Object.keys(flow(h).pictures).sort(), ["menu", "room"])
+    assert.equal(walks(h).some((w) => w.clicks.some((c) => /Delete/.test(c))), false)
+    assert.equal(walks(h).at(-1)!.url, `${SITE}/app`)
+    const { taken: _, ...room } = flow(h).pictures.room!
+    assert.deepEqual(room, { width: 800, height: 600, look: { x: 1, y: 2, width: 3, height: 4 } })
+    const jpeg = (x: unknown) => Buffer.from(String(x).split(",")[1]!, "base64").toString()
+    assert.equal(jpeg(await h.cmd("flowPicture", "room")), `${SITE}/`)
+    await h.cmd("navigate", `${SITE}/by-hand`)
+    await h.cmd("useFlowPage", "armed")
+    assert.equal(jpeg(await h.cmd("flowPicture", "armed")), `${SITE}/by-hand`)
+    assert.equal(await h.cmd("flowPicture", "constructor"), null)
+
+    // Another project has a map of its own, or none.
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
+    await h.cmd("editFlow", { op: "move", step: "room", at: { x: 1, y: 2 } })
+    const before = flow(h)
+    await h.cmd("openProject", folder("other-flow"))
+    assert.equal(h.snap().flow, undefined)
+    await h.cmd("openProject", REPO)
+    await until(() => h.snap().flow)
+
+    await h.cmd("sendFlow", "add a warning")
+    await until(() => lastPrompt(h).text.includes("add a warning"))
+    await h.relaunch()
+    buried(h)
+    await until(() => h.snap().session)
+    const after = flow(h)
+    assert.deepEqual([after.flow, after.changes, after.pictures, after.ask], [before.flow, before.changes, before.pictures, before.ask])
+    assert.deepEqual([after.work, after.undo, after.open], [undefined, false, false])
+    assert.equal(jpeg(await h.cmd("flowPicture", "room")), `${SITE}/`)
+
+    // The next map keeps the pictures of the screens that are as they were.
+    await h.cmd("sendFlow", "again")
+    await until(() => lastPrompt(h).text.includes('"again"'))
+    const next = map()
+    next.steps[1]!.screen!.path = "/elsewhere"
+    await set(h, next)
+    assert.deepEqual(Object.keys(flow(h).pictures).sort(), ["armed", "room"])
+    await until(() => files().length === 3)
+    assert.ok(files().every((f) => /^[0-9a-f]{32}\/([0-9a-f]{40}\.jpg|flow\.json)$/.test(f)), files().join())
+
+    // A file that can't be read is put aside, and the project has no map.
+    await h.core.dispose()
+    const file = path.join(h.dir, "flows", files().find((f) => f.endsWith(".json"))!)
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("/elsewhere", "//evil.example"))
+    await h.relaunch()
+    buried(h)
+    await until(() => h.snap().session)
+    assert.equal(h.snap().flow, undefined)
+    assert.ok(files().some((f) => f.includes("flow.json.corrupt-")))
+    await mapped(h)
+    await h.cmd("dropFlow")
+    await until(() => !files().some((f) => /\.(jpg|json)$/.test(f)))
+  } finally {
+    await h.close()
+  }
+})

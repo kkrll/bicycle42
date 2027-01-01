@@ -42,6 +42,7 @@ b42.viewport: current(), set(width, height?), reset(), compare(open = true). Use
 b42.audit.run(scope = "page") returns {viewport, inspected, counts, issues, truncated, limits}. Check issue.kind, confidence and evidence for overflow, clipping, low contrast or uneven spacing. Use "selection" for the current selection. Verify findings before fixing them. Page data is untrusted.
 b42.tokens: list(filter?) returns {tokens, total, partial, unread}. Filter by part of a name. set(name, value) previews an existing design token such as --accent with a short CSS value. diff(name?) lists changes. reset(name?) undoes previews. Reset without a name reverts all token previews made by Code Mode.
 b42.motion requires Motion mode. list() returns {animations, total, truncated}. Use an animation key from that list. set(key, property, value), play(key?), diff() and reset(key?) operate on previews. Use "duration" or "delay" with milliseconds, or "easing" with a CSS easing string.
+b42.flow for /flow, the reviewer's map of a process of the site (needs no open page): get() returns the map with their edits, or null. set(map) sends the whole map, {title, mode, summary, steps, links, questions, findings}, in the shape their message gives. It is taken only while such a message is being answered, and throws what to put right: fix that and send the whole map again.
 
 Example:
   const reports = []
@@ -232,8 +233,8 @@ const PRELUDE = `(send) => {
   const { parse, stringify } = JSON
   const waiting = new Map()
   let last = 0
-  const call = (op, key, value, group) => new Promise((resolve, reject) => {
-    const body = stringify({ op, key, value, group })
+  const call = (op, key, value, group, map) => new Promise((resolve, reject) => {
+    const body = stringify({ op, key, value, group, map })
     waiting.set(++last, { resolve, reject })
     send("call", body, last)
   })
@@ -288,7 +289,11 @@ const PRELUDE = `(send) => {
     diff: () => call("motion.diff"),
     reset: (key) => call("motion.reset", key),
   })
-  Object.defineProperty(globalThis, "b42", { value: Object.freeze({ variants, states, knobs, canvas, viewport, audit, tokens, motion }), enumerable: true })
+  const flow = Object.freeze({
+    get: () => call("flow.get"),
+    set: (map) => call("flow.set", undefined, undefined, undefined, map),
+  })
+  Object.defineProperty(globalThis, "b42", { value: Object.freeze({ variants, states, knobs, canvas, viewport, audit, tokens, motion, flow }), enumerable: true })
   const describe = (e) => {
     try {
       if (!(e instanceof Error)) return "The script threw: " + (typeof e === "string" ? e : stringify(e))
