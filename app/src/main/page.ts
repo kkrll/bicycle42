@@ -25,6 +25,7 @@ import type { Frame } from "./images"
 import { relaySrcdoc } from "./srcdoc"
 import { forceStates } from "./force-states"
 import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
+import { walkPage, type Walked } from "./flow-walk"
 
 export type PageState = {
   favicon?: string
@@ -91,6 +92,14 @@ export type Page = {
   admitNote(): void
   /** A picture of the page as it is drawn now, in device pixels. */
   capture(): Promise<Frame>
+  /** Brings the page to a step of a flow (flow-walk.ts): loads `url` anew, presses each of `clicks`
+   *  once it is there to be pressed, and waits for the page to settle. It presses what it is
+   *  given: what must not be pressed is the caller's to leave out (stopsAt in shared/flow.ts).
+   *  Resolves with where `look` is (CSS px in the view), absent when it is not on the page, and
+   *  with the first label it could not find (`missing`; nothing after it was pressed). Rejects
+   *  with a sentence when the page can't be loaded, or once `signal` is aborted. Without `url`
+   *  the page stays as it is and the clicks go on from there. */
+  walk(to: { url?: string; clicks: string[]; look: string }, signal: AbortSignal): Promise<Walked>
   /** Reloads once the reviewer isn't mid-note (overlay busy() is false). No-op when the page hot-reloads itself. */
   reloadWhenIdle(): void
   /** Whether the reviewer is mid-note there (the overlay's busy()). False when the page has no
@@ -1517,6 +1526,10 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       holdForInput() // the overlay sends it two frames on: the page draws them, hidden or not
     },
     capture: async () => frameOf(await wc.capturePage()),
+    walk(to, signal) {
+      if (gone()) return Promise.reject(new Error("No page is open."))
+      return walkPage(wc, load, to, signal)
+    },
     async scrolled() {
       if (gone() || !committed || wc.isCrashed()) return undefined
       const at = (await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: SCROLLED }]).catch(() => undefined)) as unknown

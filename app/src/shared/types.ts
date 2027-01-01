@@ -6,6 +6,7 @@
 // The UI speaks of sites, notes and changes. Backend words (session, inbox, provider) stop at
 // main: the renderer never sees a raw agent payload.
 import type { Dock, PanelAct, PanelPart, PanelView, Pane, PhoneEdge } from "../../../overlay/protocol"
+import type { FlowEdit, FlowState } from "./flow"
 
 // ── the page's docks, drawn by the window ───────────────────────────────────────────────────────
 // Edit mode's inspector and motion mode's dock belong to the overlay, which draws them at the
@@ -599,6 +600,8 @@ export type AppState = {
   board?: { id: string; panes: BoardPaneState[]; show: BoardShow; compare?: true }
   /** Variations as isolated takes (main/takes.ts): absent when there are none. */
   takes?: TakesState
+  /** The project's flow (shared/flow.ts, main/flow.ts): absent when it has none. */
+  flow?: FlowState
 }
 
 /** One take of an ask: its own agent session in its own copy of the project, served on its own port. */
@@ -923,6 +926,30 @@ export type Commands = {
   dismissQuestion(id: string): void
   /** Restarts into the downloaded update, or opens the release page when there is none to install. */
   installUpdate(): void
+  // the flow (shared/flow.ts, main/flow.ts): a map of a process, made by /flow
+  /** Shows the project's map where the conversation is (true), or the conversation again. */
+  openFlow(open: boolean): void
+  /** Says something about the map to the agent, which sends it again changed. */
+  sendFlow(text: string): void
+  /** One edit of the reviewer's. Refused while the agent is at work on the map, but for a move. */
+  editFlow(edit: FlowEdit): void
+  /** Takes the last edit back. */
+  undoFlow(): void
+  /** Picks a step and brings the page to it: its address, then its clicks, up to the first one
+   *  the app does not press by itself (riskyClick). Then takes its picture. `press`: the reviewer
+   *  said to press that one, too. */
+  showFlowStep(step: string, press?: boolean): void
+  /** Goes through the steps that have no picture and can be reached without a risky click. */
+  takeFlowPictures(): void
+  /** The page as it is now is the step's picture. */
+  useFlowPage(step: string): void
+  /** A step's picture (a JPEG's data: address), or null. */
+  flowPicture(step: string): string | null
+  /** Asks the agent to build what is different (FlowState.changes). */
+  buildFlow(): void
+  /** Throws the map away. */
+  dropFlow(): void
+
   // takes (main/takes.ts)
   /** N takes of one ask (3 when not said), each by its own agent session in its own copy of the
    *  project: `agents` by id per take, the agent in use where missing. This computer only. */

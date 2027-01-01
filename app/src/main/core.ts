@@ -3250,6 +3250,17 @@ export function createCore(host: Host): Core {
       line.cancelled = true
       line.held.cancel()
     },
+    // ── the flow (stubs: main/flow.ts) ──
+    openFlow() {},
+    sendFlow() {},
+    editFlow() {},
+    undoFlow() {},
+    showFlowStep() {},
+    takeFlowPictures() {},
+    useFlowPage() {},
+    flowPicture: () => null,
+    buildFlow() {},
+    dropFlow() {},
     openBoard(what) {
       if (!host.board) throw new Error("This window can't show the board.")
       // The rows: what was asked for (the ready takes, or a list), the open page four

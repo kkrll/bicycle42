@@ -1240,6 +1240,17 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       push()
       emit({ type: "reset", session: id, items: id === SESSION ? transcript() : [] })
     },
+    // ── the flow (stubs) ──
+    openFlow() {},
+    sendFlow() {},
+    editFlow() {},
+    undoFlow() {},
+    showFlowStep() {},
+    takeFlowPictures() {},
+    useFlowPage() {},
+    flowPicture: () => null,
+    buildFlow() {},
+    dropFlow() {},
     openBoard(what?: BoardPane[] | BoardTakes) {
       const url = state.page.url
       const list: BoardPane[] = Array.isArray(what) ? what : what ? takePanes(state.takes) : [

@@ -2,6 +2,7 @@
 // Electron one: a folder, a record of what went to the window, and a page that is
 // no browser, just a URL, a record of what the controller sent to the overlay, and a way for the
 // test to speak as the overlay.
+import type { Walked } from "../../src/main/flow-walk"
 import { createCore, type Core, type Host } from "../../src/main/core"
 import type { Frame } from "../../src/main/images"
 import type { Page, PageMessage, PageState } from "../../src/main/page"
@@ -32,6 +33,9 @@ export type TestShell = {
     busy?: boolean
     /** Set by a test whose page has /variants groups: its answer to variantsSeen. */
     look?: () => unknown
+    /** What the page answers a walk (Page.walk), which is noted as ["walk", to]. Without it: there,
+     *  with nothing found to look at. */
+    walk?: (to: { url?: string; clicks: string[]; look: string }, signal: AbortSignal) => Walked | Promise<Walked>
     /** …and what the overlay answers a Code Mode command. */
     answer?: (command: { op: string; key?: string }) => unknown
     /** [what, value] for each call the controller or the shell made on the page: "bounds", "load", "device", "admit", and "partition" and "touch" (when they changed). */
@@ -135,6 +139,11 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     },
     // No pixels here: the controller sends the note without a screenshot, unless the test gives one.
     capture: () => (stub.capture ? Promise.resolve(stub.capture()) : Promise.reject(new Error("no screenshots in this test"))),
+    async walk(to, signal) {
+      stub.calls.push(["walk", to])
+      if (to.url) ((url = to.url), core.pageEvents.onChange())
+      return stub.walk ? stub.walk(to, signal) : {}
+    },
     reloadWhenIdle: () => void stub.sent.push({ type: "RELOAD" }),
     // The overlay is never mid-note here.
     busy: async () => !!stub.busy,
