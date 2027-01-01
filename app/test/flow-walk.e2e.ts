@@ -27,7 +27,7 @@ const PAGE = `<!doctype html><title>site</title><style>body { margin: 20px } #ve
   <div id="late" hidden><button onclick="log('delete')">Delete account</button></div></div>
 <button onpointerdown="log('down'); radix.hidden = false">Options</button><div id="radix" hidden role="menuitem" onclick="log('item')">Rename</div>
 <button onclick="log('covered')" style="position: fixed; top: 300px; left: 20px">Covered</button><div style="position: fixed; top: 280px; left: 0; width: 200px; height: 80px; background: #ccc"></div>
-<button disabled onclick="log('off')">Off</button>
+<button disabled onclick="log('off')">Off</button><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">For a reader</span>
 <form onsubmit="log('sent'); return false"><input name="q"><button>Save</button></form>
 <button title="Erase the whole project" onclick="log('erase')">Tidy</button>
 <a href="/two#part">Next page</a> <a href="OTHER">Elsewhere</a>
@@ -82,7 +82,8 @@ app.whenReady().then(async () => {
 
   r = await walk([], "down here")
   check("what a step is about is brought into view", !!r.look && r.look.y > 0 && r.look.y < 700, r)
-  check("…and is absent when it is not on the page", !(await walk([], "No such words")).look)
+  const [unsaid, hidden] = [await walk([], "No such words"), await walk([], "For a reader")]
+  check("…and is absent when it is not on the page, or there for a screen reader alone", !unsaid.look && !hidden.look, [unsaid, hidden])
 
   r = await walk(["Next page", "Go on"])
   check("a press that goes to another page goes on there", !r.missing && (await wc.executeJavaScript("document.title")) === "pressed", r)

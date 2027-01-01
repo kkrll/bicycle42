@@ -34,7 +34,7 @@ export type TestShell = {
     /** Set by a test whose page has /variants groups: its answer to variantsSeen. */
     look?: () => unknown
     /** What the page answers a walk (Page.walk), which is noted as ["walk", to]. Without it: there,
-     *  with nothing found to look at. */
+     *  with what it is to look at. */
     walk?: (to: WalkTo, signal: AbortSignal) => Walked | Promise<Walked>
     /** …and what the overlay answers a Code Mode command. */
     answer?: (command: { op: string; key?: string }) => unknown
@@ -143,7 +143,7 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     async walk(to, signal) {
       stub.calls.push(["walk", to])
       if (to.url) ((url = to.url), core.pageEvents.onChange())
-      return stub.walk ? stub.walk(to, signal) : {}
+      return stub.walk ? stub.walk(to, signal) : to.look ? { look: { x: 0, y: 0, width: 10, height: 10 } } : {}
     },
     reloadWhenIdle: () => void stub.sent.push({ type: "RELOAD" }),
     // The overlay is never mid-note here.

@@ -218,6 +218,10 @@ test("the page is brought to a step up to the first click that is the reviewer's
     await shown(h, "menu", "there", true)
     h.page.walk = () => ({ missing: "Account" })
     assert.equal((await shown(h, "menu", "lost")).say, "“Account” was not found on the page (the step needs: signed in).")
+    // The page is open and is not the step: that is said, and it is no picture of it.
+    h.page.walk = () => ({})
+    assert.equal((await shown(h, "room", "lost")).say, "The page is open, but “Account” is not on it.")
+    assert.deepEqual(flow(h).pictures, {})
     h.page.walk = () => Promise.reject(new Error("The page did not load."))
     assert.equal((await shown(h, "menu", "lost")).say, "The page did not load.")
     h.page.busy = true

@@ -57,10 +57,11 @@ const FIND = `(label, loose) => {
   const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (e.checkVisibility ? e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true) }
   let found
   if (loose) {
-    const fits = (how) => all.filter((e) => names(e).some(how) && shown(e))
-    const hits = [fits((n) => n === want), fits((n) => n.includes(want))].find((l) => l.length) || []
-    // (The innermost: an element's text is in everything around it.)
-    found = hits.find((e) => !hits.some((o) => o !== e && e.contains(o)))
+    // (Not what is there for a screen reader alone: a pixel of it, or off the page.)
+    const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && r.right + scrollX > 0 && r.bottom + scrollY > 0 }
+    // (The innermost: an element's text is in everything around it, also one that is not seen.)
+    const fits = (how) => { const hits = all.filter((e) => names(e).some(how) && shown(e)); return hits.find((e) => seen(e) && !hits.some((o) => o !== e && e.contains(o))) }
+    found = fits((n) => n === want) || fits((n) => n.includes(want))
   } else {
     const over = (e) => {
       e.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })

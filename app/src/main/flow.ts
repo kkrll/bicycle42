@@ -259,7 +259,7 @@ type Place = { dir: string; held?: Held; locked?: true; dirty?: true }
 type Run = { place: Place; held: Held; origin: string; walk?: AbortController; home?: boolean; strayed?: true }
 type Arrival =
   | { state: "there"; look?: FlowPicture["look"] }
-  | { state: "stopped"; look?: FlowPicture["look"]; next: string; at: number }
+  | { state: "stopped"; next: string; at: number }
   | { state: "lost"; say: string }
 
 /** In one place so the tests can shorten it. How long a message that waits behind a stopped turn is
@@ -279,6 +279,7 @@ const say = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x)
 const sameScreen = (screen: FlowScreen | undefined) => JSON.stringify(screen) ?? ""
+const needs = (screen: FlowScreen) => (screen.needs ? ` (the step needs: ${screen.needs.replace(/\.$/, "")})` : "")
 const stepOf = (flow: Flow | undefined, id: string) => flow?.steps.find((s) => s.id === id)
 const pictureFile = (step: string) => `${crypto.createHash("sha1").update(step).digest("hex")}.jpg`
 const originOf = (url: string) => {
@@ -596,7 +597,7 @@ export function createFlows(deps: FlowsDeps): Flows {
    *  `approved`: the one they did, the page waiting at it. It is pressed by itself: what comes
    *  after it is looked at again, and may stop again. */
   async function go(r: Run, screen: FlowScreen, approved?: number): Promise<Arrival> {
-    const missing = (label: string): Arrival => ({ state: "lost", say: `“${label}” was not found on the page${screen.needs ? ` (the step needs: ${screen.needs.replace(/\.$/, "")})` : ""}.` })
+    const missing = (label: string): Arrival => ({ state: "lost", say: `“${label}” was not found on the page${needs(screen)}.` })
     const elsewhere = (): Arrival => ({ state: "lost", say: "The page went on to another site, so the app stopped there." })
     delete r.strayed
     r.home = approved !== undefined
@@ -612,19 +613,23 @@ export function createFlows(deps: FlowsDeps): Flows {
       const until = nextStop(screen, from)
       const clicks = screen.clicks.slice(from, until < 0 ? undefined : until)
       // (Behind the site's own origin, so that no path can lead to another.)
-      const got = await walk(r, { ...(approved === undefined ? { url: `${r.origin}${screen.path}` } : {}), clicks, look: screen.look })
+      const got = await walk(r, { ...(approved === undefined ? { url: `${r.origin}${screen.path}` } : {}), clicks, look: until < 0 ? screen.look : "" })
       if (r.strayed || originOf(deps.page()?.state().url ?? "") !== r.origin) return elsewhere()
       if (got.missing !== undefined) return missing(got.missing)
       // A click that turned out to do something for real (it sends a form) waits like a risky one.
       const at = got.stopped !== undefined ? from + Math.max(0, clicks.indexOf(got.stopped)) : until
       const look = got.look ? { look: got.look } : {}
-      return at < 0 ? { state: "there", ...look } : { state: "stopped", ...look, next: screen.clicks[at]!, at }
+      if (at >= 0) return { state: "stopped", next: screen.clicks[at]!, at }
+      // The page is open and the step is not on it (signed in where it needs signed out): that is
+      // no picture of it.
+      if (screen.look && !got.look) return { state: "lost", say: `The page is open, but “${screen.look}” is not on it${needs(screen)}.` }
+      return { state: "there", ...look }
     } catch (err) {
       return r.strayed ? elsewhere() : { state: "lost", say: say(err) }
     }
   }
 
-  /** …for the reviewer: what is shown says how it goes, and the step has its picture after. */
+  /** …for the reviewer: what is shown says how it goes, and the step has its picture once it is there. */
   async function show(r: Run, step: FlowStep & { screen: FlowScreen }, approved?: number) {
     const { held } = r
     held.shown = { step: step.id, state: "walking" }
@@ -635,7 +640,8 @@ export function createFlows(deps: FlowsDeps): Flows {
     held.shown = { step: step.id, state: to.state, ...(to.state === "lost" ? { say: to.say } : {}), ...(to.state === "stopped" ? { next: to.next } : {}) }
     if (to.state === "stopped") held.stop = { screen: sameScreen(step.screen), at: to.at, url, documents }
     onChange()
-    if (to.state !== "lost") await takePicture(r, step, to.look)
+    // (Stopped, the page is still at the step before: the reviewer can take it with Use this page.)
+    if (to.state === "there") await takePicture(r, step, to.look)
     finish(r)
   }
 
