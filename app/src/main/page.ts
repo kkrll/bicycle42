@@ -71,6 +71,10 @@ export type Page = {
    *  rejects with a sentence when it can't be. Nothing is saved, and it ends by itself: a new
    *  document, another path within the page, a crash, another device or session. */
   setViewport(size: PageSize | null): Promise<PageSize>
+  /** The least width a desktop's page is laid out at, in CSS px (0: its pane's, whatever it is):
+   *  in a narrower pane it is drawn smaller, so that it keeps its desktop layout. Stays from one
+   *  document to the next. A phone's page and a check's size are not touched by it. */
+  setRoom(width: number): void
   /** The size the page is laid out at now, in CSS pixels: what its media queries see. */
   viewport(): Promise<PageSize>
   /** The mouse acts as a finger on the page, as on a phone: no hover, `:hover` only on a tap,
@@ -593,6 +597,17 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   let overrides = 0
   /** Where the window put the page: with an override the view is a part of it (fitViewport). */
   let pane: Rect | undefined
+  /** The least width of a desktop's page (setRoom), and the size it was last laid out at by it,
+   *  "" when it has its pane's. */
+  let room = 0
+  let roomed = ""
+  const roomSize = (over = override as PageSize | undefined | null): PageSize | undefined =>
+    !over && device !== "phone" && pane && pane.width > 0 && pane.width < room ? { width: room, height: Math.max(1, Math.round((pane.height * room) / pane.width)) } : undefined
+  /** (The pane's width too: the same layout in another is drawn at another size.) */
+  const roomKey = () => {
+    const size = roomSize()
+    return size ? `${size.width}x${size.height}@${pane!.width}` : ""
+  }
   /** The page's width without its scrollbar, as a phone's: see setViewport. */
   let bare: Promise<string> | undefined
   /** The view's corners: the pane's (inside its hairline), or a phone's, square: its top corners
@@ -606,14 +621,24 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
   const emulate = () => {
     shape()
     if (gone() || !committed || wc.isCrashed()) return
+    const size = roomSize()
     if (override) {
+      roomed = ""
       // As a desktop's at any width: a phone's mobile viewport would give a page wider than it a
       // larger innerWidth, and what overflows would seem to fit.
       wc.enableDeviceEmulation({ screenPosition: "desktop", screenSize: override, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: override, scale: fitted })
     } else if (device === "phone") {
+      roomed = ""
       fitted = fit()
       wc.enableDeviceEmulation({ screenPosition: "mobile", screenSize: { width: phone.width, height: phone.height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: viewportOf(phone), scale: fitted })
+    } else if (size) {
+      roomed = roomKey()
+      fitted = pane!.width / size.width
+      wc.enableDeviceEmulation({ screenPosition: "desktop", screenSize: size, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: size, scale: fitted })
+      pinchable()
     } else {
+      roomed = ""
+      fitted = 1
       wc.disableDeviceEmulation()
       pinchable()
     }
@@ -628,7 +653,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     if (override) ({ bounds, scale } = fitViewport(override, pane, zoom))
     view.setBounds(bounds)
     // A phone's page (or one at a size of its own) in a box of another width is drawn at another size.
-    if (override ? scale !== fitted : device === "phone" && fit() !== fitted) {
+    if (override ? scale !== fitted : device === "phone" ? fit() !== fitted : roomKey() !== roomed) {
       if (override) fitted = scale
       emulate()
     } else shape()
@@ -675,7 +700,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     const was = override
     /** What it is to be: going back, a desktop's page is its pane's size; a phone's is its own
      *  affair (its meta tag counts), so there it is only no longer what it was. */
-    const to = size ?? (device !== "phone" && pane ? { width: pane.width, height: pane.height } : undefined)
+    const to = size ?? roomSize(null) ?? (device !== "phone" && pane ? { width: pane.width, height: pane.height } : undefined)
     if (size) {
       override = { width: size.width, height: size.height }
       overrides++
@@ -749,7 +774,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     // Another document: a check's size was the one's before (and the style with it).
     bare = undefined
     if (dropOverride()) return void (applyTouch(), opts.onChange())
-    if (device === "phone") emulate()
+    if (device === "phone" || roomSize()) emulate()
     else pinchable()
     applyTouch()
   })))
@@ -1448,6 +1473,7 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     overrides++
     bare = undefined
     fitted = 1
+    roomed = ""
     tint = undefined
     edgeSaid = ""
     dropTouch()
@@ -1489,6 +1515,11 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
       if (!gone() && committed && !wc.isCrashed()) wc.send(IS_PHONE, d === "phone")
     },
     setViewport,
+    setRoom(width) {
+      if (width === room) return
+      room = width
+      place()
+    },
     viewport: measure,
     setZoom(z) {
       zoom = z

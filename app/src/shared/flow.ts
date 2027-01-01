@@ -98,6 +98,9 @@ export type FlowEdit =
   | { op: "tidy" }
 
 export const FLOW_STEPS_MAX = 24
+/** How wide the page beside the map is laid out at least (CSS px): past the width (1024) most
+ *  sites keep their desktop layout for, and no more, so that it stays readable drawn smaller. */
+export const FLOW_PAGE_WIDTH = 1120
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** Half the canvas's side: a step dragged further is not. */
 const FAR = 20_000

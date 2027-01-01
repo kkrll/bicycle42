@@ -117,6 +117,7 @@ export function testShell(dataDir: string, opts: { openZed?: Host["openZed"]; do
     setBounds: (bounds) => void stub.calls.push(["bounds", bounds]),
     setDevice: (device, phone) => void stub.calls.push(["device", device], ...(device === "phone" ? [["phone", phone.id] as [string, string]] : [])),
     setZoom: () => undefined,
+    setRoom() {},
     async setViewport(size) {
       stub.calls.push(["viewport", size])
       viewport = size ?? undefined

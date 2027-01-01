@@ -98,6 +98,7 @@ import { git as repoGit } from "./vcs"
 import { findZed, projectFile, sourceLines, type openZed } from "./zed"
 import { createTakes, MAX_TAKES, type TakeAgent } from "./takes"
 import { createFlows } from "./flow"
+import { FLOW_PAGE_WIDTH } from "../shared/flow"
 
 type Level = "info" | "warn" | "error"
 
@@ -1538,9 +1539,12 @@ export function createCore(host: Host): Core {
     },
     cancel: ({ session: id, message }) => need().cancelQueued(id, message),
     resume: ({ session: id }) => need().resume(id),
-    onChange: () => push(),
+    onChange: () => (roomForFlow(), push()),
     log,
   })
+  /** Beside the map the page has about half the window: too narrow for the desktop layout whose
+   *  steps the map names, so it is drawn smaller instead. */
+  const roomForFlow = () => page?.setRoom(flows.state()?.open ? FLOW_PAGE_WIDTH : 0)
 
   /** Which agent a saved one is, what it is called and where it runs: by the reviewer's name for
    *  it, else its own ("Claude Code"; a custom command's program), never by its id. */
@@ -2482,6 +2486,7 @@ export function createCore(host: Host): Core {
   function onPageChange() {
     const url = page?.state().url ?? ""
     flows.pageChanged()
+    roomForFlow()
     // A take's site is shown in the place of the reviewer's: it is not a site of its own, nor the
     // address to come back to.
     if (url && takes.which(url) !== undefined) return push()

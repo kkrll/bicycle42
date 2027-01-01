@@ -114,6 +114,31 @@ async function main() {
   check("the reviewer's Phone ends it", !page.state().viewport && (await page.viewport()).width === PHONE.width, await page.viewport())
   page.setDevice("desktop", PHONE)
 
+  // ── at least so wide, in a narrower pane (beside a flow's map) ──
+  await open("/a")
+  const half = { ...pane, width: 560 }
+  page.setBounds(half)
+  page.setRoom(1120)
+  await back("a page given room is laid out at that width in a narrower pane", { width: 1120, height: 1400 })
+  check("…and fills the pane", page.view.getBounds().width === 560 && page.view.getBounds().height === 700, page.view.getBounds())
+  await open("/b")
+  await back("…the next document too", { width: 1120, height: 1400 })
+  await page.setViewport({ width: 390, height: 844 })
+  const roomy = await page.setViewport(null)
+  check("…and after a check's size", roomy.width === 1120, roomy)
+  page.setDevice("phone", PHONE)
+  relay()
+  await until(async () => (await page.viewport()).width === PHONE.width)
+  check("…but a phone's page is the phone's", (await page.viewport()).width === PHONE.width)
+  page.setDevice("desktop", PHONE)
+  await back("…and a desktop's again has its room", { width: 1120, height: 1400 })
+  page.setBounds({ ...pane, width: 1200 })
+  await back("in a pane that is wide enough it is the pane's size", { width: 1200, height: 700 })
+  page.setBounds(half)
+  page.setRoom(0)
+  await back("without it the page is as narrow as its pane", { width: 560, height: 700 })
+  page.setBounds(pane)
+
   // ── two at once, and a page that goes meanwhile ──
   const [one, two] = await Promise.all([fails(page.setViewport({ width: 390, height: 844 })), page.setViewport({ width: 768, height: 1024 })])
   check("of two sizes at once the later stands, and the earlier says so", /changed again/.test(one) && two.width === 768, { one, two })
