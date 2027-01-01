@@ -238,7 +238,7 @@ svg.flow-lines path.new {
   stroke-dasharray: 4 3;
 }
 
-svg.flow-lines path.ends {
+svg.flow-lines path.head {
   fill: var(--flow-line);
   stroke: none;
 }
@@ -247,7 +247,7 @@ svg.flow-lines path.hot {
   stroke: var(--accent);
 }
 
-svg.flow-lines path.ends.hot {
+svg.flow-lines path.head.hot {
   fill: var(--accent);
   stroke: none;
 }
@@ -262,111 +262,78 @@ svg.flow-lines path.ends.hot {
 
 /* ── step cards ─────────────────────────────────────────────────────────────────────────────── */
 
-/* A folder: the title in a tab, and under it what the step is. No outline: the card is its fill. */
+/* The title along the top, and under it what the step is. No outline: the card is its fill. */
 .flow-step {
   position: absolute;
   left: 0;
   top: 0;
   width: 232px;
+  border-radius: var(--flow-round);
+  background: var(--flow-card);
   cursor: pointer;
   user-select: none;
   outline: none;
-  --tab: var(--flow-card);
 }
 
-.flow-tab {
-  position: relative;
+.flow-title {
   display: flex;
+  justify-content: space-between;
   gap: 8px;
-  width: fit-content;
-  min-width: 64px;
-  max-width: calc(100% - var(--flow-round));
   min-height: 28px;
   padding: 5px 12px;
   border-radius: var(--flow-round) var(--flow-round) 0 0;
-  background: var(--tab);
-}
-
-/* (The inside corner, where the tab's side runs out into the top of the card.) */
-.flow-tab::after {
-  content: "";
-  position: absolute;
-  left: 100%;
-  bottom: 0;
-  width: var(--flow-round);
-  height: var(--flow-round);
-  background: radial-gradient(circle at 100% 0, transparent calc(var(--flow-round) - 0.5px), var(--tab) var(--flow-round));
 }
 
 .flow-body {
-  position: relative;
   padding: 4px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  border-radius: 0 var(--flow-round) var(--flow-round) var(--flow-round);
-  background: var(--flow-card);
 }
 
-.flow-step:hover {
-  --tab: color-mix(in srgb, var(--foreground) 12%, var(--flow-card));
+.flow-step:hover .flow-title {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 
-/* The selected one: its tab is filled, and the card is ringed with the same. */
+/* Where the process ends: an outline alone. */
+.flow-step.end {
+  background: var(--flow-room);
+  box-shadow: 0 0 0 1px var(--flow-line);
+}
+
+/* The selected one: its title is filled, and the card is ringed with the same. */
 .flow-step.on {
-  --tab: var(--accent);
-}
-
-.flow-step.on:not(.end) .flow-tab {
-  color: var(--background);
-}
-
-.flow-step.on :is(.flow-tab, .flow-body) {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.flow-step.on .flow-title {
+  background: var(--accent);
+  /* (Out under the ring: the card does not show between the two at the corners.) */
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--background);
+}
+
 /* The keys go to it, as against to the page or a field. */
-.flow-step.on:not(.end):focus-visible :is(.flow-tab, .flow-body) {
+.flow-step.on:focus-visible {
   box-shadow:
     0 0 0 1px var(--accent),
     0 0 0 5px color-mix(in srgb, var(--accent) 25%, var(--flow-room));
 }
 
-/* (One ring around the two: the tab lies over the card's, and its own stops where they meet.) */
-.flow-step.on:not(.end):focus-visible .flow-tab {
-  z-index: 1;
-  clip-path: inset(-5px calc(-5px - var(--flow-round)) 0 -5px);
+/* The dot on the card's edge that a line leaves from. (Under the button that adds a step there.) */
+.flow-port {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--flow-line);
+  pointer-events: none;
 }
 
-/* Where the process ends: a plain outline, with no card to open. */
-.flow-step.end {
-  border-radius: 18px;
-  background: var(--flow-room);
-  box-shadow: 0 0 0 1px var(--flow-line);
-}
-
-.flow-step.end :is(.flow-tab, .flow-body) {
-  background: none;
-  box-shadow: none;
-  color: inherit;
-}
-
-.flow-step.end .flow-tab {
-  padding-top: 9px;
-}
-
-.flow-step.end .flow-tab::after {
-  content: none;
-}
-
-.flow-step.end.on {
-  box-shadow: 0 0 0 1.5px var(--accent);
-}
-
-.flow-step.end.on:focus-visible {
-  box-shadow:
-    0 0 0 1.5px var(--accent),
-    0 0 0 5px color-mix(in srgb, var(--accent) 25%, var(--flow-room));
+.flow-port.hot {
+  background: var(--accent);
 }
 
 .flow-step:active {
@@ -379,11 +346,13 @@ svg.flow-lines path.ends.hot {
   max-width: 208px;
 }
 
-.pills .flow-tab {
-  width: auto;
-  max-width: none;
-  height: 28px;
+.pills .flow-step,
+.pills .flow-title {
   border-radius: 14px;
+}
+
+.pills .flow-title {
+  height: 28px;
 }
 
 .pills .flow-step :is(h2, .flow-rename) {
@@ -393,27 +362,8 @@ svg.flow-lines path.ends.hot {
   white-space: nowrap;
 }
 
-.pills .flow-body,
-.pills .flow-tab::after {
+.pills .flow-body {
   display: none;
-}
-
-.pills .flow-step.end {
-  border-radius: 14px;
-}
-
-.pills .flow-step.end .flow-tab {
-  padding-top: 5px;
-}
-
-/* (A pill is all tab: chosen, it is filled, an end's too.) */
-.pills .flow-step.end.on .flow-tab {
-  background: var(--accent);
-  color: var(--background);
-}
-
-.pills .flow-step.on:focus-visible .flow-tab {
-  clip-path: none;
 }
 
 /* ── card picture and sketch ────────────────────────────────────────────────────────────────── */
@@ -569,7 +519,7 @@ svg.flow-lines path.ends.hot {
 }
 
 .flow-guess {
-  padding: 0 8px;
+  padding: 0 8px 4px;
   color: var(--ink-bad);
 }
 
@@ -580,10 +530,6 @@ svg.flow-lines path.ends.hot {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.flow-step.end .flow-step-what {
-  margin-top: -4px;
 }
 
 .flow-way {

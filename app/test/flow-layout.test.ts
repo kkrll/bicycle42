@@ -224,7 +224,7 @@ test("a line is straight wherever the cards let it be, square-cornered with a be
   assert.match(line(l, "b").d, /^M[^CL]+V[^CL]+H[^CL]+V[\d.]+$/, "down, across and down")
   const touching = layoutFlow(f, { a: 180, b: 180, side: 90, low: 180 }, { side: { x: FLOW_CARD_W + 4, y: 0 } })
   assert.equal(line(touching, "side").d, "")
-  assert.equal(line(touching, "side").ends, "")
+  assert.equal(line(touching, "side").head, "")
 })
 
 test("the whole map as pills: no higher than their titles, lines from each one's own right, places of cards let be", () => {

@@ -17,16 +17,15 @@ export const FLOW_GAP_Y = 48
 export const FLOW_SIDE_GAP_Y = 40
 export const FLOW_DEFAULT_SCREEN_H = 181
 export const FLOW_DEFAULT_STEP_H = 92
-/** A card's title stands in a tab at its top left, and the main path's line runs down through the
- *  tabs, this far in from the cards' left. */
-export const FLOW_TAB_H = 28
+/** A card's title is a strip along its top, and the main path's line runs down through the cards
+ *  this far in from their left. */
+export const FLOW_TITLE_H = 28
 export const FLOW_SPINE_X = 24
-/** The whole map at once (Fit): each step its tab alone, a pill as wide as its title. */
+/** The whole map at once (Fit): each step its title alone, a pill as wide as its title. */
 export const FLOW_PILL_W = 208
 const PILL_GAP_X = 40
 const PILL_GAP_Y = 28
 /** A line leaves from a dot on its card's edge, and ends in a small arrow just short of the next. */
-const DOT = 2.5
 const ARROW = 5
 const SHORT = 2
 const BEND = 12
@@ -40,8 +39,10 @@ export type FlowLine = {
   kind: "main" | "side"
   /** SVG path for the line itself. */
   d: string
-  /** SVG path for its two ends: the dot it leaves from and the arrow it ends in. */
-  ends: string
+  /** SVG path for the arrow it ends in. */
+  head: string
+  /** Where on its source card the dot is that it leaves from, from the card's top left. */
+  port: Point
   /** Top-left of its label, in canvas space. */
   labelAt: Point
 }
@@ -72,9 +73,8 @@ const defaultHeight = (step: FlowStep) => (step.kind === "screen" ? FLOW_DEFAULT
 const round = (n: number) => Math.round(n * 10) / 10
 /** The middle of a pixel: a line one pixel wide is drawn on one, not across two. */
 const mid = (n: number) => Math.floor(n) + 0.5
-const dot = (x: number, y: number) => `M${round(x - DOT)} ${y}a${DOT} ${DOT} 0 1 0 ${DOT * 2} 0a${DOT} ${DOT} 0 1 0 ${-DOT * 2} 0z`
-/** Where on a card's side its lines are: in its body, under the tab. */
-const sideY = (h: number) => (h <= FLOW_TAB_H ? h / 2 : Math.min(60, FLOW_TAB_H + (h - FLOW_TAB_H) / 2))
+/** Where on a card's side its lines are: in its body, under the title. */
+const sideY = (h: number) => (h <= FLOW_TITLE_H ? h / 2 : Math.min(60, FLOW_TITLE_H + (h - FLOW_TITLE_H) / 2))
 const arrowDown = (x: number, y: number) => `M${round(x - 3)} ${round(y - ARROW)}h6l-3 ${ARROW}z`
 const arrowRight = (x: number, y: number) => `M${round(x - ARROW)} ${round(y - 3)}v6l${ARROW}-3z`
 
@@ -96,7 +96,7 @@ export function layoutFlow(
   const heights: Record<string, number> = {}
   for (const s of steps) {
     const h = measured[s.id]
-    heights[s.id] = pills ? FLOW_TAB_H : h && h > 0 ? h : defaultHeight(s)
+    heights[s.id] = pills ? FLOW_TITLE_H : h && h > 0 ? h : defaultHeight(s)
   }
   const widths: Record<string, number> = {}
   for (const s of steps) widths[s.id] = pills ? pills[s.id] || FLOW_PILL_W : FLOW_CARD_W
@@ -243,13 +243,14 @@ export function layoutFlow(
         const sx = Math.sign(dx) * r
         seg = `V${round(m - r)}Q${x1} ${m} ${round(x1 + sx)} ${m}H${round(x2 - sx)}Q${x2} ${m} ${x2} ${round(m + r)}V${y2}`
       } else {
-        // The reviewer dragged the next step above this one: a curve, out of the foot and into the tab.
+        // The reviewer dragged the next step above this one: a curve, out of the foot and in at the top.
         seg = `C${x1} ${round(y1 + 48)} ${x2} ${round(y2 - 48)} ${x2} ${y2}`
       }
       return {
         ...l,
         d: `M${x1} ${y1}${seg}`,
-        ends: dot(x1, y1) + arrowDown(x2, tip),
+        head: arrowDown(x2, tip),
+        port: { x: x1 - a.x, y: ah },
         labelAt: { x: round(Math.max(x1, x2) + 12), y: round(m - 9) },
       }
     }
@@ -267,7 +268,7 @@ export function layoutFlow(
     const dy = y2 - y1
     const labelAt = { x: round(b.x + 12), y: round(b.y - 21) }
     // (Dragged up against each other, or one over the other: no room for a line, and none needed.)
-    if (Math.abs(b.x - a.x - aw) < 14 && Math.abs(dy) < bh) return { ...l, d: "", ends: "", labelAt }
+    if (Math.abs(b.x - a.x - aw) < 14 && Math.abs(dy) < bh) return { ...l, d: "", head: "", port: { x: aw, y: y1 - a.y }, labelAt }
     let seg: string
     if (!dy && x2 > x1) {
       seg = `H${x2}`
@@ -282,8 +283,9 @@ export function layoutFlow(
     return {
       ...l,
       d: `M${x1} ${y1}${seg}`,
-      ends: dot(x1, y1) + arrowRight(tip, y2),
-      // (Over the title in its tab, and in line with it.)
+      head: arrowRight(tip, y2),
+      port: { x: aw, y: y1 - a.y },
+      // (Over the title, and in line with it.)
       labelAt,
     }
   })

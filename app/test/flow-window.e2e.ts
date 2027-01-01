@@ -102,7 +102,7 @@ async function main() {
   // ── the whole map: every step in view, its words no smaller ──
   const FIT = `document.querySelector(".flow-zoom .text-btn")`
   const inRoom = () => js<boolean>(`(() => { const r = document.querySelector(".flow-room").getBoundingClientRect(); return [...document.querySelectorAll(".flow-step")].every((e) => { const b = e.getBoundingClientRect(); return b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom }) })()`)
-  const inkH = () => js<number>(`Math.round(${ON}.querySelector(".flow-tab").getBoundingClientRect().height)`)
+  const inkH = () => js<number>(`Math.round(${ON}.querySelector(".flow-title").getBoundingClientRect().height)`)
   await js(`${FIT}.click()`)
   await sleep(100)
   const whole = [await inRoom(), await inkH(), await js(`${FIT}.textContent`)]
@@ -118,6 +118,9 @@ async function main() {
   await sleep(350)
   const back = await js<[boolean, boolean]>(`(() => { const r = document.querySelector(".flow-room").getBoundingClientRect(), b = ${ON}.getBoundingClientRect(); return [b.top < r.bottom && b.bottom > r.top && b.left < r.right && b.right > r.left, ${ON}.querySelector(".flow-body").offsetHeight > 0] })()`)
   check("…and Cards goes back to the selected step's card", back.every(Boolean), back)
+  // Caught Jan 1 2027: the dot a line leaves from was drawn over the button, and hid half of its plus.
+  const over = await js<string[]>(`(() => { const all = document.createElement("style"); all.textContent = ".flow-plane * { pointer-events: auto !important }"; document.head.append(all); const a = ${ON}.querySelector(".flow-add"), r = a.getBoundingClientRect(), x = r.left + r.width / 2, hits = []; for (let y = r.top + 2; y < r.bottom - 1; y++) { const e = document.elementFromPoint(x, y); hits.push(a.contains(e) ? "plus" : String(e?.getAttribute("class"))) } all.remove(); return [...new Set(hits)] })()`)
+  check("nothing lies over the button that adds a step", over.join() === "plus", over)
 
   // ── Build and More ──
   const POP = `document.querySelector(".flow-pop:popover-open")`

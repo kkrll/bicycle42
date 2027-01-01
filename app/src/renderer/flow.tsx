@@ -1063,7 +1063,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                 }}
                                 onKeyDown={(e) => onCardKeyDown(e, s)}
                               >
-                                <div class="flow-tab">
+                                <div class="flow-title">
                                   <Show
                                     when={isRenaming()}
                                     fallback={<h2>{s.title}</h2>}
@@ -1132,6 +1132,15 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                     )}
                                   </For>
                                 </div>
+                                <For each={l().lines.filter((line) => line.from === s.id && line.head)}>
+                                  {(line) => (
+                                    <span
+                                      class="flow-port"
+                                      classList={{ hot: isOn() || selectedId() === line.to }}
+                                      style={{ left: `${line.port.x}px`, top: `${line.port.y}px` }}
+                                    />
+                                  )}
+                                </For>
                                 <Show when={canAdd()}>
                                   <button
                                     type="button"
@@ -1151,10 +1160,10 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                             )
                           }}
                         </For>
-                        {/* (Over the cards: a line's dot lies on the edge it leaves from.) */}
+                        {/* (Over the cards: the keyboard's ring around one does not hide the arrow to it.) */}
                         <svg class="flow-lines" width="100%" height="100%" aria-hidden="true">
                           <For each={l().lines}>
-                            {(line) => <path d={line.ends} class="ends" classList={{ hot: selectedId() === line.from || selectedId() === line.to }} />}
+                            {(line) => <path d={line.head} class="head" classList={{ hot: selectedId() === line.from || selectedId() === line.to }} />}
                           </For>
                         </svg>
                       </>
