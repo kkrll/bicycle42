@@ -423,26 +423,36 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     quiet = false
   }
   /** What had the keyboard goes away with the edit just asked for: once the map is the new one,
-   *  the selected step has it. (A command's reply comes before the state it made.) */
+   *  the selected step has it. */
   let landing = false
-  createEffect(
-    on(
-      () => [flow(), flow()?.steps.map((s) => s.id).join(), fs().undo, fs().redo],
-      () => {
-        if (!landing) return
-        landing = false
-        requestAnimationFrame(() => {
-          reveal(selectedId())
-          if (!document.activeElement || document.activeElement === document.body) focusCard()
-        })
-      },
-      { defer: true },
-    ),
-  )
-  const undo = (back: boolean) => {
-    landing = true
-    act(back ? "undoFlow" : "redoFlow")
+  const land = () => {
+    if (!landing) return
+    landing = false
+    requestAnimationFrame(() => {
+      if (props.hidden) return
+      reveal(selectedId())
+      if (!document.activeElement || document.activeElement === document.body) focusCard()
+    })
   }
+  createEffect(on(() => flow()?.steps.map((s) => s.id).join(), land, { defer: true }))
+  const landingEdit = (edit: Promise<unknown>, failed?: () => void) => {
+    clearTimeout(walking)
+    landing = true
+    edit.then(
+      // (The state the edit made comes a moment after the reply; not every edit changes which steps there are.)
+      () => setTimeout(land, 120),
+      (err) => {
+        landing = false
+        failed?.()
+        setNotice(message(err))
+      },
+    )
+  }
+  const undo = (back: boolean) => landingEdit(b42.invoke(back ? "undoFlow" : "redoFlow"))
+  // The page is not sent to a step once the reviewer is elsewhere, or the agent at work.
+  createEffect(() => {
+    if (busy() || props.hidden) clearTimeout(walking)
+  })
 
   const startRename = (s: FlowStep) => {
     if (busy()) return
@@ -488,9 +498,9 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     if (!f || !canRemove(s)) return
     const idx = f.steps.findIndex((x) => x.id === s.id)
     const fallback = f.steps[idx - 1]?.id ?? f.steps[idx + 1]?.id ?? ""
-    landing = true
+    const was = selectedId()
     if (fallback) setSelectedId(fallback)
-    act("editFlow", { op: "remove", step: s.id })
+    landingEdit(b42.invoke("editFlow", { op: "remove", step: s.id }), () => setSelectedId(was))
   }
 
   // Card drag: moves the card in rAF and commits one `move` edit on drop.
@@ -631,6 +641,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   }
 
   // ── what can be said and done: the message field, Build, More (Tidy up / Throw away) ─────────
+  let askEl: HTMLTextAreaElement | undefined
   const [askDraft, setAskDraft] = createSignal("")
   const sendAsk = () => {
     const text = askDraft().trim()
@@ -670,8 +681,14 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
     } else if (e.key === "Enter" && e.repeat) e.preventDefault() // the press that opened it, still held
   }
+  /** Tab past the last button closes it, as the message box's own do. */
+  const onPopLeave = (e: FocusEvent & { currentTarget: HTMLDivElement }) => {
+    const to = e.relatedTarget as HTMLElement | null
+    if (to && !e.currentTarget.contains(to) && to.getAttribute("popovertarget") !== e.currentTarget.id) e.currentTarget.hidePopover()
+  }
+  // (No size: the panel is put away.)
   createEffect(() => {
-    if (busy() || props.hidden) closePopovers()
+    if (busy() || props.hidden || state.board || !size().width) closePopovers()
   })
 
   // ── the strip over the map: work under way, or how it ended ───────────────────────────────────
@@ -685,6 +702,12 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const left = fs().changes.length
     return left ? `Built, except for ${count(left, "change")} still marked on the map.` : "Built. The map shows the app as it is now."
   }
+  /** The map is gone, and the conversation is there again: its message box has the keyboard. */
+  const dropFlow = () =>
+    void b42.invoke("dropFlow").then(
+      () => setTimeout(() => document.querySelector<HTMLElement>(".composer textarea")?.focus(), 120),
+      (err) => setNotice(message(err)),
+    )
   const short = (label: string) => (label.length > 24 ? `${label.slice(0, 23).trimEnd()}…` : label)
 
   const planeTransform = () => {
@@ -762,11 +785,15 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
             <p class="flow-empty-note">{fs().error}</p>
             <div class="flow-empty-actions">
               <Show when={fs().ask}>
-                <button class="btn primary" onClick={() => act("runCommand", "flow", fs().ask)}>
+                <button
+                  class="btn primary"
+                  ref={(el) => queueMicrotask(() => !props.hidden && (document.activeElement ?? document.body) === document.body && el.focus())}
+                  onClick={() => act("runCommand", "flow", fs().ask)}
+                >
                   Try again
                 </button>
               </Show>
-              <button class="btn" onClick={() => act("dropFlow")}>
+              <button class="btn" onClick={dropFlow}>
                 Close
               </button>
             </div>
@@ -777,7 +804,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
         <Match when={!flow()}>
           <div class="flow-empty">
             <p class="flow-empty-note">No map yet.</p>
-            <button class="btn" onClick={() => act("dropFlow")}>
+            <button class="btn" onClick={dropFlow}>
               Close
             </button>
           </div>
@@ -831,6 +858,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                     role={confirmDrop() ? "dialog" : "menu"}
                     aria-label={confirmDrop() ? "Throw away this map?" : "More"}
                     onToggle={(e) => toggled("more", e.currentTarget)}
+                    onFocusOut={onPopLeave}
                     onKeyDown={onPopKey}
                   >
                     <Show
@@ -869,7 +897,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                               // (It comes up where the pointer is: a double-click is no second yes.)
                               if (performance.now() - confirmDrop() < 500) return
                               closePopovers()
-                              act("dropFlow")
+                              dropFlow()
                             }}
                           >
                             Throw away
@@ -900,7 +928,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                 </Show>
                 {/* A new flow waits for these answers: they are open until the reviewer shuts them. */}
                 <Show when={f().questions.length > 0}>
-                  <details class="flow-notes" open={f().mode === "new"}>
+                  <details class="flow-notes" ref={(el) => (el.open = f().mode === "new")}>
                     <summary>
                       <Icon name="right" class="caret" />
                       <span>{notesTitle("questions", f().questions.length)}</span>
@@ -1085,8 +1113,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                 <Show when={busy()}>
                   <div class="flow-strip" role="status">
                     <Icon name="spinner" />
-                    <span>{work() === "building" ? `Building ${count(fs().changes.length, "change")}…` : "Updating the map…"}</span>
-                    <button class="btn stop-btn" title="Stop the agent" aria-label="Stop" onClick={() => act("stopFlow")}>
+                    <span>{work() !== "building" ? "Updating the map…" : fs().changes.length ? `Building ${count(fs().changes.length, "change")}…` : "Finishing the build…"}</span>
+                    <button class="btn stop-btn" title="Stop the agent" aria-label="Stop" onClick={() => (focusCard(), act("stopFlow"))}>
                       <Icon name="stop" />
                     </button>
                   </div>
@@ -1100,7 +1128,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                         See it in Chat
                       </button>
                     </Show>
-                    <button class="icon-btn small" title="Close" aria-label="Close" onClick={() => setPutAway(ending())}>
+                    <button class="icon-btn small" title="Close" aria-label="Close" onClick={() => (focusCard(), setPutAway(ending()))}>
                       <Icon name="close" />
                     </button>
                   </div>
@@ -1240,6 +1268,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
               <div class="flow-bar">
                 <textarea
+                  ref={askEl}
                   class="flow-ask thin-scroll"
                   rows={1}
                   placeholder={f().mode === "new" && f().questions.length ? "Answer a question, or ask for a change" : "Ask for a change to this map"}
@@ -1259,7 +1288,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                   aria-label="Send"
                   title={busy() ? "The agent is at work on the map" : `Send (${keys("enter")})`}
                   disabled={busy() || !askDraft().trim()}
-                  onClick={sendAsk}
+                  onClick={() => (askEl?.focus(), sendAsk())}
                 >
                   <Icon name="send" />
                 </button>
@@ -1283,6 +1312,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                   role="dialog"
                   aria-label="Build these changes?"
                   onToggle={(e) => toggled("build", e.currentTarget)}
+                  onFocusOut={onPopLeave}
                   onKeyDown={onPopKey}
                 >
                   <h3>Build these changes?</h3>

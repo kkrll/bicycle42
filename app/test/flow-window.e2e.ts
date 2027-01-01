@@ -162,6 +162,40 @@ async function main() {
   await js(`document.querySelector(".flow-strip .stop-btn").click()`)
   check("Stop is on the map, and the map keeps its size as the work ends", (await until(`!document.querySelector(".flow-strip")`)) && (await js(`document.querySelector(".flow-room").getBoundingClientRect().height`)) === tops)
 
+  // Caught 2027-01-01: after a second Undo in a row of edits that take out no step, the keyboard was nowhere.
+  await open()
+  for (const t of ["One", "Two", "Three"]) {
+    await js(`${ON}.focus()`)
+    key("F2")
+    await until(`document.activeElement.className === "flow-rename"`)
+    await wc.insertText(t)
+    key("Return")
+    await until(`${ON}.querySelector("h2")?.textContent === ${JSON.stringify(t)}`)
+  }
+  const undoKey = `[...document.querySelectorAll(".flow-head-top .text-btn")].find((b) => b.textContent === "Undo")`
+  for (let i = 0; i < 3; i++) (await js(`(${undoKey}.focus(), ${undoKey}.click())`), await sleep(220))
+  check("the last Undo leaves the keyboard on the step", await js(`document.activeElement === ${ON}`), await focus())
+  // The page stays where it is once the reviewer has gone to the chat.
+  await js(`${ON}.focus()`)
+  const at0 = await mockFlow<string>("f.shown?.step")
+  key("Down")
+  await js(`document.querySelector(".panel-tab").click()`)
+  await sleep(260)
+  check("an arrow just before going to the chat sends the page nowhere", (await mockFlow<string>("f.shown?.step")) === at0)
+
+  // ── the Build dialog in the narrowest panel, and with the panel put away ──
+  await open()
+  await js(`document.querySelector(".flow-step.on .flow-add").click()`)
+  await until(`document.querySelector(".flow-build")`)
+  await js(`document.querySelector(".resizer").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))`)
+  await sleep(150)
+  await js(`document.querySelector(".flow-build").click()`)
+  await until(POP)
+  const box = await js<[number, number, number]>(`(() => { const r = ${POP}.getBoundingClientRect(); return [r.left, r.right, document.querySelector(".flow").getBoundingClientRect().right] })()`)
+  check("the Build dialog fits beside a narrow panel's edge", box[0] >= 0 && box[1] <= box[2], box)
+  await js(`window.__mock.shortcut("toggle-panel")`)
+  check("…and closes with the panel", await until(`!${POP}`))
+
   // ── from the map to the chat ──
   for (let i = 0; i < 4; i++) {
     await open()

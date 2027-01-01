@@ -665,8 +665,8 @@ svg.flow-lines path.head.hot {
 .flow-what:focus-visible,
 .flow-ask:focus-visible {
   border-color: var(--accent);
-  outline: 1px solid var(--accent);
-  outline-offset: 0;
+  box-shadow: 0 0 0 1px var(--accent);
+  outline: none;
 }
 
 .flow-what:disabled {
@@ -784,7 +784,7 @@ svg.flow-lines path.head.hot {
   position-anchor: --flow-build;
   right: anchor(right);
   bottom: calc(anchor(top) + 8px);
-  width: min(400px, 90vw);
+  left: max(8px, calc(anchor(right) - 400px));
   transform-origin: bottom right;
 }
 
