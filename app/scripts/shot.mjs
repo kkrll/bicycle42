@@ -359,6 +359,14 @@ const SHOTS = [
   // Canvas notes in the list: one with the reviewer's words (its pin clicked, so its edits are
   // listed under it), one named by its edits.
   { name: "canvas", mock: "canvas", run: [`window.__mock.focusNote("n5")`], wait: 1200 },
+  // The flow map (flow.tsx): existing flow with pictures and findings, new flow with sketches and
+  // questions, mapping in progress with a chat permission waiting, stopped before a risky click,
+  // and a narrow window respecting the 420px minimum page width.
+  { name: "flow", mock: "flow", wait: 600 },
+  { name: "flow-new", mock: "flow-new", wait: 600 },
+  { name: "flow-working", mock: "flow-working", wait: 600 },
+  { name: "flow-stopped", mock: "flow-stopped", wait: 600 },
+  { name: "flow-narrow", mock: "flow", size: [900, 720], wait: 600 },
   { name: "stress", mock: "stress", until: "window.__stress", report: "window.__stress" },
   { name: "stress-code", mock: "stress-code", until: "window.__stress", report: "window.__stress" },
 ]

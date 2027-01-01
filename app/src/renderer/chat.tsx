@@ -1500,13 +1500,14 @@ function Conversations(props: { openSettings: () => void }) {
 
 // ── the whole thing ─────────────────────────────────────────────────────────────────────────────
 
-/** `covered`: something of the panel's (a note's view, passed as children) stands in the place of
- *  the header and the transcript. They stay mounted under it, and the requests and the message
- *  box stay in use. */
+/** `covered`: something of the panel's (a note's view, passed as children, or the flow map) stands
+ *  in the place of the header and the transcript. `hidden`: the whole conversation section is off
+ *  screen (flow open), kept mounted so its scroll position survives. */
 export function Chat(props: {
   composerRef: (el: HTMLTextAreaElement) => void
   openSettings: () => void
   covered?: boolean
+  hidden?: boolean
   children?: JSX.Element
 }) {
   const modelSettings = () => {
@@ -1684,7 +1685,7 @@ export function Chat(props: {
   createEffect(on(() => state.session?.id, toBottom, { defer: true }))
 
   return (
-    <section class="chat" classList={{ covered: !!props.covered }} aria-label="Conversation" ref={section}>
+    <section class="chat" classList={{ covered: !!props.covered }} aria-label="Conversation" hidden={props.hidden} ref={section}>
       <Conversations openSettings={props.openSettings} />
       {props.children}
       <div class="transcript-wrap" classList={{ away: away() }}>

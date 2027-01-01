@@ -1,0 +1,796 @@
+/* The flow map (flow.tsx): sits in the left panel in place of the notes and conversation.
+   Uses only the app's own tokens, type sizes 12 (--text-control) and 14 (--text-ui), no shadows,
+   sans for controls and mono only for code places and paths. */
+
+.flow {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--background);
+  overflow: hidden;
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  --flow-line: color-mix(in srgb, var(--foreground) 42%, var(--background));
+  --hover-fill: var(--surface-strong);
+}
+
+.flow[hidden] {
+  display: none;
+}
+
+/* ── waiting / error states ─────────────────────────────────────────────────────────────────── */
+
+.flow-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.flow-empty h2 {
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  font-weight: var(--weight-strong);
+}
+
+.flow-empty-ask {
+  max-width: 44ch;
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  color: var(--foreground);
+  user-select: text;
+}
+
+.flow-empty-note {
+  max-width: 46ch;
+  color: var(--muted);
+  user-select: text;
+}
+
+.flow-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.flow-bad-icon {
+  color: var(--ink-bad);
+}
+
+/* ── header ─────────────────────────────────────────────────────────────────────────────────── */
+
+.flow-head {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 3px;
+}
+
+.flow-head h1 {
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  font-weight: var(--weight-strong);
+}
+
+.flow-summary {
+  color: var(--muted);
+  max-width: 72ch;
+  user-select: text;
+}
+
+.flow-notes {
+  margin-top: 2px;
+}
+
+.flow-notes summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--foreground);
+  list-style: none;
+}
+
+.flow-notes summary::-webkit-details-marker {
+  display: none;
+}
+
+.flow-notes ul {
+  margin-top: 6px;
+  padding: 2px 0 2px 18px;
+  list-style: disc;
+  display: grid;
+  gap: 6px;
+  max-width: 76ch;
+  max-height: 150px;
+  overflow-y: auto;
+  color: var(--muted);
+  user-select: text;
+}
+
+/* ── work / error strip over the canvas ─────────────────────────────────────────────────────── */
+
+.flow-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.flow-status.bad {
+  color: var(--ink-bad);
+}
+
+/* ── canvas room ────────────────────────────────────────────────────────────────────────────── */
+
+.flow-room {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: var(--background);
+}
+
+.flow-room.pan {
+  cursor: grabbing;
+}
+
+.flow-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flow-plane.ease {
+    transition: transform var(--duration-enter) var(--ease-entrance);
+  }
+}
+
+svg.flow-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+svg.flow-lines path {
+  fill: none;
+  stroke: var(--flow-line);
+  stroke-width: 1.5;
+}
+
+svg.flow-lines path.head {
+  fill: var(--flow-line);
+  stroke: none;
+}
+
+svg.flow-lines path.hot {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+svg.flow-lines path.head.hot {
+  fill: var(--accent);
+  stroke: none;
+}
+
+.flow-cap {
+  position: absolute;
+  color: var(--muted);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── step cards ─────────────────────────────────────────────────────────────────────────────── */
+
+.flow-step {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 232px;
+  border-radius: 8px;
+  background: var(--card);
+  cursor: pointer;
+  user-select: none;
+  --hover-fill: var(--card-hover);
+}
+
+.flow-step:hover {
+  background: var(--card-hover);
+}
+
+.flow-step.new {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 0;
+}
+
+.flow-step.changed {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.flow-step.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.flow-step.end {
+  border-radius: 18px;
+}
+
+.flow-step.system,
+.flow-step.choice,
+.flow-step.end {
+  background: var(--background);
+  border: 1px solid var(--rule);
+}
+
+.flow-step.choice {
+  border-color: var(--flow-line);
+}
+
+.flow-step.system:hover,
+.flow-step.choice:hover,
+.flow-step.end:hover {
+  background: var(--card);
+}
+
+/* ── card picture and sketch ────────────────────────────────────────────────────────────────── */
+
+.flow-pic {
+  position: relative;
+  height: 145px;
+  margin: 4px 4px 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.flow-pic.empty {
+  border: 1px dashed var(--rule);
+}
+
+.flow-pic img {
+  position: absolute;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.flow-mark {
+  position: absolute;
+  border: 2px solid var(--status-failed);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.flow-pic-placeholder {
+  height: 100%;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.flow-pic-label {
+  font-weight: var(--weight-strong);
+  color: var(--foreground);
+}
+
+.flow-pic-needs {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.flow-sk {
+  background: var(--background);
+  color: var(--foreground);
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  font-size: var(--text-control);
+  line-height: 1.3;
+}
+
+.flow-pic > .flow-sk {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.flow-pic > .flow-sk.overlay {
+  left: auto;
+  right: 6px;
+  top: 28%;
+  bottom: -12px;
+  width: 64%;
+  border-radius: 6px;
+  border: 1px dashed var(--accent);
+}
+
+.flow-sk.large {
+  border-radius: 8px;
+  border: 1px dashed var(--accent);
+  padding: 8px 10px;
+  gap: 4px;
+  background: var(--surface);
+}
+
+.flow-sk-head {
+  font-weight: var(--weight-strong);
+}
+
+.flow-sk-btn {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid var(--background-05);
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-sk-btn.primary {
+  background: var(--foreground);
+  color: var(--background);
+  border-color: var(--foreground);
+}
+
+.flow-sk-field {
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.flow-sk-pic {
+  padding: 10px 6px;
+  border: 1px dashed var(--background-05);
+  border-radius: 5px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.flow-sk-text {
+  color: var(--muted);
+}
+
+.flow-sk-err {
+  color: var(--ink-bad);
+}
+
+/* ── card body, rename, chips, add button ───────────────────────────────────────────────────── */
+
+.flow-txt {
+  padding: 8px 10px 10px;
+  display: grid;
+  gap: 2px;
+}
+
+.flow-step h2 {
+  font-size: var(--text-ui);
+  line-height: 1.3;
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.flow-rename {
+  width: 100%;
+  font-size: var(--text-ui);
+  line-height: 1.3;
+  font-weight: var(--weight-strong);
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1.5px solid var(--accent);
+  background: var(--background);
+  outline: none;
+  user-select: text;
+}
+
+.flow-tag {
+  color: var(--accent);
+}
+
+.flow-tag.guess {
+  color: var(--ink-bad);
+}
+
+.flow-step-what {
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.flow-chips {
+  padding: 0 6px 6px;
+  display: grid;
+  gap: 2px;
+}
+
+.flow-chip {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-chip:hover,
+.flow-chip:focus-visible {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.flow-add {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: var(--background);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  z-index: 2;
+  cursor: pointer;
+}
+
+.flow-step:hover .flow-add,
+.flow-step:focus-within .flow-add,
+.flow-add:focus-visible {
+  opacity: 1;
+}
+
+/* ── zoom controls ──────────────────────────────────────────────────────────────────────────── */
+
+.flow-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.flow-zoom button {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.flow-zoom button:hover {
+  background: var(--card-hover);
+}
+
+/* ── foot: selected step inspector ──────────────────────────────────────────────────────────── */
+
+.flow-foot {
+  flex: none;
+  max-height: 36%;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  padding: 8px 12px;
+  display: grid;
+  gap: 6px;
+  background: var(--background);
+}
+
+.flow-walk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.flow-walk-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.flow-walk.stopped .flow-walk-text > .icon,
+.flow-walk.lost .flow-walk-text > .icon {
+  color: var(--ink-bad);
+}
+
+.flow-walk-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.flow-foot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.flow-foot-head h2 {
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  font-weight: var(--weight-strong);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-foot-path {
+  color: var(--muted);
+  font-size: var(--text-control);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-foot-remove {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.flow-what {
+  width: 100%;
+  field-sizing: content;
+  min-height: 34px;
+  max-height: 96px;
+  overflow-y: auto;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  resize: none;
+  user-select: text;
+}
+
+.flow-what:focus-visible {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.flow-what:disabled {
+  color: var(--muted);
+  background: transparent;
+}
+
+.flow-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  color: var(--muted);
+}
+
+.flow-meta dd {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.flow-code-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.flow-code-link {
+  font-size: var(--text-control);
+  color: var(--foreground);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--background-05);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.flow-code-link:not(:disabled):hover {
+  text-decoration-color: var(--foreground);
+}
+
+.flow-code-link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* ── bottom bar: ask input and action buttons ───────────────────────────────────────────────── */
+
+.flow-bar {
+  position: relative;
+  flex: none;
+  border-top: 1px solid var(--rule);
+  padding: 6px 10px;
+  display: grid;
+  gap: 6px;
+  background: var(--card);
+  --hover-fill: var(--card-hover);
+}
+
+.flow-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-ask-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--background);
+  font-size: var(--text-ui);
+  user-select: text;
+}
+
+.flow-ask-input:focus-visible {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.flow-ask-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.flow-ask-input:disabled {
+  color: var(--muted);
+}
+
+.flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-pop-wrap {
+  position: relative;
+}
+
+.flow-pop-right {
+  margin-left: auto;
+}
+
+.flow-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 4;
+  border: 1px solid var(--background-05);
+  border-radius: 8px;
+  background: var(--background);
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  --hover-fill: var(--surface-strong);
+  animation: pop-in var(--duration-enter) var(--ease-entrance);
+}
+
+.flow-pop-build {
+  left: 10px;
+  right: 10px;
+  max-width: 400px;
+  transform-origin: bottom left;
+}
+
+.flow-pop-more {
+  right: 0;
+  min-width: 170px;
+  padding: 4px;
+  gap: 2px;
+  transform-origin: bottom right;
+}
+
+.flow-pop h3 {
+  font-size: var(--text-ui);
+  font-weight: var(--weight-strong);
+}
+
+.flow-pop-note {
+  color: var(--muted);
+}
+
+.flow-pop-list {
+  padding-left: 16px;
+  list-style: disc;
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.flow-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.flow-pop-item {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.flow-pop-item:not(:disabled):hover {
+  background: var(--surface-strong);
+}
+
+.flow-pop-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.flow-pop-item.bad {
+  color: var(--ink-bad);
+}
+
+.flow-pop-confirm {
+  padding: 6px 8px;
+  display: grid;
+  gap: 8px;
+  min-width: 200px;
+}
+
+.flow-btn-bad {
+  border-color: var(--ink-bad);
+  color: var(--ink-bad);
+}

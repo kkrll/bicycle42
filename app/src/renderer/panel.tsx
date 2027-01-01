@@ -1,10 +1,11 @@
 // The right panel: what is wrong with the connection, the notes list, a divider, the
 // conversation. Before the site has a code folder, the folder picker takes the whole panel; before
 // there is a site, the panel shows how far setup has come.
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSelector, createSignal, on, onCleanup } from "solid-js"
+import { For, Match, Show, Suspense, Switch, createEffect, createMemo, createResource, createSelector, createSignal, lazy, on, onCleanup } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { AWAY_HOURS, type NoteRow } from "../shared/types"
 import { Chat } from "./chat"
+const FlowPane = lazy(() => import("./flow").then((m) => ({ default: m.FlowPane })))
 import { CopyButton } from "./copy"
 import { AgentSwitch, MiddlePath, harnessNow, homePath, ownHome, whereOf } from "./agents"
 import { SetupSteps, serverLabel, setSettingsAt } from "./connect"
@@ -850,6 +851,58 @@ function Place(props: { openSettings: () => void }) {
   )
 }
 
+/** Two-part switch at the top of the panel when a flow exists: Chat | Flow. Calls openFlow, and
+ *  shows clearly on the Chat side when a permission or question is waiting for an answer. */
+function FlowSwitch() {
+  const open = () => !!state.flow?.open
+  const waiting = () => state.permissions.length + state.questions.length
+  const step = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Home" || e.key === "End") {
+      e.preventDefault()
+      const next = e.key === "Home" ? false : e.key === "End" ? true : !open()
+      act("openFlow", next)
+      const btns = (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button")
+      btns[next ? 1 : 0]?.focus()
+    }
+  }
+  return (
+    <div class="panel-switch" role="tablist" aria-label="Panel view" onKeyDown={step}>
+      <button
+        type="button"
+        class="panel-tab"
+        classList={{ alert: waiting() > 0 && open() }}
+        role="tab"
+        aria-selected={!open()}
+        aria-label={waiting() > 0 ? `Chat (${waiting()} waiting for your answer)` : "Chat"}
+        tabindex={!open() ? 0 : -1}
+        onClick={() => act("openFlow", false)}
+      >
+        <span>Chat</span>
+        <Show when={waiting() > 0}>
+          <span class="panel-tab-wait">
+            <span class="dot busy" aria-hidden="true" />
+            <span>{waiting() === 1 ? "needs you" : `${waiting()} need you`}</span>
+          </span>
+        </Show>
+      </button>
+      <button
+        type="button"
+        class="panel-tab"
+        role="tab"
+        aria-selected={open()}
+        tabindex={open() ? 0 : -1}
+        onClick={() => act("openFlow", true)}
+      >
+        <span>Flow</span>
+        <Show when={state.flow?.work && !open()}>
+          <Icon name="spinner" />
+        </Show>
+      </button>
+    </div>
+  )
+}
+
 // ── panel ───────────────────────────────────────────────────────────────────────────────────────
 
 export function Panel(props: {
@@ -887,6 +940,7 @@ export function Panel(props: {
     if (openedNote() && !opened()) setOpenedNote("")
   })
   const noConversation = () => !state.session && chat.items.length > 0 && state.connection.status === "online"
+  const flowOpen = () => !!state.flow?.open
 
   return (
     <>
@@ -914,22 +968,32 @@ export function Panel(props: {
         </Match>
         <Match when={true}>
           <Place openSettings={props.openSettings} />
+          <Show when={state.flow}>
+            <FlowSwitch />
+          </Show>
           <Notes
             listHeight={Math.min(listHeight(), maxList())}
             open={listOpen()}
             onToggle={toggleList}
             width={props.size.width}
-            hidden={!!opened()}
+            hidden={!!opened() || flowOpen()}
           />
-          <Show when={listOpen() && state.review.notes.length && !opened()}>
+          <Show when={listOpen() && state.review.notes.length && !opened() && !flowOpen()}>
             <Divider height={Math.min(listHeight(), maxList())} max={maxList} set={setList} />
           </Show>
-          <Show when={noConversation()}>
+          <Show when={noConversation() && !flowOpen()}>
             <NoConversation chooseFolder={() => setPicking(true)} />
           </Show>
-          <Chat composerRef={props.composerRef} openSettings={props.openSettings} covered={!!opened()}>
+          <Chat composerRef={props.composerRef} openSettings={props.openSettings} covered={!!opened() || flowOpen()} hidden={flowOpen()}>
             <Show when={opened()}>{(note) => <NoteView note={note()} />}</Show>
           </Chat>
+          <Show when={state.flow?.id} keyed>
+            {(id) => (
+              <Suspense>
+                <FlowPane id={id} flowState={state.flow!} hidden={!flowOpen()} />
+              </Suspense>
+            )}
+          </Show>
         </Match>
       </Switch>
     </>
