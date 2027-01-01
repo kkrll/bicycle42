@@ -60,6 +60,8 @@ test("a step added goes on the path it follows; one removed closes the path behi
   assert.deepEqual(links(cut), ["room>gone", "room>offline"])
   const first = editFlow(flow(), { op: "remove", step: "room" })
   assert.deepEqual(links(first), ["menu>offline", "menu>gone"])
+  const back: Flow = { ...flow(), links: [{ from: "room", to: "menu", label: "" }, { from: "room", to: "offline", label: "no" }, { from: "offline", to: "room", label: "retry" }] }
+  assert.deepEqual(links(editFlow(back, { op: "remove", step: "room" })), ["menu>offline"])
   const last = editFlow(editFlow(cut, { op: "remove", step: "gone" }), { op: "remove", step: "offline" })
   assert.throws(() => editFlow(last, { op: "remove", step: "room" }), /at least one step/)
 })

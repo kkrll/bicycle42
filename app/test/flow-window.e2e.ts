@@ -120,11 +120,9 @@ async function main() {
   check("…and so does a press on a step", await until(`!${POP}`))
   await js(`document.querySelector(".flow-more").click()`)
   await until(POP)
-  await js(`document.querySelector(".flow-pop-item.bad").click()`)
-  await until(`document.querySelector(".flow-pop-confirm")`)
-  await js(`document.querySelector(".flow-pop-confirm .flow-btn-bad").click()`)
+  await js(`(document.querySelector(".flow-pop-item.bad").click(), document.querySelector(".flow-pop-confirm .flow-btn-bad").click())`)
   // Caught 2027-01-01: the second click of a double-click on "Throw away" was the yes to it.
-  check("a double-click on Throw away throws nothing away", (await count()) > 5 && (await js(`document.activeElement.textContent`)) === "Keep it")
+  check("a double-click on Throw away throws nothing away", (await until(`document.activeElement.textContent === "Keep it"`)) && (await count()) > 5)
   await sleep(520)
   key("Escape")
   await until(`!${POP}`)

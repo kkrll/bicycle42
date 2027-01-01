@@ -292,10 +292,11 @@ export function editFlow(flow: Flow, edit: FlowEdit): Flow {
       const after = gone.side ? undefined : flow.links.find((l) => l.from === gone.id && onMain(l.to))
       if (before && after && before.from !== after.to && !links.some((l) => l.from === before.from && l.to === after.to)) links.push({ from: before.from, to: after.to, label: before.label })
       // A branch nothing else leads to branches off what came before, or else off what comes after.
-      const from = before?.from ?? flow.links.find((l) => l.to === gone.id && l.from !== gone.id)?.from ?? after?.to
+      const near = [before?.from, after?.to, ...flow.links.filter((l) => l.to === gone.id && l.from !== gone.id).map((l) => l.from)]
       for (const l of flow.links) {
         const branch = l.from === gone.id && steps.find((s) => s.id === l.to && s.side)
-        if (branch && from && from !== branch.id && !links.some((x) => x.to === branch.id)) links.push({ ...l, from })
+        const from = branch && near.find((id) => id && id !== branch.id)
+        if (branch && from && !links.some((x) => x.to === branch.id)) links.push({ ...l, from })
       }
       return { ...flow, steps, links }
     }

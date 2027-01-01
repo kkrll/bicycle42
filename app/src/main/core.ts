@@ -1528,9 +1528,19 @@ export function createCore(host: Host): Core {
       await today()
       return { session: needSession().id, message: b.messageId() }
     },
-    async send({ session: id, message }, text, name) {
+    async send({ session: id, message }, text, name, wanted) {
       const b = need()
-      await startsRun(id, () => telling(id, text, (said) => b.prompt(id, { id: message, text: said }), message))
+      await startsRun(id, () =>
+        telling(
+          id,
+          text,
+          async (said) => {
+            if (!wanted()) throw new Error("It is not wanted any more.")
+            return b.prompt(id, { id: message, text: said })
+          },
+          message,
+        ),
+      )
       void autoName(id, name)
     },
     async waits({ session: id, message }) {
@@ -1540,6 +1550,12 @@ export function createCore(host: Host): Core {
     },
     cancel: ({ session: id, message }) => need().cancelQueued(id, message),
     halt: ({ session: id, message }) => need().stop(id, message),
+    carryOn({ session: id }) {
+      // (The chat's own Stop takes all that waits out: nothing of it goes meanwhile.)
+      if (stopping.has(id)) return
+      void backend?.resume(id).catch((err) => log("warn", "can't go on after a stopped message about the map", say(err)))
+      for (const s of sites.values()) pumpSite(s)
+    },
     resume: ({ session: id }) => need().resume(id),
     onChange: () => (roomForFlow(), push()),
     log,
@@ -2710,6 +2726,31 @@ export function createCore(host: Host): Core {
       })
       p.send({ type: "frame", id, ...ask })
     })
+  }
+
+  /** The conversations the reviewer's Stop is emptying. */
+  const stopping = new Set<string>()
+  async function stopAll(b: Client, id: string) {
+    // Stop is for what is queued too, not only the run under way. Left in a queue, the rest went
+    // on by itself later: the app's own queue (the notes waiting for their turn) is pumped again
+    // on every reconnect and restart, and any prompt wakes the agent's.
+    // The app's first: the end of the run, or a cancel below, pumps the lane again.
+    // At every address of the project: a note waiting at another one would go by itself when
+    // the page is back there.
+    const of = laneOf(id)
+    cut.delete(id) // (this Stop is the reviewer's: nothing goes on after it)
+    for (const s of sites.values()) if (of && placeEntry(s.origin)?.directory === of.directory && s.review.cancelHeld(of.lane)) changed(s)
+    // Then the run: interrupting first leaves the agent's queue parked, so nothing in it is
+    // delivered while it is emptied.
+    const stopped = await b.stop(id)
+    const queued = await b.waiting(id)
+    // A cancelled note stays on the list as stopped, with Retry (its inbox event moves it).
+    await Promise.all(queued.map((item) => b.cancelQueued(id, item)))
+    if (stopped) return
+    // Nothing was running: the busy shown was out of date. What the agent says now is.
+    forgetBusy(id)
+    const now = await b.session(id)
+    if (now && session?.id === id) (session = { ...session, busy: now.busy }), push()
   }
 
   /** The conversations where a note was stopped to make room for another, by the source note: what
@@ -3961,26 +4002,12 @@ export function createCore(host: Host): Core {
     async stop() {
       const b = need()
       const id = needSession().id
-      // Stop is for what is queued too, not only the run under way. Left in a queue, the rest went
-      // on by itself later: the app's own queue (the notes waiting for their turn) is pumped again
-      // on every reconnect and restart, and any prompt wakes the agent's.
-      // The app's first: the end of the run, or a cancel below, pumps the lane again.
-      // At every address of the project: a note waiting at another one would go by itself when
-      // the page is back there.
-      const of = laneOf(id)
-      cut.delete(id) // (this Stop is the reviewer's: nothing goes on after it)
-      for (const s of sites.values()) if (of && placeEntry(s.origin)?.directory === of.directory && s.review.cancelHeld(of.lane)) changed(s)
-      // Then the run: interrupting first leaves the agent's queue parked, so nothing in it is
-      // delivered while it is emptied.
-      const stopped = await b.stop(id)
-      const queued = await b.waiting(id)
-      // A cancelled note stays on the list as stopped, with Retry (its inbox event moves it).
-      await Promise.all(queued.map((item) => b.cancelQueued(id, item)))
-      if (stopped) return
-      // Nothing was running: the busy shown was out of date. What the agent says now is.
-      forgetBusy(id)
-      const now = await b.session(id)
-      if (now && session?.id === id) (session = { ...session, busy: now.busy }), push()
+      stopping.add(id)
+      try {
+        await stopAll(b, id)
+      } finally {
+        stopping.delete(id)
+      }
     },
     async newSession() {
       const s = site

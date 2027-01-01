@@ -9,7 +9,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { executeCode } from "../src/main/code-mode"
 import { parseAsk } from "../src/main/asks"
-import { buildPrompt, changePrompt, flowTiming, mapPrompt } from "../src/main/flow"
+import { buildPrompt, changePrompt, createFlows, flowTiming, mapPrompt } from "../src/main/flow"
 import { readFlow, type FlowState } from "../src/shared/flow"
 import { boot, folder, lastPrompt, REPO, shot, SITE, sleep, turn, until, type H } from "./controller-harness"
 
@@ -158,9 +158,19 @@ test("undo goes back over the agent's map as over an edit, redo forward, and a b
     await h.cmd("redoFlow")
     assert.deepEqual([titles(), flow(h).changes, flow(h).redo], [changed, [], false])
 
+    // An answer that changes nothing leaves both piles as they are.
+    await h.cmd("undoFlow")
+    await h.cmd("sendFlow", "why is it so?")
+    await until(() => h.w.prompts.length === 3)
+    await script(h, "return await b42.flow.set(await b42.flow.get())")
+    await turn(h)
+    await until(() => !flow(h).work)
+    assert.deepEqual([titles(), flow(h).error, flow(h).undo, flow(h).redo, flow(h).changes.length], [edited, undefined, true, true, 1])
+    await h.cmd("redoFlow")
+
     await h.cmd("editFlow", { op: "title", step: "room", title: "Start" })
     await h.cmd("buildFlow")
-    await until(() => h.w.prompts.length === 3)
+    await until(() => h.w.prompts.length === 4)
     await set(h, { ...other, steps: other.steps.map((s) => (s.id === "room" ? { ...s, title: "Start" } : s)) })
     await turn(h)
     await until(() => !flow(h).work)
@@ -170,6 +180,31 @@ test("undo goes back over the agent's map as over an edit, redo forward, and a b
   } finally {
     await h.close()
   }
+})
+
+test("a message about the map stopped before the agent has it never gets there", async () => {
+  // Caught 2027-01-01: a Build stopped while the app still read the file history was sent after it.
+  const sent: string[] = []
+  let go = () => {}
+  let work: { session: string; message: string } | undefined
+  const dir = folder("flows-alone")
+  const flows = createFlows({
+    dataDir: dir, project: () => ({ directory: "/p" }), origin: () => SITE, page: () => undefined, boardOpen: () => false, preview() {},
+    frame: (() => {}) as never, serial: (job) => job(), open: async () => (work = { session: "s", message: "m" }),
+    async send(_to, text, _name, wanted) {
+      await new Promise<void>((r) => (go = r))
+      if (!wanted()) throw new Error("no")
+      sent.push(text)
+    },
+    waits: async () => true, cancel: async () => {}, halt: async () => false, carryOn: () => void sent.push("on"), resume: async () => {}, onChange() {}, log() {},
+  })
+  const asking = flows.start("how it works")
+  await until(() => !!work && !!flows.state()?.work)
+  await flows.halt()
+  go()
+  await assert.rejects(asking, /never got the message/)
+  assert.deepEqual([sent, flows.state()], [["on"], undefined])
+  await flows.dispose()
 })
 
 test("the map's own Stop stops its message only, at work or waiting", async () => {
@@ -201,10 +236,21 @@ test("the map's own Stop stops its message only, at work or waiting", async () =
     await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
     await h.cmd("buildFlow")
     await until(() => /Build the flow/.test(String(parseAsk(lastPrompt(h).text)?.title)))
-    await h.cmd("stopFlow")
+    const stopped = h.cmd("stopFlow")
+    // Caught 2027-01-01: what an agent sends after Stop took the place of the reviewer's map.
+    await assert.rejects(set(h), /reviewer stopped this|only in answer/)
+    await stopped
     await until(() => !flow(h).work)
     assert.match(flow(h).error ?? "", /stays changed/)
     assert.deepEqual([flow(h).changes.length, flow(h).built], [1, undefined])
+
+    // Caught 2027-01-01: a note made meanwhile stayed where it was, with the agent free.
+    await h.cmd("sendFlow", "once more")
+    await until(() => lastPrompt(h).text.includes("once more"))
+    h.page.message({ type: "note", note: { id: "behind", text: "make it blue", url: `${SITE}/`, viewport: { w: 800, h: 600, dpr: 1, scrollX: 0, scrollY: 0 }, targets: [], area: null, strokes: [], bounds: { x: 1, y: 2, w: 3, h: 4 } } } as never)
+    await until(() => h.snap().review.notes.length === 1)
+    await h.cmd("stopFlow")
+    await until(() => lastPrompt(h).text.includes("make it blue"))
   } finally {
     await h.close()
   }

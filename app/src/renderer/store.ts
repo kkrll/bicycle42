@@ -237,11 +237,11 @@ export function remember(key: string, value: string): void {
 }
 
 /** "⌘⇧Z" on a Mac, "Ctrl+Shift+Z" elsewhere. */
-export function keys(...parts: ("mod" | "shift" | "alt" | "enter" | "up" | "down" | (string & {}))[]): string {
+export function keys(...parts: ("mod" | "shift" | "alt" | "enter" | "up" | "down" | "left" | "right" | (string & {}))[]): string {
   const m = mac()
   const names: Record<string, string> = m
-    ? { mod: "⌘", shift: "⇧", alt: "⌥", enter: "↵", up: "↑", down: "↓" }
-    : { mod: "Ctrl", shift: "Shift", alt: "Alt", enter: "Enter", up: "↑", down: "↓" }
+    ? { mod: "⌘", shift: "⇧", alt: "⌥", enter: "↵", up: "↑", down: "↓", left: "←", right: "→" }
+    : { mod: "Ctrl", shift: "Shift", alt: "Alt", enter: "Enter", up: "↑", down: "↓", left: "←", right: "→" }
   return parts.map((p) => names[p] ?? p).join(m ? "" : "+")
 }
 

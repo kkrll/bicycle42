@@ -181,14 +181,17 @@ export type FlowsDeps = {
   serial<T>(job: () => Promise<T>): Promise<T>
   /** The open conversation, and an id for a message to it. Rejects with a sentence. */
   open(): Promise<FlowMessage>
-  /** Sends it. `name`: what the conversation is about, while it has no name. */
-  send(to: FlowMessage, text: string, name: string): Promise<void>
+  /** Sends it, if it is still `wanted` as it goes to the agent (rejects when not). `name`: what the
+   *  conversation is about, while it has no name. */
+  send(to: FlowMessage, text: string, name: string, wanted: () => boolean): Promise<void>
   /** Whether the message is still with the agent: waiting, or its conversation at work. */
   waits(to: FlowMessage): Promise<boolean>
   /** Takes the message out of the agent's queue. */
   cancel(to: FlowMessage): Promise<void>
   /** Stops that message and no other, at work or waiting. False when it is neither. */
   halt(to: FlowMessage): Promise<boolean>
+  /** What waited behind a message stopped so goes on: the conversation's messages, and notes. */
+  carryOn(to: FlowMessage): void
   /** What waits in its conversation goes on, if nothing runs there. */
   resume(to: FlowMessage): Promise<void>
   /** The flow's state changed: the window is told. */
@@ -483,13 +486,17 @@ export function createFlows(deps: FlowsDeps): Flows {
     delete held.built
     onChange()
     try {
-      await deps.send(to, text, name)
+      await deps.send(to, text, name, () => !work.halted)
       work.sent = true
     } catch (err) {
       if (held.work === work) delete held.work
       onChange()
-      throw err
+      if (!work.halted) throw err
+      deps.carryOn(work)
+      throw new Error("Stopped. The agent never got the message.")
     }
+    // (Stopped as it was on its way: the agent has it only now.)
+    if (work.halted) await halt(held, work)
   }
 
   /** The message's turn is over, or will never be. */
@@ -500,9 +507,8 @@ export function createFlows(deps: FlowsDeps): Flows {
     const map = held.flow ? "the map again" : "a map"
     if (work.halted && how !== "gone") {
       how = "stopped"
-      // (What waits behind a stopped turn stays there: the reviewer stopped the map only.)
-      // (Once the turn that ended has let go of the conversation.)
-      queueMicrotask(() => void deps.resume(work).catch((err) => log("warn", "can't go on after a stopped message about the map", say(err))))
+      // (The reviewer stopped the map only. Once the turn that ended has let go of the conversation.)
+      queueMicrotask(() => deps.carryOn(work))
     }
     if (work.answered && work.kind === "building" && how === "done") held.built = true
     // (The map there was is still the map: the reviewer who stopped a change of it is told nothing new.)
@@ -516,6 +522,12 @@ export function createFlows(deps: FlowsDeps): Flows {
         gone: `The agent went away before it sent ${map}.`,
       }[how] + (work.kind === "building" && work.started && how !== "done" ? " What it had changed in your files stays changed." : "")
     onChange()
+  }
+
+  async function halt(held: Held, work: Work) {
+    work.halted = true
+    // (Not with the agent: its end was missed, or it is on its way there, and `tell` sees to it.)
+    if (!(await deps.halt(work)) && work.sent && held.work === work) end(held, "stopped")
   }
 
   /** Something was missed: asked, instead of waited for. */
@@ -570,7 +582,13 @@ export function createFlows(deps: FlowsDeps): Flows {
     if (c.op === "flow.get") return held?.flow ? plain(held.flow) : null
     if (c.op !== "flow.set") throw new Error("There is no such command.")
     if (!held?.work?.started) throw new Error("The flow was not taken: a map is sent only in answer to the reviewer's own message about one (/flow).")
+    if (held.work.halted) throw new Error("The flow was not taken: the reviewer stopped this. Do not send it again.")
     const next = keepPlaces(readFlow(c.map), held.flow)
+    // (An answer that changes nothing of it is no step to take back, and leaves the edits to be built.)
+    if (held.work.kind === "mapping" && JSON.stringify(next) === JSON.stringify(held.flow)) {
+      held.work.answered = true
+      return { steps: next.steps.length }
+    }
     // (One message can send it more than once: what the reviewer takes back is the whole answer.)
     if (held.work.kind === "building") held.before = []
     else if (held.flow && !held.work.answered) remember(held as Held & Was)
@@ -946,11 +964,7 @@ export function createFlows(deps: FlowsDeps): Flows {
 
     async halt() {
       const held = current()?.held
-      const work = held?.work
-      if (!held || !work) return
-      work.halted = true
-      // (Nothing was there to stop: its end was missed.)
-      if (!(await deps.halt(work)) && held.work === work) end(held, "stopped")
+      if (held?.work) await halt(held, held.work)
     },
 
     drop() {
