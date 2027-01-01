@@ -3,9 +3,11 @@
 // took a note back by itself. Each is a message in the conversation like any other, so the chat would
 // show all of it as if the reviewer had typed it: `parseAsk` reads back what one asks in a line,
 // and the chat shows that line, with the whole text folded under it (ChatUser.ask). A review
-// note's prompt is overlay/prompt.js, read back by `parseNote` (opencode.ts).
+// note's prompt is overlay/prompt.js, read back by `parseNote` (opencode.ts). What is asked about a
+// flow's map is in flow.ts, with the line that is read back of it.
 
 import type { FileChange } from "../shared/types"
+import { parseFlowAsk } from "./flow"
 
 /** A line for the chat, of the first line of something longer. */
 const head = (s: string, max = 120) => {
@@ -119,6 +121,8 @@ export function parseAsk(text: string): { title: string } | undefined {
   const lines = text.split("\n")
   const first = lines[0] ?? ""
   if (first.startsWith(START_PROMPT)) return { title: "Get the site running" }
+  const flow = parseFlowAsk(first)
+  if (flow) return { title: head(flow) }
   if (COMMIT_HEAD.test(first)) {
     const from = lines.indexOf(RULE)
     const to = lines.lastIndexOf(RULE)

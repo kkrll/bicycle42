@@ -407,6 +407,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     setRenameDraft(s.title)
   }
   const commitRename = (s: FlowStep) => {
+    // (The field's own removal blurs it: Enter has saved by then, and Escape must not.)
+    if (renamingId() !== s.id) return
     const next = renameDraft().replace(/\s+/g, " ").trim()
     setRenamingId(null)
     if (next && next !== s.title) act("editFlow", { op: "title", step: s.id, title: next })
@@ -478,7 +480,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       dragQueued = { id: s.id, at: latest }
       if (!dragFrame) dragFrame = requestAnimationFrame(flushDrag)
     }
-    const onUp = () => {
+    const onUp = (u: PointerEvent) => {
       card.removeEventListener("pointermove", onMove)
       card.removeEventListener("pointerup", onUp)
       card.removeEventListener("pointercancel", onUp)
@@ -487,10 +489,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
         dragFrame = 0
       }
       dragQueued = null
-      if (!moved) {
-        pick(s.id, false)
-        return
-      }
+      if (u.type === "pointercancel") return void setDragOverride(null)
+      if (!moved) return pick(s.id, false)
       setDragOverride({ id: s.id, at: latest })
       void b42
         .invoke("editFlow", { op: "move", step: s.id, at: latest })
@@ -975,7 +975,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
                     <div class="flow-foot-head">
                       <h2>{step().title}</h2>
-                      <Show when={step().screen?.path}>
+                      <Show when={step().screen && step().screen!.path !== "/" && step().screen!.path}>
                         {(p) => <span class="flow-foot-path mono">{p()}</span>}
                       </Show>
                       <Show when={canRemove(step())}>
