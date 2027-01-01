@@ -42,8 +42,8 @@ test("what the agent sends is checked and copied; where steps go is not its to s
 })
 
 test("the app stops before a click that deletes, pays, sends or signs out, whatever the agent says", () => {
-  for (const l of ["Delete for good", "Delete account", "Pay €12", "Buy now", "Send invite", "Sign out", "Log out", "Subscribe", "Confirm", "Remove member", "Publish"]) assert.ok(riskyClick(l), l)
-  for (const l of ["Account", "More", "Settings", "Home", "Go on with this example", "Next", "Posts", "Resend settings"]) assert.ok(!riskyClick(l), l)
+  for (const l of ["Delete for good", "Delete account", "Pay €12", "Buy now", "Send invite", "Sign out", "Log out", "Subscribe", "Confirm", "Remove member", "Publish", "Save", "Yes", "Löschen", "Supprimer le compte", "Cerrar sesión", "Удалить", "削除する", "×", "🗑"]) assert.ok(riskyClick(l), l)
+  for (const l of ["Account", "More", "Settings", "Home", "Go on with this example", "Next", "Posts", "Resend settings", "Saved rooms", "Projects", "Pages", "Next page", "Kupon", "Environment", "Compress", "Validation", "Guardian", "Salvador"]) assert.ok(!riskyClick(l), l)
   const screen = (clicks: string[], risky = false) => ({ path: "/", needs: "", clicks, risky, look: "" })
   assert.equal(stopsAt(screen(["Account", "Delete account", "Go"])), 1)
   assert.equal(stopsAt(screen(["Konto", "Löschen"], true)), 1)

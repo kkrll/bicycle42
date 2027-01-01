@@ -98,6 +98,7 @@ export type FlowEdit =
   | { op: "tidy" }
 
 export const FLOW_STEPS_MAX = 24
+const LINKS_MAX = 80
 /** How wide the page beside the map is laid out at least (CSS px): past the width (1024) most
  *  sites keep their desktop layout for, and no more, so that it stays readable drawn smaller. */
 export const FLOW_PAGE_WIDTH = 1120
@@ -105,11 +106,27 @@ const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** Half the canvas's side: a step dragged further is not. */
 const FAR = 20_000
 
-/** Words on what a press does that the app never does by itself: it deletes, pays, sends, or
- *  signs out. By the label, whatever the agent says of it, so it errs on the side of stopping. */
-const RISKY =
-  /\b(delet\w*|remov\w*|eras\w*|destroy\w*|discard\w*|reset\w*|clear\w*|revok\w*|archiv\w*|cancel (my |the |your )?(plan|subscription|order|account)|deactivat\w*|clos(e|ing) (my |the |your )?account|pay\w*|buy\w*|purchas\w*|order( now)?|checkout|check out|subscrib\w*|unsubscrib\w*|upgrad\w*|downgrad\w*|donat\w*|transfer\w*|withdraw\w*|refund\w*|send\w*|submit\w*|publish\w*|deploy\w*|post|invit\w*|confirm\w*|approv\w*|accept\w*|agree\w*|sign ?out|log ?out|for good|forever|permanently)\b/i
-export const riskyClick = (label: string) => RISKY.test(label)
+/** Words on what a press does that the app never does by itself: it deletes, pays, sends, saves,
+ *  or signs out. By the label, whatever the agent says of it, so it errs on the side of stopping:
+ *  one word of the reviewer's is the price of it. In English, and the plainest of the same in the
+ *  languages sites are most often in; what has no word in it at all (×, an icon) is not known. */
+const RISKY = new RegExp(
+  `(?<!\\p{L})(${[
+    "(delet|remov|eras|destroy|discard|reset|clear|revok|archiv|deactivat|purg|wip|terminat|disabl|disconnect|unlink|uninstall|unsubscrib|subscrib|pay|buy|purchas|upgrad|downgrad|donat|transfer|withdraw|refund|send|submit|publish|deploy|invit|confirm|approv|accept|agree)\\p{L}*",
+    "cancel (my |the |your )?(plan|subscription|order|account)|clos(e|ing) (my |the |your )?account|order( now)?|check ?out|post|save|create|update|apply|leave|yes|ok(ay)?|sign ?out|log ?out|for good|forever|permanently",
+    // (Whole words where a stem is the start of an English one: "pagar" is not "page".)
+    "(lösch|entfern|abmeld|bezahl|bestell|absend|bestätig|speicher|kündig)\\p{L}*|zahlen|kaufen|senden",
+    "(supprim|effac|achet|envoy|enregistr|déconnect|déconnex|résili)\\p{L}*|payer|valider|confirmer",
+    "(elimin|borr)\\p{L}*|pagar?|comprar?e?|enviar?|confirmar?e?|guardar|cerrar sesión|excluir|apagar|salvar?e?|invia|acquista|cancella(re)?|esci|sair",
+    "(удал|стер|опла|отправ|подтверд|сохран|видал|надісл)\\p{L}*|купить|купити|выйти|вийти|usuń|zapłać|kup|wyślij|zapisz|wyloguj|potwierdź",
+  ].join("|")})(?!\\p{L})|削除|支払|購入|送信|保存|ログアウト|删除|刪除|支付|购买|發送|发送|提交|退出|삭제|결제|구매|보내기|저장|로그아웃`,
+  "iu",
+)
+export const riskyClick = (label: string) => RISKY.test(label) || !/[\p{L}\p{N}]/u.test(label)
+
+/** A link that does something by being opened, by the words of its address. */
+const RISKY_ADDRESS = /(?<![a-z])(log[-_]?out|sign[-_]?out|delete|remove|destroy|unsubscribe|revoke|cancel)(?![a-z])/i
+export const riskyAddress = (path: string) => RISKY_ADDRESS.test(path)
 
 /** The first click of a screen the app does not press by itself, as an index; -1 when there is none. */
 export function stopsAt(screen: FlowScreen): number {
@@ -195,7 +212,7 @@ export function readFlow(raw: unknown): Flow {
   for (const s of steps) ids.has(s.id) ? fail(`two steps have the id "${s.id}".`) : ids.add(s.id)
   if (steps.every((s) => s.side)) fail("every step is a side step; the main path has none.")
   const seen = new Set<string>()
-  const links = list(raw.links, "links", 80, (x, where): FlowLink => {
+  const links = list(raw.links, "links", LINKS_MAX, (x, where): FlowLink => {
     if (!isObject(x)) return fail(`${where} must be { from, to, label }.`)
     for (const end of ["from", "to"] as const) if (!ids.has(x[end] as string)) fail(`${where}.${end} is "${String(x[end])}", and no step has that id.`)
     return { from: x.from as string, to: x.to as string, label: text(x.label ?? "", `${where}.label`, 80, true) }
@@ -247,6 +264,7 @@ export function editFlow(flow: Flow, edit: FlowEdit): Flow {
       const i = flow.steps.findIndex((s) => s.id === edit.after)
       if (i < 0) return flow
       if (flow.steps.length >= FLOW_STEPS_MAX) throw new Error(`A flow has at most ${FLOW_STEPS_MAX} steps.`)
+      if (flow.links.length >= LINKS_MAX) throw new Error(`A flow has at most ${LINKS_MAX} links between its steps.`)
       if (!ID.test(edit.id) || flow.steps.some((s) => s.id === edit.id)) throw new Error("That step could not be added. Try again.")
       const after = flow.steps[i]!
       const title = words(edit.title, 80) || "New step"

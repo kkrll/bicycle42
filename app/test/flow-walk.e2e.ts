@@ -30,7 +30,12 @@ const PAGE = `<!doctype html><title>site</title><style>body { margin: 20px } #ve
 <button disabled onclick="log('off')">Off</button><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">For a reader</span>
 <form onsubmit="log('sent'); return false"><input name="q"><button>Save</button></form>
 <button title="Erase the whole project" onclick="log('erase')">Tidy</button>
-<a href="/two#part">Next page</a> <a href="OTHER">Elsewhere</a>
+<a href="/two#part">Next page</a> <a href="OTHER">Elsewhere</a> <a href="/logout">Profile</a>
+<button onclick="log('del-child')">Delete <span>account data</span></button>
+<form onsubmit="log('sent'); return false"><label for="sub">Continue</label><button id="sub" style="display: none">Go</button></form>
+<button onpointerover="this.textContent = 'Delete forever'; this.onclick = () => log('swapped')" onclick="log('hover')">Hover</button>
+<button style="pointer-events: none" onclick="log('none')">No pointer</button>
+<button onclick="log('next'); if (pressed.length > 0) this.type = 'submit', document.forms[0].append(this)">Again</button>
 <div id="host"></div><script>host.attachShadow({ mode: "open" }).innerHTML = '<button onclick="log(&quot;shadow&quot;)">Inside</button>'</script>
 <div style="height: 2000px"></div><p>Far <b>down here</b></p>`
 
@@ -54,7 +59,7 @@ app.whenReady().then(async () => {
   const page = await createPage(window, { preload: path.join(__dirname, "../page-preload.cjs"), partition: "walk", onMessage() {}, onChange() {}, onShortcut() {}, log() {} })
   page.setBounds({ x: 0, y: 0, width: 1000, height: 700 })
   const wc = page.view.webContents
-  const walk = (clicks: string[], look = "", more: { url?: string; asked?: boolean } = { url }, signal = new AbortController().signal) => page.walk({ clicks, look, ...more }, signal)
+  const walk = (clicks: string[], look = "", more: { url?: string; origin?: string; asked?: boolean } = { url }, signal = new AbortController().signal) => page.walk({ clicks, look, ...more }, signal)
   const pressed = () => wc.executeJavaScript("window.pressed") as Promise<string[]>
 
   let r = await walk(["Account", "More"], "Delete account")
@@ -76,7 +81,7 @@ app.whenReady().then(async () => {
   check("what is covered, switched off or not there is missing", covered.missing === "Covered" && off.missing === "Off" && none.missing === "Nowhere", [covered, off, none])
 
   const [form, named] = [await walk(["Save", "More"]), await walk(["Tidy"])]
-  check("what sends a form, or is risky by another name of its own, is not pressed", form.stopped === "Save" && named.stopped === "Tidy" && (await pressed()).length === 0, [form, named])
+  check("what sends a form, or is risky by another name of its own, is not pressed", form.stopped === 0 && named.stopped === 0 && (await pressed()).length === 0, [form, named])
   await walk(["Tidy"], "", { asked: true })
   check("…until the reviewer says so, and then from the page as it is", JSON.stringify(await pressed()) === '["erase"]', await pressed())
 
@@ -87,8 +92,18 @@ app.whenReady().then(async () => {
 
   r = await walk(["Next page", "Go on"])
   check("a press that goes to another page goes on there", !r.missing && (await wc.executeJavaScript("document.title")) === "pressed", r)
-  r = await walk(["Elsewhere", "Account"])
-  check("…but not on another site", r.missing === "Account", r)
+  // Caught 2027-01-01, in review: each of these was pressed.
+  const acts = [] as unknown[]
+  for (const label of ["account data", "Continue", "Profile", "Elsewhere"]) acts.push((await walk([label])).stopped, (await pressed()).length)
+  check("…nor by what acts on the press: the button around it, a label's control, a link's address", acts.every((x) => x === 0), acts)
+  const swapped = await walk(["Hover"])
+  check("a button that becomes another as the pointer comes is not pressed", (await pressed()).length === 0, [swapped, await pressed()])
+  check("what takes no pointer is not there to be pressed", (await walk(["No pointer"])).missing === "No pointer")
+  const again = await walk(["Again", "Again", "Account"])
+  check("of two presses with one name, the one that is stopped at is said", again.stopped === 1, again)
+  r = await walk(["Elsewhere"], "", { url, asked: true })
+  check("a link to another site goes there on the reviewer's word alone", wc.getURL() === elsewhere, wc.getURL())
+  check("…and nothing is pressed on it", (await walk(["Account"], "", { origin: new URL(url).origin, asked: true })).missing === "Account")
 
   const stop = new AbortController()
   const t0 = Date.now()

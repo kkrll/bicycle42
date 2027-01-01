@@ -1535,7 +1535,8 @@ export function createCore(host: Host): Core {
     },
     async waits({ session: id, message }) {
       const b = need()
-      return !!(await b.session(id))?.busy || (await b.waiting(id)).includes(message)
+      // (In this order: it goes from waiting to at work, and is never neither in between.)
+      return (await b.waiting(id)).includes(message) || !!(await b.session(id))?.busy
     },
     cancel: ({ session: id, message }) => need().cancelQueued(id, message),
     resume: ({ session: id }) => need().resume(id),
@@ -3799,6 +3800,8 @@ export function createCore(host: Host): Core {
         const { url, seen } = (at && s.sites[at]) || {}
         if (at && (!theirs || theirs === at)) s.sites[at] = { directory, ...(url ? { url } : {}), ...(seen ? { seen } : {}) }
       })
+      flows.pageChanged()
+      roomForFlow()
       session = null
       // No page and no repo until now: the repo's own place opens, and its conversation with it.
       if (!site) return void (switchSite(placeOf(page?.state().url ?? "")), await openSite())
@@ -4033,6 +4036,7 @@ export function createCore(host: Host): Core {
       const directory = site && siteSettings(site.origin)?.directory
       const saved = directory ? placesOf(directory).map(reviewKey) : []
       await need().remove(id)
+      flows.event({ type: "session-gone", session: id })
       deletedSessions.add(id)
       unpin(id)
       // The agent says so too (sessionGone); by then the site has moved on, so that it goes to

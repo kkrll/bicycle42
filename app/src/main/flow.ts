@@ -252,8 +252,9 @@ type Held = {
   stop?: { screen: string; at: number; url: string; documents: number }
   picturing?: FlowState["picturing"]
 }
-/** `locked`: a newer Bicycle42's file is there, which is not ours to write. */
-type Place = { dir: string; held?: Held; locked?: true; dirty?: true }
+/** `locked`: a file is there that is not ours to write (a newer Bicycle42's, or one that can't be
+ *  read), and the sentence that says so. */
+type Place = { dir: string; held?: Held; locked?: string; dirty?: true }
 /** The page on its way to a step, or through several. There is one at most; whatever takes its
  *  place, or ends it, makes `run` another one. */
 type Run = { place: Place; held: Held; origin: string; walk?: AbortController; home?: boolean; strayed?: true }
@@ -338,6 +339,7 @@ export function createFlows(deps: FlowsDeps): Flows {
   function need(): Place {
     const place = current()
     if (!place) throw new Error("Open a project first.")
+    if (place.locked) throw new Error(place.locked)
     return place
   }
   function needMap() {
@@ -380,14 +382,17 @@ export function createFlows(deps: FlowsDeps): Flows {
     try {
       text = fs.readFileSync(file, "utf8")
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") log("error", "flow: can't read file", { file, error: String(err) })
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        place.locked = "This project's map could not be read from the disk. Start Bicycle42 again to try once more."
+        log("error", "flow: can't read file", { file, error: String(err) })
+      }
       return undefined
     }
     try {
       const raw: unknown = JSON.parse(text)
       if (!isObject(raw)) throw new Error("not a JSON object")
       if (typeof raw.version === "number" && raw.version > VERSION) {
-        place.locked = true
+        place.locked = "This project's map was made by a newer Bicycle42. Update the app to go on with it."
         log("error", "flow: the map was written by a newer Bicycle42; this version won't change it", file)
         return undefined
       }
@@ -448,9 +453,10 @@ export function createFlows(deps: FlowsDeps): Flows {
   // ── the messages about it ───────────────────────────────────────────────────────────────────────
 
   /** Where a message of this project's goes. */
-  async function conversation(place: Place): Promise<FlowMessage> {
+  async function conversation(place: Place, held?: Held): Promise<FlowMessage> {
     const to = await deps.open()
     if (current() !== place) throw new Error("The project changed meanwhile. Try again.")
+    if (held && place.held !== held) throw new Error("The map changed meanwhile. Try again.")
     return to
   }
 
@@ -498,6 +504,11 @@ export function createFlows(deps: FlowsDeps): Flows {
     for (const { held } of places.values()) {
       const work = held?.work
       if (!held || !work) continue
+      /** Nothing more will be heard of it. */
+      const lost = (what: string, err: unknown) => {
+        log("warn", what, say(err))
+        if (held.work === work && !work.started) end(held, "unread")
+      }
       if (e.type === "connection") {
         // (Out of reach, it works on there.)
         if (e.state.status === "offline" && !e.state.away) end(held, "gone")
@@ -515,12 +526,13 @@ export function createFlows(deps: FlowsDeps): Flows {
         if (work.started) end(held, e.status === "succeeded" ? "done" : e.status === "failed" ? "failed" : "stopped", e.error)
         // What waits behind a turn that failed goes only once something else is sent: the map
         // would be "being drawn" until then. It is taken out, and the reviewer asks again.
-        else if (e.status === "failed") void deps.cancel(work).catch((err) => log("warn", "can't take back a message about the map", say(err)))
+        else if (e.status === "failed") void deps.cancel(work).catch((err) => lost("can't take back a message about the map", err))
         // A Stop takes out what waits. One that was sent as the turn was still winding down is left
         // there, and the reviewer meant it to go: it does, after whatever else is on its way.
-        else if (e.status === "interrupted")
+        // (So with one behind a turn that ended by itself as it was being stopped.)
+        else
           setTimeout(() => {
-            if (held.work === work && !work.started) void deps.resume(work).catch((err) => log("warn", "can't go on with a message about the map", say(err)))
+            if (held.work === work && !work.started) void deps.resume(work).catch((err) => lost("can't go on with a message about the map", err))
           }, flowTiming.resume).unref()
       }
     }
@@ -605,7 +617,7 @@ export function createFlows(deps: FlowsDeps): Flows {
     try {
       if (approved !== undefined) {
         const label = screen.clicks[approved]!
-        const pressed = await walk(r, { clicks: [label], look: "", asked: true })
+        const pressed = await walk(r, { origin: r.origin, clicks: [label], look: "", asked: true })
         if (pressed.missing !== undefined) return missing(pressed.missing)
         if (pressed.stopped !== undefined) return { state: "lost", say: `“${label}” could not be pressed.` }
         from = approved + 1
@@ -613,11 +625,11 @@ export function createFlows(deps: FlowsDeps): Flows {
       const until = nextStop(screen, from)
       const clicks = screen.clicks.slice(from, until < 0 ? undefined : until)
       // (Behind the site's own origin, so that no path can lead to another.)
-      const got = await walk(r, { ...(approved === undefined ? { url: `${r.origin}${screen.path}` } : {}), clicks, look: until < 0 ? screen.look : "" })
+      const got = await walk(r, { ...(approved === undefined ? { url: `${r.origin}${screen.path}` } : {}), origin: r.origin, clicks, look: until < 0 ? screen.look : "" })
       if (r.strayed || originOf(deps.page()?.state().url ?? "") !== r.origin) return elsewhere()
       if (got.missing !== undefined) return missing(got.missing)
       // A click that turned out to do something for real (it sends a form) waits like a risky one.
-      const at = got.stopped !== undefined ? from + Math.max(0, clicks.indexOf(got.stopped)) : until
+      const at = got.stopped !== undefined ? from + got.stopped : until
       const look = got.look ? { look: got.look } : {}
       if (at >= 0) return { state: "stopped", next: screen.clicks[at]!, at }
       // The page is open and the step is not on it (signed in where it needs signed out): that is
@@ -667,11 +679,14 @@ export function createFlows(deps: FlowsDeps): Flows {
     const { p, origin } = needPage()
     const at = held.stop
     const r = begin(place, held, origin)
-    if (press && (!at || at.screen !== sameScreen(step.screen) || at.url !== p.state().url || at.documents !== documents || p.state().loading)) {
+    if (press) r.home = true
+    const movedOn = () => press && (!at || at.screen !== sameScreen(step.screen) || at.url !== p.state().url || at.documents !== documents || p.state().loading || originOf(at.url) !== origin)
+    const refuse = () => {
       finish(r)
       held.shown = { step: step.id, state: "lost", say: "The page has moved on since. Open the step again." }
-      return onChange()
+      onChange()
     }
+    if (movedOn()) return refuse()
     const was = held.shown
     held.shown = { step: step.id, state: "walking" }
     onChange()
@@ -685,6 +700,8 @@ export function createFlows(deps: FlowsDeps): Flows {
       onChange()
       throw new Error(MID_NOTE)
     }
+    // (Again: it may have while it was asked whether a note is open on it.)
+    if (movedOn()) return refuse()
     deps.preview()
     void show(r, step as FlowStep & { screen: FlowScreen }, press ? at!.at : undefined)
   }
@@ -734,6 +751,7 @@ export function createFlows(deps: FlowsDeps): Flows {
     if (!todo.length) return
     const { p, origin } = needPage()
     if (await midNote(p)) throw new Error(MID_NOTE)
+    if (place.held !== held || current() !== place || deps.page() !== p) return
     const r = begin(place, held, origin)
     const from = p.state().url
     held.picturing = { done: 0, total: todo.length }
@@ -766,12 +784,14 @@ export function createFlows(deps: FlowsDeps): Flows {
     const p = deps.page()
     const origin = originOf(p?.state().url ?? "")
     if (!p || !origin || p.state().error) throw new Error("Open the page that is the step first.")
+    const { url } = p.state()
     if (await midNote(p)) throw new Error(MID_NOTE)
+    if (place.held !== held || current() !== place || deps.page() !== p || p.state().url !== url) throw new Error("The page changed meanwhile. Try again.")
     const { stop: waits } = held
     const r = begin(place, held, origin)
     r.home = true
     onChange()
-    const look = step.screen?.look ? await walk(r, { clicks: [], look: step.screen.look }).then((w) => w.look, () => undefined) : undefined
+    const look = step.screen?.look ? await walk(r, { origin, clicks: [], look: step.screen.look }).then((w) => w.look, () => undefined) : undefined
     if (run !== r) return
     const taken = await takePicture(r, step, look)
     if (run !== r) return
@@ -850,7 +870,7 @@ export function createFlows(deps: FlowsDeps): Flows {
       const words = text.trim()
       if (!words) return
       if (held.work) throw new Error(AT_WORK)
-      const to = await conversation(place)
+      const to = await conversation(place, held)
       // (As it is now, the edits made meanwhile included.)
       await tell(held, "mapping", to, changePrompt(words, held.flow, held.edits), words)
     },
@@ -859,7 +879,8 @@ export function createFlows(deps: FlowsDeps): Flows {
       const { place, held } = needMap()
       if (held.work) throw new Error(AT_WORK)
       if (!held.changes.length) throw new Error("There is nothing to build: the map shows the app as it is.")
-      const to = await conversation(place)
+      const to = await conversation(place, held)
+      if (!held.changes.length) throw new Error("There is nothing to build any more.")
       await tell(held, "building", to, buildPrompt(held.flow, held.changes), `Build: ${held.flow.title}`)
     },
 

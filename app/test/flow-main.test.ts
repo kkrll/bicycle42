@@ -47,7 +47,10 @@ function script(h: H, code: string, dir = REPO) {
 }
 const set = (h: H, m: unknown = map(), dir?: string) => script(h, `return await b42.flow.set(${JSON.stringify(m)})`, dir)
 const flow = (h: H): FlowState => h.snap().flow!
-const walks = (h: H) => h.page.calls.filter((c) => c[0] === "walk").map((c) => c[1] as { url?: string; clicks: string[]; asked?: boolean })
+const walks = (h: H) => h.page.calls.filter((c) => c[0] === "walk").map((c) => {
+  const { origin: _, ...to } = c[1] as { url?: string; origin?: string; clicks: string[]; asked?: boolean }
+  return to
+})
 /** The reviewer asks for a map, and the agent has the message. */
 async function asked(h: H, words = "show me how account deletion works now") {
   const n = h.w.prompts.length
@@ -213,7 +216,7 @@ test("the page is brought to a step up to the first click that is the reviewer's
     assert.deepEqual(walks(h), [])
 
     // A click the page view would not make by itself waits like a risky one.
-    h.page.walk = (to) => (to.asked ? {} : to.clicks.includes("Account") ? { stopped: "Account" } : {})
+    h.page.walk = (to) => (to.asked ? {} : to.clicks.includes("Account") ? { stopped: 0 } : {})
     assert.equal((await shown(h, "menu", "stopped")).next, "Account")
     await shown(h, "menu", "there", true)
     h.page.walk = () => ({ missing: "Account" })
@@ -333,6 +336,81 @@ test("steps are pictured where no click is risky; maps and pictures are the proj
     await mapped(h)
     await h.cmd("dropFlow")
     await until(() => !files().some((f) => /\.(jpg|json)$/.test(f)))
+  } finally {
+    await h.close()
+  }
+})
+
+// Caught 2027-01-01, in review: each left the map at work for ever, or went on with one that was gone.
+test("what goes away while something of the map is under way takes it along", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await mapped(h)
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
+    const sent = h.w.prompts.length
+    const [built] = await Promise.allSettled([h.cmd("buildFlow"), h.cmd("dropFlow")])
+    assert.deepEqual([built.status, h.w.prompts.length, h.snap().flow], ["rejected", sent, undefined])
+
+    await mapped(h)
+    h.page.calls.length = 0
+    await Promise.allSettled([h.cmd("takeFlowPictures"), h.cmd("dropFlow")])
+    await sleep(20)
+    assert.deepEqual(walks(h), [])
+
+    // The conversation it was asked in is deleted.
+    await asked(h)
+    await h.cmd("deleteSession", h.snap().session!.id)
+    await until(() => !flow(h).work)
+    buried(h)
+
+    // Another folder for the site: the walk was the other project's.
+    await h.ready()
+    await mapped(h)
+    let signal: AbortSignal | undefined
+    h.page.walk = (_to, s) => ((signal = s), new Promise(() => undefined))
+    await shown(h, "menu", "walking")
+    await until(() => signal)
+    await h.cmd("setDirectory", folder("other"))
+    assert.equal(signal!.aborted, true)
+  } finally {
+    await h.close()
+  }
+})
+
+test("a map of a newer Bicycle42 is said to be one, and left as it is", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await mapped(h)
+    await sleep(50)
+    const dir = path.join(h.dir, "flows")
+    const file = path.join(dir, fs.readdirSync(dir)[0]!, "flow.json")
+    const newer = JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), version: 99 })
+    await h.core.dispose()
+    fs.writeFileSync(file, newer)
+    await h.relaunch()
+    buried(h)
+    await until(() => h.snap().session)
+    await assert.rejects(h.cmd("runCommand", "flow", "another"), /newer Bicycle42/)
+    assert.equal(fs.readFileSync(file, "utf8"), newer)
+  } finally {
+    await h.close()
+  }
+})
+
+// Caught 2027-01-01, in review: the message went from waiting to at work between two questions about it, and was taken for over.
+test("a map can be asked for as soon as an agent that crashed is back", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await mapped(h)
+    h.w.fa.exit()
+    await until(() => h.snap().connection.status !== "online")
+    await until(() => h.snap().connection.status === "online" && h.snap().session)
+    buried(h)
+    await mapped(h, { ...map(), title: "Again" })
+    assert.deepEqual([flow(h).flow!.title, flow(h).error], ["Again", undefined])
   } finally {
     await h.close()
   }
