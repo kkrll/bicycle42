@@ -25,7 +25,7 @@ import type { Frame } from "./images"
 import { relaySrcdoc } from "./srcdoc"
 import { forceStates } from "./force-states"
 import { leaseDebugger, type DebuggerLease } from "./debugger-lease"
-import { walkPage, type Walked } from "./flow-walk"
+import { walkPage, type WalkTo, type Walked } from "./flow-walk"
 
 export type PageState = {
   favicon?: string
@@ -94,12 +94,14 @@ export type Page = {
   capture(): Promise<Frame>
   /** Brings the page to a step of a flow (flow-walk.ts): loads `url` anew, presses each of `clicks`
    *  once it is there to be pressed, and waits for the page to settle. It presses what it is
-   *  given: what must not be pressed is the caller's to leave out (stopsAt in shared/flow.ts).
+   *  given, but for what sends a form or is risky by a name of its own (`stopped`, nothing after
+   *  it pressed), unless the reviewer approved it (`asked`); what is risky by its label is the
+   *  caller's to leave out (stopsAt in shared/flow.ts).
    *  Resolves with where `look` is (CSS px in the view), absent when it is not on the page, and
    *  with the first label it could not find (`missing`; nothing after it was pressed). Rejects
    *  with a sentence when the page can't be loaded, or once `signal` is aborted. Without `url`
    *  the page stays as it is and the clicks go on from there. */
-  walk(to: { url?: string; clicks: string[]; look: string }, signal: AbortSignal): Promise<Walked>
+  walk(to: WalkTo, signal: AbortSignal): Promise<Walked>
   /** Reloads once the reviewer isn't mid-note (overlay busy() is false). No-op when the page hot-reloads itself. */
   reloadWhenIdle(): void
   /** Whether the reviewer is mid-note there (the overlay's busy()). False when the page has no
@@ -1528,7 +1530,9 @@ export async function createPage(window: BrowserWindow, opts: Options): Promise<
     capture: async () => frameOf(await wc.capturePage()),
     walk(to, signal) {
       if (gone()) return Promise.reject(new Error("No page is open."))
-      return walkPage(wc, load, to, signal)
+      // (Hidden, its timers would come once a second, and a walk is made of them.)
+      const drop = holdFrames()
+      return walkPage(wc, WORLD, load, to, signal).finally(drop)
     },
     async scrolled() {
       if (gone() || !committed || wc.isCrashed()) return undefined

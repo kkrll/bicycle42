@@ -2,7 +2,7 @@
 // Electron one: a folder, a record of what went to the window, and a page that is
 // no browser, just a URL, a record of what the controller sent to the overlay, and a way for the
 // test to speak as the overlay.
-import type { Walked } from "../../src/main/flow-walk"
+import type { WalkTo, Walked } from "../../src/main/flow-walk"
 import { createCore, type Core, type Host } from "../../src/main/core"
 import type { Frame } from "../../src/main/images"
 import type { Page, PageMessage, PageState } from "../../src/main/page"
@@ -35,7 +35,7 @@ export type TestShell = {
     look?: () => unknown
     /** What the page answers a walk (Page.walk), which is noted as ["walk", to]. Without it: there,
      *  with nothing found to look at. */
-    walk?: (to: { url?: string; clicks: string[]; look: string }, signal: AbortSignal) => Walked | Promise<Walked>
+    walk?: (to: WalkTo, signal: AbortSignal) => Walked | Promise<Walked>
     /** …and what the overlay answers a Code Mode command. */
     answer?: (command: { op: string; key?: string }) => unknown
     /** [what, value] for each call the controller or the shell made on the page: "bounds", "load", "device", "admit", and "partition" and "touch" (when they changed). */
