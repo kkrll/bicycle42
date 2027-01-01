@@ -40,6 +40,16 @@ function groups(): { name: string; rows: Row[] }[] {
       ],
     },
     {
+      name: "Flow",
+      rows: [
+        { keys: or(keys("up"), keys("down"), "←", "→"), what: "The step before, after, or on a branch; the page goes along" },
+        { keys: or(keys("enter")), what: "Bring the page to the step again" },
+        { keys: or("F2", w("double-click")), what: "Rename the step" },
+        { keys: or("Delete"), what: "Take the step out" },
+        { keys: or(keys("mod", "Z"), keys("mod", "shift", "Z")), what: "Undo, redo" },
+      ],
+    },
+    {
       name: "Window",
       rows: [
         { keys: or(keys("mod", "J"), keys("mod", "\\")), what: "Show or hide the notes and the conversation" },

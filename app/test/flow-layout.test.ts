@@ -137,6 +137,9 @@ test("copes with orphan side steps, disconnected side cycles, and several ends w
   const heights = { start: 100, "end-1": 60, "end-2": 60, orphan: 80, "cyc-1": 80, "cyc-2": 80, "side-end": 60 }
   const l = layoutFlow(f, heights)
 
+  // Nothing leads to it: it is under the last row, and not beside a step as its branch.
+  assert.ok(l.pos.orphan!.y > l.pos["end-2"]!.y + 60, JSON.stringify(l.pos))
+
   // Every step has finite coordinates.
   for (const s of f.steps) {
     assert.ok(Number.isFinite(l.pos[s.id]?.x) && Number.isFinite(l.pos[s.id]?.y), s.id)

@@ -187,6 +187,8 @@ export type FlowsDeps = {
   waits(to: FlowMessage): Promise<boolean>
   /** Takes the message out of the agent's queue. */
   cancel(to: FlowMessage): Promise<void>
+  /** Stops that message and no other, at work or waiting. False when it is neither. */
+  halt(to: FlowMessage): Promise<boolean>
   /** What waits in its conversation goes on, if nothing runs there. */
   resume(to: FlowMessage): Promise<void>
   /** The flow's state changed: the window is told. */
@@ -204,6 +206,9 @@ export type Flows = {
   build(): Promise<void>
   edit(edit: FlowEdit): void
   undo(): void
+  redo(): void
+  /** Stops the message about the map, and nothing else of the agent's. */
+  halt(): Promise<void>
   drop(): void
   /** Resolves once the page is on its way: how it goes is in `state().shown`. */
   showStep(step: string, press: boolean): Promise<void>
@@ -228,8 +233,11 @@ export type Flows = {
 }
 
 /** A message about the map that is with the agent. `sent` once it was accepted, `started` once its
- *  turn began, `answered` once a map came in it. */
-type Work = FlowMessage & { kind: "mapping" | "building"; sent?: true; started?: true; answered?: true }
+ *  turn began, `answered` once a map came in it, `halted` once the
+ *  reviewer stopped it. */
+type Work = FlowMessage & { kind: "mapping" | "building"; sent?: true; started?: true; answered?: true; halted?: true }
+/** A map, and the one the agent sent that its edits are counted from. */
+type Was = { flow: Flow; base: Flow }
 /** A project's map, and everything about it. */
 type Held = {
   id: string
@@ -238,13 +246,17 @@ type Held = {
   flow?: Flow
   /** The map as the agent last sent it: what the edits are counted from. */
   base?: Flow
-  /** The map before each edit, the oldest first. */
-  before: Flow[]
+  /** The map before each edit and each map of the agent's that changed it, the oldest first. A
+   *  build clears it: the code is no longer as those maps have it. */
+  before: Was[]
+  /** …and those taken back, the last of them last. */
+  after: Was[]
   changes: string[]
   /** Those of `changes` that are the reviewer's own; the rest the agent sent as to be built. */
   edits: string[]
   work?: Work
   error?: string
+  built?: true
   pictures: Map<string, FlowPicture>
   shown?: FlowState["shown"]
   /** Where the page waits for the reviewer's word: the click (its place among `clicks`) not
@@ -320,7 +332,7 @@ export function createFlows(deps: FlowsDeps): Flows {
 
   // ── the map each project has, in memory and on disk ─────────────────────────────────────────────
 
-  const fresh = (ask: string): Held => ({ id: `flow_${crypto.randomBytes(6).toString("hex")}`, open: false, ask, before: [], changes: [], edits: [], pictures: new Map() })
+  const fresh = (ask: string): Held => ({ id: `flow_${crypto.randomBytes(6).toString("hex")}`, open: false, ask, before: [], after: [], changes: [], edits: [], pictures: new Map() })
 
   function placeOf({ host, directory }: FlowProject): Place {
     const key = `${host ?? ""}\0${directory}`
@@ -356,10 +368,12 @@ export function createFlows(deps: FlowsDeps): Flows {
   }
 
   /** The map is now `flow`. What was shown or pictured of a step that is gone, or whose screen is
-   *  another, goes with it. (A picture of a step the reviewer removed stays until the agent sends
-   *  the next map: they may take that back.) */
+   *  another, goes with it. (A picture of a step the reviewer removed stays until the map is
+   *  another of the agent's: they may take that back.) */
   function put(held: Held, flow: Flow, base = held.base!) {
     const was = held.flow
+    const another = base !== held.base
+    delete held.built
     held.flow = flow
     held.base = base
     held.changes = flowChanges(base, flow)
@@ -371,7 +385,7 @@ export function createFlows(deps: FlowsDeps): Flows {
       delete held.shown
       delete held.stop
     }
-    if (base === flow) for (const id of [...held.pictures.keys()]) if (!same(id)) held.pictures.delete(id)
+    if (another) for (const id of [...held.pictures.keys()]) if (!same(id)) held.pictures.delete(id)
   }
 
   /** What is on disk, checked as what an agent sends is. A file that can't be read is moved aside,
@@ -466,6 +480,7 @@ export function createFlows(deps: FlowsDeps): Flows {
     const work: Work = { ...to, kind }
     held.work = work
     delete held.error
+    delete held.built
     onChange()
     try {
       await deps.send(to, text, name)
@@ -483,14 +498,23 @@ export function createFlows(deps: FlowsDeps): Flows {
     if (!work) return
     delete held.work
     const map = held.flow ? "the map again" : "a map"
-    if (!work.answered)
+    if (work.halted && how !== "gone") {
+      how = "stopped"
+      // (What waits behind a stopped turn stays there: the reviewer stopped the map only.)
+      // (Once the turn that ended has let go of the conversation.)
+      queueMicrotask(() => void deps.resume(work).catch((err) => log("warn", "can't go on after a stopped message about the map", say(err))))
+    }
+    if (work.answered && work.kind === "building" && how === "done") held.built = true
+    // (The map there was is still the map: the reviewer who stopped a change of it is told nothing new.)
+    const meant = work.halted && work.kind === "mapping" && !!held.flow
+    if (!work.answered && !meant)
       held.error = {
         done: `The agent ended its turn without sending ${map}.`,
         failed: `The agent failed before it sent ${map}${why ? `: ${why.replace(/\.$/, "")}` : ""}.`,
         stopped: `The agent was stopped before it sent ${map}.`,
         unread: "The agent did not get to the message about the map.",
         gone: `The agent went away before it sent ${map}.`,
-      }[how]
+      }[how] + (work.kind === "building" && work.started && how !== "done" ? " What it had changed in your files stays changed." : "")
     onChange()
   }
 
@@ -538,6 +562,8 @@ export function createFlows(deps: FlowsDeps): Flows {
     }
   }
 
+  const remember = (held: Was & { before: Was[] }) => void (held.before = [...held.before, { flow: held.flow, base: held.base }].slice(-UNDO_MAX))
+
   function command(project: FlowProject, c: VariantCommand): unknown {
     const place = placeOf(project)
     const held = place.held
@@ -545,7 +571,10 @@ export function createFlows(deps: FlowsDeps): Flows {
     if (c.op !== "flow.set") throw new Error("There is no such command.")
     if (!held?.work?.started) throw new Error("The flow was not taken: a map is sent only in answer to the reviewer's own message about one (/flow).")
     const next = keepPlaces(readFlow(c.map), held.flow)
-    held.before = []
+    // (One message can send it more than once: what the reviewer takes back is the whole answer.)
+    if (held.work.kind === "building") held.before = []
+    else if (held.flow && !held.work.answered) remember(held as Held & Was)
+    held.after = []
     // (What was just built looks like its picture no more.)
     if (held.work.kind === "building") for (const s of held.flow?.steps ?? []) if (s.state !== "exists") held.pictures.delete(s.id)
     put(held, next, next)
@@ -803,11 +832,24 @@ export function createFlows(deps: FlowsDeps): Flows {
     if (!taken) throw new Error("The page could not be pictured. Try again once it has loaded.")
   }
 
+  /** One step back or forward: the map goes from one pile to the other. */
+  function step(from: "before" | "after", to: "before" | "after") {
+    const { place, held } = needMap()
+    if (held.work) throw new Error(AT_WORK)
+    const next = held[from].pop()
+    if (!next) return
+    held[to].push({ flow: held.flow, base: held.base })
+    delete held.error
+    put(held, next.flow, next.base)
+    save(place)
+    onChange()
+  }
+
   return {
     state() {
       const held = current()?.held
       if (!held) return undefined
-      const { id, open, ask, flow, work, error, changes, before, pictures, shown, picturing } = held
+      const { id, open, ask, flow, work, error, changes, before, after, built, pictures, shown, picturing } = held
       return {
         id,
         open,
@@ -817,6 +859,8 @@ export function createFlows(deps: FlowsDeps): Flows {
         ...(error ? { error } : {}),
         changes,
         undo: before.length > 0,
+        redo: after.length > 0,
+        ...(built ? { built } : {}),
         pictures: Object.fromEntries(pictures),
         ...(shown ? { shown } : {}),
         ...(picturing ? { picturing } : {}),
@@ -856,6 +900,7 @@ export function createFlows(deps: FlowsDeps): Flows {
 
     open(open) {
       const held = current()?.held
+      if (held && !open) delete held.built
       if (!held) {
         if (open) throw new Error(NO_MAP)
         return
@@ -889,20 +934,23 @@ export function createFlows(deps: FlowsDeps): Flows {
       if (held.work && edit?.op !== "move" && edit?.op !== "tidy") throw new Error(AT_WORK)
       const next = editFlow(held.flow, edit)
       if (next === held.flow) return
-      held.before = [...held.before, held.flow].slice(-UNDO_MAX)
+      remember(held)
+      held.after = []
       put(held, next)
       save(place)
       onChange()
     },
 
-    undo() {
-      const { place, held } = needMap()
-      if (held.work) throw new Error(AT_WORK)
-      const back = held.before.pop()
-      if (!back) return
-      put(held, back)
-      save(place)
-      onChange()
+    undo: () => step("before", "after"),
+    redo: () => step("after", "before"),
+
+    async halt() {
+      const held = current()?.held
+      const work = held?.work
+      if (!held || !work) return
+      work.halted = true
+      // (Nothing was there to stop: its end was missed.)
+      if (!(await deps.halt(work)) && held.work === work) end(held, "stopped")
     },
 
     drop() {

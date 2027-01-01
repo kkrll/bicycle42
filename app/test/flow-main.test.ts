@@ -121,6 +121,95 @@ test("a map is taken only in answer to the reviewer's message, edited by them, a
   }
 })
 
+test("undo goes back over the agent's map as over an edit, redo forward, and a build starts afresh", async () => {
+  const h = await boot()
+  const titles = () => flow(h).flow!.steps.map((s) => s.title).join()
+  try {
+    await h.ready()
+    withPictures(h)
+    await mapped(h)
+    h.page.walk = (to) => (to.look ? { look: { x: 1, y: 2, width: 3, height: 4 } } : {})
+    await shown(h, "room", "there")
+    await until(() => flow(h).pictures.room)
+    const first = titles()
+    // Caught 2027-01-01: the picture of a step taken out was gone when it was back.
+    await h.cmd("editFlow", { op: "remove", step: "room" })
+    await h.cmd("undoFlow")
+    assert.deepEqual([titles(), !!flow(h).pictures.room, flow(h).undo, flow(h).redo], [first, true, false, true])
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
+    assert.equal(flow(h).redo, false)
+    const edited = titles()
+
+    await h.cmd("sendFlow", "call the menu something else")
+    await until(() => h.w.prompts.length === 2)
+    const other = { ...map(), steps: map().steps.map((s) => (s.id === "menu" ? { ...s, title: "Profile" } : s)) }
+    // Sent twice in one answer: one step back all the same.
+    await set(h, { ...other, title: "Half done" })
+    await set(h, other)
+    await turn(h)
+    await until(() => !flow(h).work)
+    const changed = titles()
+    assert.deepEqual([changed.includes("Profile"), flow(h).undo, flow(h).changes], [true, true, []])
+    await h.cmd("undoFlow")
+    assert.deepEqual([titles(), flow(h).changes, flow(h).redo], [edited, ["“Your room” becomes “Home”"], true])
+    await h.cmd("undoFlow")
+    assert.deepEqual([titles(), flow(h).undo], [first, false])
+    await h.cmd("redoFlow")
+    await h.cmd("redoFlow")
+    assert.deepEqual([titles(), flow(h).changes, flow(h).redo], [changed, [], false])
+
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Start" })
+    await h.cmd("buildFlow")
+    await until(() => h.w.prompts.length === 3)
+    await set(h, { ...other, steps: other.steps.map((s) => (s.id === "room" ? { ...s, title: "Start" } : s)) })
+    await turn(h)
+    await until(() => !flow(h).work)
+    assert.deepEqual([flow(h).built, flow(h).changes, flow(h).undo, flow(h).redo], [true, [], false, false])
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Begin" })
+    assert.equal(flow(h).built, undefined)
+  } finally {
+    await h.close()
+  }
+})
+
+test("the map's own Stop stops its message only, at work or waiting", async () => {
+  const h = await boot()
+  try {
+    await h.ready()
+    await asked(h)
+    await h.cmd("send", "typed meanwhile", [], { delivery: "queue" })
+    await h.cmd("stopFlow")
+    await until(() => !flow(h).work)
+    assert.match(flow(h).error ?? "", /was stopped before it sent a map/)
+    // What the reviewer wrote behind it goes on.
+    await until(() => lastPrompt(h).text === "typed meanwhile")
+    await h.cmd("runCommand", "flow", "one that waits")
+    const n = h.w.prompts.length
+    await h.cmd("stopFlow")
+    await until(() => !flow(h).work)
+    assert.match(flow(h).error ?? "", /was stopped/)
+    await turn(h)
+    await sleep(60)
+    assert.equal(h.w.prompts.length, n)
+
+    await mapped(h)
+    await h.cmd("sendFlow", "another way")
+    await until(() => lastPrompt(h).text.includes("another way"))
+    await h.cmd("stopFlow")
+    await until(() => !flow(h).work)
+    assert.equal(flow(h).error, undefined)
+    await h.cmd("editFlow", { op: "title", step: "room", title: "Home" })
+    await h.cmd("buildFlow")
+    await until(() => /Build the flow/.test(String(parseAsk(lastPrompt(h).text)?.title)))
+    await h.cmd("stopFlow")
+    await until(() => !flow(h).work)
+    assert.match(flow(h).error ?? "", /stays changed/)
+    assert.deepEqual([flow(h).changes.length, flow(h).built], [1, undefined])
+  } finally {
+    await h.close()
+  }
+})
+
 test("what the chat shows of each message is the reviewer's words", () => {
   const f = readFlow(map())
   assert.deepEqual(parseAsk(mapPrompt('a "new"\nflow')), { title: '/flow a "new" flow' })

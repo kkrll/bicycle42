@@ -933,8 +933,12 @@ export type Commands = {
   sendFlow(text: string): void
   /** One edit of the reviewer's. Refused while the agent is at work on the map, but for a move. */
   editFlow(edit: FlowEdit): void
-  /** Takes the last edit back. */
+  /** Takes the last edit, or the map the agent last sent changed, back… */
   undoFlow(): void
+  /** …and has it again. */
+  redoFlow(): void
+  /** Stops the agent's work on the map, and nothing else it does. */
+  stopFlow(): void
   /** Picks a step and brings the page to it: its address, then its clicks, up to the first one
    *  the app does not press by itself (riskyClick). Then takes its picture. `press`: the reviewer
    *  said to press that one, too. */

@@ -169,7 +169,8 @@ export function layoutFlow(
     const inCol = steps.filter((s) => s.side && col[s.id] === c)
     const sourceY = (s: FlowStep) => {
       const parent = sideParent.get(s.id)
-      return parent && auto[parent] ? auto[parent]!.y : 0
+      // (One that nothing leads to goes under the last row: beside the first it would read as its branch.)
+      return parent ? (auto[parent]?.y ?? 0) : y
     }
     inCol.sort((a, b) => sourceY(a) - sourceY(b) || (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
     let free = 0

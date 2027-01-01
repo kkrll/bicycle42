@@ -637,6 +637,13 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
   // The mock flow's baseline (as the agent last sent it) and its edit undo stack.
   let flowBaseline: Flow | undefined
   const flowUndo: Flow[] = []
+  const flowRedo: Flow[] = []
+  const flowNow = (next: Flow) => {
+    if (!state.flow) return
+    Object.assign(state.flow, { flow: next, undo: flowUndo.length > 0, redo: flowRedo.length > 0, changes: flowBaseline ? flowChanges(flowBaseline, next) : [] })
+    delete state.flow.built
+    push()
+  }
 
   // ?context=0.62: the open conversation's context is that full, of the model's 200k window.
   const full = Number(params.get("context"))
@@ -1229,7 +1236,7 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       if (name === "flow") {
         const init = initialMockFlow(/share|new|design/i.test(args) ? "flow-new" : "flow")
         flowBaseline = init.baseline
-        flowUndo.length = 0
+        flowUndo.length = flowRedo.length = 0
         state.flow = { ...init.state, ask: args || init.state.ask }
         push()
         return
@@ -1284,10 +1291,10 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       const clean = text.trim()
       if (!clean) return
       state.flow.work = "mapping"
-      state.flow.ask = clean
+      delete state.flow.error
       push()
       setTimeout(() => {
-        if (!state.flow) return
+        if (!state.flow?.work) return
         delete state.flow.work
         push()
       }, 600)
@@ -1299,18 +1306,28 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       const next = applyFlowEdit(cur, edit)
       if (next === cur) return
       flowUndo.push(structuredClone(cur))
-      state.flow.flow = next
-      state.flow.undo = flowUndo.length > 0
-      state.flow.changes = flowBaseline ? flowChanges(flowBaseline, next) : []
-      push()
+      flowRedo.length = 0
+      flowNow(next)
     },
     undoFlow() {
       if (!state.flow || state.flow.work) return
       const prev = flowUndo.pop()
       if (!prev) return
-      state.flow.flow = prev
-      state.flow.undo = flowUndo.length > 0
-      state.flow.changes = flowBaseline ? flowChanges(flowBaseline, prev) : []
+      flowRedo.push(structuredClone(state.flow.flow!))
+      flowNow(prev)
+    },
+    redoFlow() {
+      if (!state.flow || state.flow.work) return
+      const next = flowRedo.pop()
+      if (!next) return
+      flowUndo.push(structuredClone(state.flow.flow!))
+      flowNow(next)
+    },
+    stopFlow() {
+      if (!state.flow?.work) return
+      if (!state.flow.flow) state.flow.error = "The agent was stopped before it sent a map."
+      else if (state.flow.work === "building") state.flow.error = "The agent was stopped before it sent the map again. What it had changed in your files stays changed."
+      delete state.flow.work
       push()
     },
     showFlowStep(stepId: string, press?: boolean) {
@@ -1363,17 +1380,23 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     buildFlow() {
       if (!state.flow || state.flow.work) return
       state.flow.work = "building"
+      delete state.flow.error
       push()
       setTimeout(() => {
-        if (!state.flow) return
+        if (!state.flow?.work) return
         delete state.flow.work
+        // (As main takes the map the agent sends back: all of it is there now.)
+        flowBaseline = { ...state.flow.flow!, steps: state.flow.flow!.steps.map((s) => ({ ...s, state: "exists" as const, sketch: [] })) }
+        flowUndo.length = flowRedo.length = 0
+        flowNow(structuredClone(flowBaseline))
+        state.flow.built = true
         push()
       }, 800)
     },
     dropFlow() {
       delete state.flow
       flowBaseline = undefined
-      flowUndo.length = 0
+      flowUndo.length = flowRedo.length = 0
       push()
     },
     openBoard(what?: BoardPane[] | BoardTakes) {

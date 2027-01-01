@@ -75,8 +75,12 @@ export type FlowState = {
   error?: string
   /** What Build would ask for (flowChanges), one line each. */
   changes: string[]
-  /** There is an edit to take back (undoFlow). */
+  /** There is an edit, or a map of the agent's, to take back (undoFlow)… */
   undo: boolean
+  /** …and one taken back to have again (redoFlow). */
+  redo: boolean
+  /** Build is done, and nothing was done to the map since. What is left of it is in `changes`. */
+  built?: true
   /** By step. */
   pictures: Record<string, FlowPicture>
   /** The step picked, and how the page is coming to it. "stopped": `next` is a click the app does
@@ -287,6 +291,12 @@ export function editFlow(flow: Flow, edit: FlowEdit): Flow {
       const before = gone.side ? undefined : flow.links.find((l) => l.to === gone.id && onMain(l.from))
       const after = gone.side ? undefined : flow.links.find((l) => l.from === gone.id && onMain(l.to))
       if (before && after && before.from !== after.to && !links.some((l) => l.from === before.from && l.to === after.to)) links.push({ from: before.from, to: after.to, label: before.label })
+      // A branch nothing else leads to branches off what came before, or else off what comes after.
+      const from = before?.from ?? flow.links.find((l) => l.to === gone.id && l.from !== gone.id)?.from ?? after?.to
+      for (const l of flow.links) {
+        const branch = l.from === gone.id && steps.find((s) => s.id === l.to && s.side)
+        if (branch && from && from !== branch.id && !links.some((x) => x.to === branch.id)) links.push({ ...l, from })
+      }
       return { ...flow, steps, links }
     }
     default:

@@ -20,7 +20,7 @@ const typing = (t: EventTarget | null) =>
   (t instanceof HTMLElement && t.isContentEditable)
 
 /** Renders a step's `sketch` lines ("Heading: …", "Button: …", "Field: …", "Picture: …", …). */
-function FlowSketch(props: { parts: string[]; overlay?: boolean; large?: boolean }) {
+function FlowSketch(props: { parts: string[]; overlay?: boolean }) {
   const rows = createMemo(() => {
     let firstButton = true
     return props.parts.map((raw) => {
@@ -40,7 +40,7 @@ function FlowSketch(props: { parts: string[]; overlay?: boolean; large?: boolean
     })
   })
   return (
-    <div class="flow-sk" classList={{ overlay: !!props.overlay, large: !!props.large }}>
+    <div class="flow-sk" classList={{ overlay: !!props.overlay }}>
       <For each={rows()}>
         {(row) => (
           <Switch>
@@ -103,7 +103,7 @@ function StepPicture(props: { step: FlowStep; meta?: FlowPicture; src?: string }
   })
 
   return (
-    <div class="flow-pic" classList={{ empty: !crop() && !props.step.sketch.length }}>
+    <div class="flow-pic" classList={{ empty: !crop() && !props.step.sketch.length, drawn: !crop() && props.step.sketch.length > 0 }}>
       <Show when={crop()}>
         {(c) => (
           <>
@@ -146,15 +146,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
   // ── selection ─────────────────────────────────────────────────────────────────────────────────
   const [selectedId, setSelectedId] = createSignal(fs().shown?.step ?? flow()?.steps[0]?.id ?? "")
-  createEffect(
-    on(
-      () => fs().shown?.step,
-      (stepId) => {
-        if (stepId && flow()?.steps.some((s) => s.id === stepId)) setSelectedId(stepId)
-      },
-      { defer: true },
-    ),
-  )
   createEffect(() => {
     const f = flow()
     if (!f?.steps.length) return
@@ -312,7 +303,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const cur = pendingCam ?? cam()
     commitCam(zoomAt(cur, cur.zoom * factor, { x: s.width / 2, y: s.height / 2 }), true)
   }
-  const centerOn = (id: string) => {
+  const centerOn = (id: string, ease = true) => {
     const l = layout()
     const s = size()
     const p = l?.pos[id]
@@ -325,8 +316,20 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
         x: s.width / 2 - (p.x + FLOW_CARD_W / 2) * cur.zoom,
         y: s.height / 2 - (p.y + h / 2) * cur.zoom,
       },
-      true,
+      ease,
     )
+  }
+
+  /** Brings a step into sight, and leaves the camera alone when all of it is there already. */
+  const reveal = (id: string) => {
+    const l = layout()
+    const p = l?.pos[id]
+    const s = size()
+    if (!l || !p) return
+    const { x, y, zoom } = pendingCam ?? cam()
+    const top = p.y * zoom + y
+    const left = p.x * zoom + x
+    if (top < 0 || left < 0 || left + FLOW_CARD_W * zoom > s.width || top + (l.heights[id] ?? 120) * zoom > s.height) centerOn(id)
   }
 
   // Fit on first size and refine once real card heights have been measured, until the user moves
@@ -346,7 +349,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   let panDrag: { id: number; x: number; y: number } | undefined
   const onRoomDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return
-    if ((e.target as HTMLElement).closest(".flow-step, .flow-zoom")) return
+    if ((e.target as HTMLElement).closest(".flow-step, .flow-over, .flow-strip")) return
     if (!roomEl) return
     panDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }
     roomEl.setPointerCapture(e.pointerId)
@@ -396,10 +399,49 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   const [renamingId, setRenamingId] = createSignal<string | null>(null)
   const [renameDraft, setRenameDraft] = createSignal("")
 
-  const pick = (id: string, go: boolean) => {
+  /** Going through the steps with a key held, the page is sent to the one stopped at. */
+  const SETTLE = 180
+  let walking: ReturnType<typeof setTimeout> | undefined
+  let walked = { id: "", at: 0 }
+  onCleanup(() => clearTimeout(walking))
+  const walkTo = (id: string) => {
+    clearTimeout(walking)
+    // (The second press of a double-click renames: it is no second way there.)
+    const again = walked.id === id && performance.now() - walked.at < 400
+    walked = { id, at: performance.now() }
+    if (!again) act("showFlowStep", id)
+  }
+  const pick = (id: string) => {
     setSelectedId(id)
-    act("showFlowStep", id)
-    if (go) centerOn(id)
+    walkTo(id)
+  }
+  /** The keyboard on a step's card, the camera where it was. */
+  let quiet = false
+  const focusCard = (id = selectedId()) => {
+    quiet = true
+    cardEls.get(id)?.focus({ preventScroll: true })
+    quiet = false
+  }
+  /** What had the keyboard goes away with the edit just asked for: once the map is the new one,
+   *  the selected step has it. (A command's reply comes before the state it made.) */
+  let landing = false
+  createEffect(
+    on(
+      () => [flow(), flow()?.steps.map((s) => s.id).join(), fs().undo, fs().redo],
+      () => {
+        if (!landing) return
+        landing = false
+        requestAnimationFrame(() => {
+          reveal(selectedId())
+          if (!document.activeElement || document.activeElement === document.body) focusCard()
+        })
+      },
+      { defer: true },
+    ),
+  )
+  const undo = (back: boolean) => {
+    landing = true
+    act(back ? "undoFlow" : "redoFlow")
   }
 
   const startRename = (s: FlowStep) => {
@@ -446,11 +488,9 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     if (!f || !canRemove(s)) return
     const idx = f.steps.findIndex((x) => x.id === s.id)
     const fallback = f.steps[idx - 1]?.id ?? f.steps[idx + 1]?.id ?? ""
+    landing = true
+    if (fallback) setSelectedId(fallback)
     act("editFlow", { op: "remove", step: s.id })
-    if (fallback) {
-      setSelectedId(fallback)
-      requestAnimationFrame(() => cardEls.get(fallback)?.focus())
-    }
   }
 
   // Card drag: moves the card in rAF and commits one `move` edit on drop.
@@ -499,7 +539,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       }
       dragQueued = null
       if (u.type === "pointercancel") return void setDragOverride(null)
-      if (!moved) return pick(s.id, false)
+      if (!moved) return pick(s.id)
       const dropped = { id: s.id, at: latest }
       setDragOverride(dropped)
       const over = () => void (dragOverride() === dropped && setDragOverride(null))
@@ -530,14 +570,17 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       const next = l && neighborStep(l, s.id, dir)
       if (next) {
         e.preventDefault()
-        pick(next, true)
-        cardEls.get(next)?.focus()
+        setSelectedId(next)
+        clearTimeout(walking)
+        walking = setTimeout(() => walkTo(next), SETTLE)
+        centerOn(next, !e.repeat)
+        focusCard(next)
       }
       return
     }
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault()
-      pick(s.id, false)
+      if (!e.repeat) pick(s.id)
       return
     }
     if (e.key === "F2" && !busy()) {
@@ -551,7 +594,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     }
   }
 
-  // mod+Z takes the last edit back while the flow pane is visible and no text field has focus.
+  // mod+Z takes the last edit back, mod+shift+Z has it again, while the flow pane is visible and
+  // no text field has focus.
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || props.hidden || state.board || typing(e.target)) return
@@ -559,11 +603,9 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       const at = document.activeElement
       if (!sectionEl?.checkVisibility() || (at && at !== document.body && !sectionEl.contains(at))) return
       const mod = mac() ? e.metaKey : e.ctrlKey
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
-        if (!busy() && fs().undo) {
-          e.preventDefault()
-          act("undoFlow")
-        }
+      if (mod && !e.altKey && e.key.toLowerCase() === "z" && !busy() && (e.shiftKey ? fs().redo : fs().undo)) {
+        e.preventDefault()
+        undo(!e.shiftKey)
       }
     }
     window.addEventListener("keydown", onKey)
@@ -572,33 +614,25 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
   // ── foot: editable `what` ─────────────────────────────────────────────────────────────────────
   const [whatDraft, setWhatDraft] = createSignal("")
+  /** A step just made says only its own name: nothing is said of it yet. */
+  const saidOf = (s: FlowStep | undefined) => (!s || (s.state === "new" && s.what === s.title) ? "" : s.what)
   createEffect(() => {
-    setWhatDraft(selectedStep()?.what ?? "")
+    setWhatDraft(saidOf(selectedStep()))
   })
   const commitWhat = () => {
     const s = selectedStep()
     if (!s || busy()) return
     const next = whatDraft().replace(/\s+/g, " ").trim()
     if (!next) {
-      setWhatDraft(s.what)
+      setWhatDraft(saidOf(s))
       return
     }
     if (next !== s.what) act("editFlow", { op: "what", step: s.id, what: next })
   }
 
-  // ── bottom bar: ask, Build confirm, More (Tidy up / Throw away) ───────────────────────────────
+  // ── what can be said and done: the message field, Build, More (Tidy up / Throw away) ─────────
   const [askDraft, setAskDraft] = createSignal("")
-  const [buildOpen, setBuildOpen] = createSignal(false)
-  const [moreOpen, setMoreOpen] = createSignal(false)
-  const [confirmDrop, setConfirmDrop] = createSignal(false)
-
-  const closePopovers = () => {
-    setBuildOpen(false)
-    setMoreOpen(false)
-    setConfirmDrop(false)
-  }
-  const onSendAsk = (e: SubmitEvent) => {
-    e.preventDefault()
+  const sendAsk = () => {
     const text = askDraft().trim()
     if (!text || busy()) return
     setAskDraft("")
@@ -609,10 +643,49 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     })
   }
 
-  // Close popovers when work starts or flow switches.
+  let buildPop: HTMLDivElement | undefined
+  let morePop: HTMLDivElement | undefined
+  const [openPop, setOpenPop] = createSignal<"build" | "more" | null>(null)
+  /** When "Throw away" was pressed once; 0 until then. */
+  const [confirmDrop, setConfirmDrop] = createSignal(0)
+  const toggled = (which: "build" | "more", pop: HTMLDivElement) => {
+    const visible = pop.matches(":popover-open")
+    setOpenPop((was) => (visible ? which : was === which ? null : was))
+    if (visible) pop.querySelector<HTMLButtonElement>(".btn.primary, .flow-pop-item:not(:disabled)")?.focus()
+    else if (which === "more") setConfirmDrop(0)
+  }
+  /** Closed by hand, the keyboard goes back to the button that opened it (the browser's own doing). */
+  const closePopovers = () => {
+    for (const pop of [buildPop, morePop]) if (pop?.matches(":popover-open")) pop.hidePopover()
+  }
+  const onPopKey = (e: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
+    if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      closePopovers()
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault()
+      const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
+      const i = items.indexOf(document.activeElement as HTMLButtonElement)
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
+    } else if (e.key === "Enter" && e.repeat) e.preventDefault() // the press that opened it, still held
+  }
   createEffect(() => {
     if (busy() || props.hidden) closePopovers()
   })
+
+  // ── the strip over the map: work under way, or how it ended ───────────────────────────────────
+  const ending = () => (busy() ? "" : fs().error || (fs().built ? "built" : ""))
+  const [putAway, setPutAway] = createSignal("")
+  createEffect(() => {
+    if (busy()) setPutAway("")
+  })
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
+  const builtLine = () => {
+    const left = fs().changes.length
+    return left ? `Built, except for ${count(left, "change")} still marked on the map.` : "Built. The map shows the app as it is now."
+  }
+  const short = (label: string) => (label.length > 24 ? `${label.slice(0, 23).trimEnd()}…` : label)
 
   const planeTransform = () => {
     const c = cam()
@@ -623,6 +696,12 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const s = selectedStep()
     const sh = fs().shown
     return s && sh && sh.step === s.id ? sh : undefined
+  }
+
+  /** The page waits for the reviewer's word, or never got there. */
+  const waitsHere = () => {
+    const sh = shownForSelected()
+    return sh?.state === "stopped" || sh?.state === "lost" ? sh : undefined
   }
 
   const notesTitle = (kind: "findings" | "questions", n: number) =>
@@ -650,18 +729,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       class="flow"
       aria-label={flow() ? `Flow: ${flow()!.title}` : "Flow"}
       hidden={props.hidden}
-      onPointerDown={(e) => {
-        if ((buildOpen() || moreOpen()) && !(e.target as HTMLElement).closest(".flow-pop, .flow-pop-trigger")) {
-          closePopovers()
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !(buildOpen() || moreOpen())) return
-        e.stopPropagation()
-        const from = e.currentTarget.querySelector<HTMLElement>('.flow-pop-trigger[aria-expanded="true"]')
-        closePopovers()
-        from?.focus()
-      }}
     >
       <Switch>
         {/* Waiting for the first map to arrive. */}
@@ -672,7 +739,15 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
             <Show when={fs().ask}>
               <p class="flow-empty-ask">“{fs().ask}”</p>
             </Show>
-            <p class="flow-empty-note">The agent is reading the code to draw the map. Open Chat to follow along.</p>
+            <p class="flow-empty-note">The agent is reading the code. This can take a few minutes.</p>
+            <div class="flow-empty-actions">
+              <button class="btn" onClick={() => act("stopFlow")}>
+                Stop
+              </button>
+              <button class="btn" onClick={() => act("openFlow", false)}>
+                Follow in Chat
+              </button>
+            </div>
           </div>
         </Match>
 
@@ -680,14 +755,19 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
         <Match when={!flow() && fs().error}>
           <div class="flow-empty" role="alert">
             <Icon name="alert" size={20} class="flow-bad-icon" />
-            <h2>Could not map this flow</h2>
+            <h2>No map yet</h2>
+            <Show when={fs().ask}>
+              <p class="flow-empty-ask">“{fs().ask}”</p>
+            </Show>
             <p class="flow-empty-note">{fs().error}</p>
             <div class="flow-empty-actions">
-              <button class="btn" onClick={() => act("openFlow", false)}>
-                Back to Chat
-              </button>
+              <Show when={fs().ask}>
+                <button class="btn primary" onClick={() => act("runCommand", "flow", fs().ask)}>
+                  Try again
+                </button>
+              </Show>
               <button class="btn" onClick={() => act("dropFlow")}>
-                Throw away
+                Close
               </button>
             </div>
           </div>
@@ -698,7 +778,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
           <div class="flow-empty">
             <p class="flow-empty-note">No map yet.</p>
             <button class="btn" onClick={() => act("dropFlow")}>
-              Throw away
+              Close
             </button>
           </div>
         </Match>
@@ -709,10 +789,103 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
             <>
               <header class="flow-head">
                 <div class="flow-head-top">
-                  <h1>{f().title}</h1>
+                  <h1 title={f().title}>{f().title}</h1>
+                  <Show when={fs().picturing || (canPicture() && !busy())}>
+                    <button
+                      type="button"
+                      class="text-btn"
+                      disabled={!!fs().picturing}
+                      title="Opens each screen that has no picture yet, and takes one. It stops before anything that deletes, pays or sends."
+                      onClick={() => act("takeFlowPictures")}
+                    >
+                      <Show when={fs().picturing} fallback="Take pictures">
+                        {(p) => `Pictures ${p().done}/${p().total}`}
+                      </Show>
+                    </button>
+                  </Show>
+                  <Show when={fs().undo}>
+                    <button type="button" class="text-btn" disabled={busy()} title={`Undo (${keys("mod", "Z")})`} onClick={() => undo(true)}>
+                      Undo
+                    </button>
+                  </Show>
+                  <Show when={fs().redo}>
+                    <button type="button" class="text-btn" disabled={busy()} title={`Redo (${keys("mod", "shift", "Z")})`} onClick={() => undo(false)}>
+                      Redo
+                    </button>
+                  </Show>
+                  <button
+                    type="button"
+                    class="text-btn flow-more"
+                    disabled={busy()}
+                    aria-haspopup="menu"
+                    aria-expanded={openPop() === "more"}
+                    popovertarget="flow-more"
+                  >
+                    More
+                  </button>
+                  <div
+                    id="flow-more"
+                    class="flow-pop flow-pop-more"
+                    ref={morePop}
+                    popover="auto"
+                    role={confirmDrop() ? "dialog" : "menu"}
+                    aria-label={confirmDrop() ? "Throw away this map?" : "More"}
+                    onToggle={(e) => toggled("more", e.currentTarget)}
+                    onKeyDown={onPopKey}
+                  >
+                    <Show
+                      when={confirmDrop()}
+                      fallback={
+                        <>
+                          <button
+                            type="button"
+                            class="flow-pop-item"
+                            role="menuitem"
+                            disabled={!hasMoved()}
+                            title="Puts the steps you moved back in their places"
+                            onClick={() => {
+                              closePopovers()
+                              act("editFlow", { op: "tidy" })
+                            }}
+                          >
+                            Tidy up
+                          </button>
+                          <button type="button" class="flow-pop-item bad" role="menuitem" onClick={() => setConfirmDrop(performance.now())}>
+                            Throw away
+                          </button>
+                        </>
+                      }
+                    >
+                      <div class="flow-pop-confirm">
+                        <p>Throw away this map?</p>
+                        <div class="flow-pop-actions">
+                          <button type="button" class="btn" ref={(el) => queueMicrotask(() => el.focus())} onClick={closePopovers}>
+                            Keep it
+                          </button>
+                          <button
+                            type="button"
+                            class="btn flow-btn-bad"
+                            onClick={() => {
+                              // (It comes up where the pointer is: a double-click is no second yes.)
+                              if (performance.now() - confirmDrop() < 500) return
+                              closePopovers()
+                              act("dropFlow")
+                            }}
+                          >
+                            Throw away
+                          </button>
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
                 </div>
                 <Show when={f().summary}>
-                  <p class="flow-summary">{f().summary}</p>
+                  <details class="flow-notes flow-about">
+                    <summary>
+                      <Icon name="right" class="caret" />
+                      <span>{f().summary}</span>
+                    </summary>
+                  </details>
                 </Show>
                 <Show when={f().findings.length > 0}>
                   <details class="flow-notes">
@@ -725,8 +898,9 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                     </ul>
                   </details>
                 </Show>
+                {/* A new flow waits for these answers: they are open until the reviewer shuts them. */}
                 <Show when={f().questions.length > 0}>
-                  <details class="flow-notes">
+                  <details class="flow-notes" open={f().mode === "new"}>
                     <summary>
                       <Icon name="right" class="caret" />
                       <span>{notesTitle("questions", f().questions.length)}</span>
@@ -737,24 +911,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                   </details>
                 </Show>
               </header>
-
-              <Show when={work()}>
-                <div class="flow-status" role="status">
-                  <Icon name="spinner" />
-                  <span>
-                    {work() === "building"
-                      ? "The agent is building your changes. You can look around and move steps while it works."
-                      : "The agent is updating the map. You can look around and move steps while it works."}
-                  </span>
-                </div>
-              </Show>
-
-              <Show when={!work() && fs().error}>
-                <div class="flow-status bad" role="alert">
-                  <Icon name="alert" />
-                  <span>{fs().error}</span>
-                </div>
-              </Show>
 
               <div
                 class="flow-room"
@@ -835,9 +991,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                   startRename(s)
                                 }}
                                 onFocus={(e) => {
-                                  if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) {
-                                    centerOn(s.id)
-                                  }
+                                  if (!quiet && e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) reveal(s.id)
                                 }}
                                 onKeyDown={(e) => onCardKeyDown(e, s)}
                               >
@@ -864,11 +1018,11 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                         if (e.key === "Enter") {
                                           e.preventDefault()
                                           commitRename(s)
-                                          cardEls.get(s.id)?.focus()
+                                          focusCard(s.id)
                                         } else if (e.key === "Escape") {
                                           e.preventDefault()
                                           cancelRename()
-                                          cardEls.get(s.id)?.focus()
+                                          focusCard(s.id)
                                         }
                                       }}
                                     />
@@ -893,8 +1047,9 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                           tabindex={isOn() ? 0 : -1}
                                           onClick={(e) => {
                                             e.stopPropagation()
-                                            pick(chip.to, true)
-                                            cardEls.get(chip.to)?.focus()
+                                            pick(chip.to)
+                                            centerOn(chip.to)
+                                            focusCard(chip.to)
                                           }}
                                         >
                                           {`${chip.label || "Then"} → ${titleById().get(chip.to) ?? chip.to}`}
@@ -927,86 +1082,94 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                   </Show>
                 </div>
 
-                <div class="flow-zoom" role="group" aria-label="Zoom">
-                  <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => ((userMoved = true), zoomBy(0.8))}>
-                    −
-                  </button>
-                  <button type="button" title="Fit map in view" onClick={() => ((userMoved = true), fitAll())}>
-                    Fit
-                  </button>
-                  <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => ((userMoved = true), zoomBy(1.25))}>
-                    +
-                  </button>
+                <Show when={busy()}>
+                  <div class="flow-strip" role="status">
+                    <Icon name="spinner" />
+                    <span>{work() === "building" ? `Building ${count(fs().changes.length, "change")}…` : "Updating the map…"}</span>
+                    <button class="btn stop-btn" title="Stop the agent" aria-label="Stop" onClick={() => act("stopFlow")}>
+                      <Icon name="stop" />
+                    </button>
+                  </div>
+                </Show>
+                <Show when={ending() && ending() !== putAway()}>
+                  <div class="flow-strip" classList={{ bad: !!fs().error }} role={fs().error ? "alert" : "status"}>
+                    <Icon name={fs().error ? "alert" : "check"} />
+                    <span>{fs().error || builtLine()}</span>
+                    <Show when={!fs().error}>
+                      <button class="text-btn" onClick={() => act("openFlow", false)}>
+                        See it in Chat
+                      </button>
+                    </Show>
+                    <button class="icon-btn small" title="Close" aria-label="Close" onClick={() => setPutAway(ending())}>
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                </Show>
+
+                <div class="flow-over">
+                  <div class="flow-zoom" role="group" aria-label="Zoom">
+                    <button type="button" class="icon-btn small" aria-label="Zoom out" title="Zoom out" onClick={() => ((userMoved = true), zoomBy(0.8))}>
+                      −
+                    </button>
+                    <button type="button" class="text-btn" title="Fit map in view" onClick={() => ((userMoved = true), fitAll())}>
+                      Fit
+                    </button>
+                    <button type="button" class="icon-btn small" aria-label="Zoom in" title="Zoom in" onClick={() => ((userMoved = true), zoomBy(1.25))}>
+                      +
+                    </button>
+                  </div>
+                  <Show when={waitsHere()}>
+                    {(sh) => (
+                      <div class="flow-walk" role="status">
+                        <div class="flow-walk-text">
+                          <Icon name="alert" />
+                          <span>
+                            {sh().state === "stopped"
+                              ? `Stopped before “${sh().next || "this step"}”${sh().say ? ` — ${sh().say}` : ""}`
+                              : sh().say || "Could not reach this step."}
+                          </span>
+                        </div>
+                        <div class="flow-walk-actions">
+                          <button
+                            type="button"
+                            class="btn"
+                            disabled={busy()}
+                            title="Takes the page as it is now as this step's picture"
+                            onClick={() => (focusCard(), act("useFlowPage", sh().step))}
+                          >
+                            Use this page
+                          </button>
+                          <Show when={sh().state === "stopped"}>
+                            <button
+                              type="button"
+                              class="btn flow-btn-bad"
+                              disabled={busy()}
+                              title={`Presses “${sh().next}” on the page, for real`}
+                              onClick={() => (focusCard(), act("showFlowStep", sh().step, true))}
+                            >
+                              {sh().next ? `Press “${short(sh().next!)}”` : "Press it"}
+                            </button>
+                          </Show>
+                        </div>
+                      </div>
+                    )}
+                  </Show>
                 </div>
               </div>
 
               <Show when={selectedStep()}>
                 {(step) => (
                   <div class="flow-foot thin-scroll">
-                    <Show when={shownForSelected()}>
-                      {(sh) => (
-                        <Switch>
-                          <Match when={sh().state === "walking"}>
-                            <div class="flow-walk" role="status">
-                              <Icon name="spinner" />
-                              <span>Walking to this step…</span>
-                            </div>
-                          </Match>
-                          <Match when={sh().state === "stopped"}>
-                            <div class="flow-walk stopped" role="status">
-                              <div class="flow-walk-text">
-                                <Icon name="alert" />
-                                <span>
-                                  Stopped before “{sh().next || "this step"}”
-                                  <Show when={sh().say}> — {sh().say}</Show>
-                                </span>
-                              </div>
-                              <div class="flow-walk-actions">
-                                <button
-                                  type="button"
-                                  class="btn primary"
-                                  disabled={busy()}
-                                  onClick={() => act("showFlowStep", step().id, true)}
-                                >
-                                  Press it
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn"
-                                  disabled={busy()}
-                                  onClick={() => act("useFlowPage", step().id)}
-                                >
-                                  Use this page
-                                </button>
-                              </div>
-                            </div>
-                          </Match>
-                          <Match when={sh().state === "lost"}>
-                            <div class="flow-walk lost" role="status">
-                              <div class="flow-walk-text">
-                                <Icon name="alert" />
-                                <span>{sh().say || "Could not reach this step."}</span>
-                              </div>
-                              <div class="flow-walk-actions">
-                                <button
-                                  type="button"
-                                  class="btn"
-                                  disabled={busy()}
-                                  onClick={() => act("useFlowPage", step().id)}
-                                >
-                                  Use this page
-                                </button>
-                              </div>
-                            </div>
-                          </Match>
-                        </Switch>
-                      )}
-                    </Show>
-
                     <div class="flow-foot-head">
                       <h2>{step().title}</h2>
                       <Show when={step().screen && step().screen!.path !== "/" && step().screen!.path}>
                         {(p) => <span class="flow-foot-path mono">{p()}</span>}
+                      </Show>
+                      <Show when={shownForSelected()?.state === "walking"}>
+                        <span class="flow-foot-going" role="status">
+                          <Icon name="spinner" />
+                          Walking to this step…
+                        </span>
                       </Show>
                       <Show when={canRemove(step())}>
                         <button
@@ -1021,28 +1184,23 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                       </Show>
                     </div>
 
-                    <Show when={step().state === "new" && step().sketch.length > 0}>
-                      <FlowSketch parts={step().sketch} large />
-                    </Show>
-
                     <textarea
-                      class="flow-what thin-scroll"
+                      class="flow-what"
                       rows={1}
                       aria-label="What happens in this step"
+                      placeholder="What happens here?"
                       maxLength={600}
                       disabled={busy()}
                       value={whatDraft()}
                       onInput={(e) => setWhatDraft(e.currentTarget.value)}
                       onBlur={commitWhat}
                       onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          e.preventDefault()
-                          setWhatDraft(step().what)
-                          e.currentTarget.blur()
-                        } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                          e.preventDefault()
-                          e.currentTarget.blur()
-                        }
+                        // (One run of words: Enter has no line to make in it, and saves.)
+                        if (e.isComposing || (e.key !== "Escape" && e.key !== "Enter")) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        if (e.key === "Escape") setWhatDraft(saidOf(step()))
+                        focusCard(step().id)
                       }}
                     />
 
@@ -1081,169 +1239,79 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
               </Show>
 
               <div class="flow-bar">
-                <form class="flow-ask" onSubmit={onSendAsk}>
-                  <input
-                    class="flow-ask-input"
-                    type="text"
-                    placeholder="Ask for a change to this map"
-                    aria-label="Ask for a change to this map"
+                <textarea
+                  class="flow-ask thin-scroll"
+                  rows={1}
+                  placeholder={f().mode === "new" && f().questions.length ? "Answer a question, or ask for a change" : "Ask for a change to this map"}
+                  aria-label="Ask for a change to this map"
+                  value={askDraft()}
+                  onInput={(e) => setAskDraft(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    // As in the message box (composer.tsx): Enter sends, shift+Enter is a new line.
+                    if (e.isComposing || e.key !== "Enter" || e.shiftKey) return
+                    e.preventDefault()
+                    if (!e.repeat) sendAsk()
+                  }}
+                />
+                <button
+                  type="button"
+                  class="icon-btn send"
+                  aria-label="Send"
+                  title={busy() ? "The agent is at work on the map" : `Send (${keys("enter")})`}
+                  disabled={busy() || !askDraft().trim()}
+                  onClick={sendAsk}
+                >
+                  <Icon name="send" />
+                </button>
+                <Show when={fs().changes.length > 0}>
+                  <button
+                    type="button"
+                    class="btn primary flow-build"
                     disabled={busy()}
-                    value={askDraft()}
-                    onInput={(e) => setAskDraft(e.currentTarget.value)}
-                  />
-                  <button
-                    type="submit"
-                    class="icon-btn small flow-ask-send"
-                    aria-label="Send map request"
-                    title="Send"
-                    disabled={busy() || !askDraft().trim()}
+                    aria-haspopup="dialog"
+                    aria-expanded={openPop() === "build"}
+                    popovertarget="flow-build"
                   >
-                    <Icon name="send" />
+                    {`Build (${fs().changes.length})`}
                   </button>
-                </form>
-
-                <div class="flow-actions">
-                  <button
-                    type="button"
-                    class="btn primary flow-pop-trigger"
-                    disabled={busy() || fs().changes.length === 0}
-                    aria-expanded={buildOpen()}
-                    onClick={() => {
-                      setMoreOpen(false)
-                      setConfirmDrop(false)
-                      setBuildOpen(!buildOpen())
-                    }}
-                  >
-                    {fs().changes.length > 0 ? `Build (${fs().changes.length})` : "Build"}
-                  </button>
-
-                  <button
-                    type="button"
-                    class="btn"
-                    disabled={busy() || !!fs().picturing || !canPicture()}
-                    onClick={() => act("takeFlowPictures")}
-                  >
-                    <Show when={fs().picturing} fallback="Take pictures">
-                      {(p) => (
-                        <>
-                          <Icon name="spinner" />
-                          <span>{`Pictures ${p().done}/${p().total}`}</span>
-                        </>
-                      )}
-                    </Show>
-                  </button>
-
-                  <Show when={fs().undo}>
-                    <button
-                      type="button"
-                      class="text-btn"
-                      disabled={busy()}
-                      title={`Take back the last edit (${keys("mod", "Z")})`}
-                      onClick={() => act("undoFlow")}
-                    >
-                      Undo
-                    </button>
+                </Show>
+                <div
+                  id="flow-build"
+                  class="flow-pop flow-pop-build"
+                  ref={buildPop}
+                  popover="auto"
+                  role="dialog"
+                  aria-label="Build these changes?"
+                  onToggle={(e) => toggled("build", e.currentTarget)}
+                  onKeyDown={onPopKey}
+                >
+                  <h3>Build these changes?</h3>
+                  <p class="flow-pop-note">The agent will edit your files to match:</p>
+                  <ul class="flow-pop-list thin-scroll">
+                    <For each={fs().changes}>{(line) => <li>{line}</li>}</For>
+                  </ul>
+                  <Show when={f().questions.length > 0}>
+                    <p class="flow-pop-note">
+                      {f().questions.length === 1 ? "1 question is open." : `${f().questions.length} questions are open.`} The agent will build the map as it is drawn.
+                    </p>
                   </Show>
-
-                  <div class="flow-pop-wrap flow-pop-right">
+                  <div class="flow-pop-actions">
+                    <button type="button" class="btn" onClick={closePopovers}>
+                      Cancel
+                    </button>
                     <button
                       type="button"
-                      class="text-btn flow-pop-trigger"
-                      disabled={busy()}
-                      aria-haspopup="menu"
-                      aria-expanded={moreOpen()}
+                      class="btn primary"
                       onClick={() => {
-                        setBuildOpen(false)
-                        setConfirmDrop(false)
-                        setMoreOpen(!moreOpen())
+                        closePopovers()
+                        focusCard()
+                        act("buildFlow")
                       }}
                     >
-                      More
+                      Build changes
                     </button>
-                    <Show when={moreOpen()}>
-                      <div
-                        class="flow-pop flow-pop-more"
-                        role="menu"
-                      >
-                        <Show
-                          when={confirmDrop()}
-                          fallback={
-                            <>
-                              <button
-                                type="button"
-                                class="flow-pop-item"
-                                role="menuitem"
-                                disabled={!hasMoved()}
-                                onClick={() => {
-                                  closePopovers()
-                                  act("editFlow", { op: "tidy" })
-                                }}
-                              >
-                                Tidy up
-                              </button>
-                              <button
-                                type="button"
-                                class="flow-pop-item bad"
-                                role="menuitem"
-                                onClick={() => setConfirmDrop(true)}
-                              >
-                                Throw away
-                              </button>
-                            </>
-                          }
-                        >
-                          <div class="flow-pop-confirm">
-                            <p>Throw away this map?</p>
-                            <div class="flow-pop-actions">
-                              <button type="button" class="btn" onClick={closePopovers}>
-                                Keep it
-                              </button>
-                              <button
-                                type="button"
-                                class="btn flow-btn-bad"
-                                onClick={() => {
-                                  closePopovers()
-                                  act("dropFlow")
-                                }}
-                              >
-                                Throw away
-                              </button>
-                            </div>
-                          </div>
-                        </Show>
-                      </div>
-                    </Show>
                   </div>
                 </div>
-
-                <Show when={buildOpen()}>
-                  <div
-                    class="flow-pop flow-pop-build"
-                    role="dialog"
-                    aria-label="Confirm build changes"
-                  >
-                    <h3>Build these changes?</h3>
-                    <p class="flow-pop-note">The agent will edit your files to match:</p>
-                    <ul class="flow-pop-list thin-scroll">
-                      <For each={fs().changes}>{(line) => <li>{line}</li>}</For>
-                    </ul>
-                    <div class="flow-pop-actions">
-                      <button type="button" class="btn" onClick={closePopovers}>
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        class="btn primary"
-                        onClick={() => {
-                          closePopovers()
-                          act("buildFlow")
-                        }}
-                      >
-                        Build changes
-                      </button>
-                    </div>
-                  </div>
-                </Show>
               </div>
             </>
           )}

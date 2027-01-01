@@ -100,21 +100,69 @@ async function main() {
   check("a dragged step stays where it is dropped", !!(await of(".at")) && trail.every((x) => Math.abs(x - p.x - 80) < 2), trail.map(Math.round))
 
   // ── Build and More ──
-  await js(`document.querySelector(".flow-actions .btn.primary").focus()`)
-  await js(`document.activeElement.click()`)
-  const opened = await until(`document.querySelector(".flow-pop-build")`)
+  const POP = `document.querySelector(".flow-pop:popover-open")`
+  const focus = () => js<string>(`document.activeElement?.className ?? ""`)
+  await js(`document.querySelector(".flow-step.on .flow-add").click()`)
+  await until(`document.querySelector(".flow-build") && document.querySelector(".flow-rename")`)
+  await wc.insertText("Warn")
+  key("Return")
+  check("a step that says nothing yet has an empty field, not its name again", (await js(`document.querySelector(".flow-what").value`)) === "")
+  await js(`(document.querySelector(".flow-build").focus(), document.activeElement.click())`)
+  await until(POP)
+  check("Build opens with the keyboard on its answer", await until(`document.activeElement.textContent === "Build changes"`))
   key("Escape")
-  check("Escape closes Build from the button that opened it", opened && (await until(`!document.querySelector(".flow-pop-build")`)))
-  await js(`document.querySelector(".flow-actions .btn.primary").click()`)
-  await until(`document.querySelector(".flow-pop-build")`)
+  check("Escape closes it, back on the button that opened it", (await until(`!${POP}`)) && /flow-build/.test(await focus()), await focus())
+  await js(`document.querySelector(".flow-build").click()`)
+  await until(POP)
   p = await at(`${card} h2`)
   mouse("mouseDown", p.x, p.y)
   mouse("mouseUp", p.x, p.y)
-  check("…and so does a press on a step", await until(`!document.querySelector(".flow-pop-build")`))
+  check("…and so does a press on a step", await until(`!${POP}`))
+  await js(`document.querySelector(".flow-more").click()`)
+  await until(POP)
+  await js(`document.querySelector(".flow-pop-item.bad").click()`)
+  await until(`document.querySelector(".flow-pop-confirm")`)
+  await js(`document.querySelector(".flow-pop-confirm .flow-btn-bad").click()`)
+  // Caught 2027-01-01: the second click of a double-click on "Throw away" was the yes to it.
+  check("a double-click on Throw away throws nothing away", (await count()) > 5 && (await js(`document.activeElement.textContent`)) === "Keep it")
+  await sleep(520)
+  key("Escape")
+  await until(`!${POP}`)
+
+  // ── what had the keyboard goes away ──
+  await js(`${ON}.focus()`)
+  const n = await count()
+  key("Delete")
+  await until(`document.querySelectorAll(".flow-step").length === ${n - 1}`)
+  await sleep(80)
+  check("after Delete the keyboard is on the step now selected", await js(`document.activeElement === ${ON}`), await focus())
+  key("z", ["control"])
+  await until(`document.querySelectorAll(".flow-step").length === ${n}`)
+  key("z", ["control", "shift"])
+  check("mod+shift+Z takes it out again", await until(`document.querySelectorAll(".flow-step").length === ${n - 1}`))
+
+  // ── going through the steps ──
+  await js(`${ON}.focus()`)
+  const from = await js<string>(`${ON}.dataset.id`)
+  key("Down")
+  key("Down")
+  await sleep(40)
+  const gone = await js<[string, string | undefined]>(`[${ON}.dataset.id, window.__mock.state.flow.shown?.step]`)
+  check("arrows choose at once, and send the page nowhere on the way", gone[0] !== from && gone[1] !== gone[0], [from, ...gone])
+  check("…and then to the one stopped at", await until(`window.__mock.state.flow.shown?.step === ${ON}.dataset.id`))
 
   // ── words that could not be sent ──
-  await js(`(() => { const t = document.querySelector(".flow-ask-input"); t.focus(); t.value = "ask me first"; t.dispatchEvent(new Event("input", { bubbles: true })); window.__mock.failing = "sendFlow"; document.querySelector(".flow-ask-send").click() })()`)
-  check("a message that was not sent is back in its field, and why is said", (await until(`document.querySelector(".flow-ask-input").value === "ask me first"`)) && (await until(`/could not be sent/.test(document.body.textContent)`)))
+  await js(`(() => { const t = document.querySelector(".flow-ask"); t.focus(); t.value = "ask me first"; t.dispatchEvent(new Event("input", { bubbles: true })); window.__mock.failing = "sendFlow"; document.querySelector(".flow-bar .send").click() })()`)
+  check("a message that was not sent is back in its field, and why is said", (await until(`document.querySelector(".flow-ask").value === "ask me first"`)) && (await until(`/could not be sent/.test(document.body.textContent)`)))
+
+  await js(`window.__mock.failing = undefined; document.querySelector(".flow-ask").focus()`)
+  key("Return")
+  await until(`document.querySelector(".flow-strip .stop-btn")`)
+  await js(`(() => { const t = document.querySelector(".flow-ask"); t.value = "and then"; t.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+  check("while the agent works the next words can be written, and not sent", (await focus()).includes("flow-ask") && (await js(`document.querySelector(".flow-bar .send").disabled`)))
+  const tops = await js<number>(`document.querySelector(".flow-room").getBoundingClientRect().height`)
+  await js(`document.querySelector(".flow-strip .stop-btn").click()`)
+  check("Stop is on the map, and the map keeps its size as the work ends", (await until(`!document.querySelector(".flow-strip")`)) && (await js(`document.querySelector(".flow-room").getBoundingClientRect().height`)) === tops)
 
   // ── from the map to the chat ──
   for (let i = 0; i < 4; i++) {

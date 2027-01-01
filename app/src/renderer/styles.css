@@ -376,6 +376,9 @@ pre,
 .wait-cancel,
 .pick,
 .meter,
+.panel-tab,
+.flow-chip,
+.flow-pop-item,
 summary.tool-row,
 .thinking > summary {
   transition:
@@ -2661,7 +2664,6 @@ button.note-group-name:hover {
   font-size: var(--text-control);
   color: var(--muted);
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .panel-tab:not([aria-selected="true"]):hover {
@@ -2673,7 +2675,6 @@ button.note-group-name:hover {
   background: var(--background);
   color: var(--foreground);
   font-weight: var(--weight-strong);
-  cursor: default;
 }
 
 .panel-tab.alert {

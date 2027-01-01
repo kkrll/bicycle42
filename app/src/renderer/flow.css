@@ -69,68 +69,110 @@
 
 .flow-head {
   flex: none;
-  padding: 8px 12px;
+  padding: 6px 12px 8px;
   border-bottom: 1px solid var(--rule);
   display: grid;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.flow-head-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  /* (The last button's words end where the text under them does, not its box.) */
+  margin-right: -6px;
 }
 
 .flow-head h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
 }
 
-.flow-summary {
-  color: var(--muted);
-  max-width: 72ch;
-  user-select: text;
-}
-
-.flow-notes {
-  margin-top: 2px;
-}
-
 .flow-notes summary {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  cursor: pointer;
+  max-width: 100%;
   color: var(--foreground);
   list-style: none;
+}
+
+/* (The caret's box has room around its line: out to the edge the title starts at.) */
+.flow-notes summary > .caret {
+  flex: none;
+  margin-left: -4px;
 }
 
 .flow-notes summary::-webkit-details-marker {
   display: none;
 }
 
+/* One line of what the flow is about; all of it when opened. */
+.flow-about summary {
+  color: var(--muted);
+}
+
+.flow-about:not([open]) summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-about[open] summary > span {
+  max-width: 76ch;
+}
+
 .flow-notes ul {
-  margin-top: 6px;
-  padding: 2px 0 2px 18px;
+  margin: 2px 0 2px 16px;
+  padding-left: 14px;
   list-style: disc;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   max-width: 76ch;
-  max-height: 150px;
+  max-height: 132px;
   overflow-y: auto;
   color: var(--muted);
   user-select: text;
 }
 
-/* ── work / error strip over the canvas ─────────────────────────────────────────────────────── */
+/* ── over the map: what the agent is at, or how it ended ────────────────────────────────────── */
 
-.flow-status {
-  flex: none;
+/* (Laid over it: the steps stay where they are as it comes and goes.) */
+.flow-strip {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 50%;
+  translate: -50%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--muted);
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  min-height: 36px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--background-05);
+  border-radius: 8px;
+  background: var(--background);
+  cursor: default;
 }
 
-.flow-status.bad {
+.flow-strip > span {
+  min-width: 0;
+  margin-right: 6px;
+  user-select: text;
+}
+
+.flow-strip.bad {
   color: var(--ink-bad);
 }
 
@@ -144,7 +186,7 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
-  background: var(--background);
+  background: var(--surface);
 }
 
 .flow-room.pan {
@@ -206,29 +248,32 @@ svg.flow-lines path.head.hot {
 
 /* ── step cards ─────────────────────────────────────────────────────────────────────────────── */
 
+/* Paper on the map's surface, as the board's frames are (board.css). */
 .flow-step {
   position: absolute;
   left: 0;
   top: 0;
   width: 232px;
   border-radius: 8px;
-  background: var(--card);
+  background: var(--background);
+  box-shadow: 0 0 0 1px var(--background-05);
   cursor: pointer;
   user-select: none;
-  --hover-fill: var(--card-hover);
 }
 
+.flow-step.choice,
 .flow-step:hover {
-  background: var(--card-hover);
+  box-shadow: 0 0 0 1px var(--flow-line);
 }
 
+.flow-step.end {
+  border-radius: 18px;
+}
+
+/* (Its word says it is new or changed. The accent is the selected step's.) */
 .flow-step.new {
-  outline: 1.5px dashed var(--accent);
-  outline-offset: 0;
-}
-
-.flow-step.changed {
-  outline: 1px solid var(--accent);
+  box-shadow: none;
+  outline: 1.5px dashed var(--flow-line);
   outline-offset: 0;
 }
 
@@ -237,25 +282,13 @@ svg.flow-lines path.head.hot {
   outline-offset: 2px;
 }
 
-.flow-step.end {
-  border-radius: 18px;
+/* The keys go to it, as against to the page or a field. */
+.flow-step.on:focus-visible {
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
-.flow-step.system,
-.flow-step.choice,
-.flow-step.end {
-  background: var(--background);
-  border: 1px solid var(--rule);
-}
-
-.flow-step.choice {
-  border-color: var(--flow-line);
-}
-
-.flow-step.system:hover,
-.flow-step.choice:hover,
-.flow-step.end:hover {
-  background: var(--card);
+.flow-step:active {
+  cursor: grabbing;
 }
 
 /* ── card picture and sketch ────────────────────────────────────────────────────────────────── */
@@ -270,7 +303,13 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-pic.empty {
-  border: 1px dashed var(--rule);
+  border: 1px dashed var(--background-05);
+}
+
+/* A drawn screen shows all of its parts. */
+.flow-pic.drawn {
+  height: auto;
+  min-height: 145px;
 }
 
 .flow-pic img {
@@ -310,7 +349,7 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-sk {
-  background: var(--background);
+  background: var(--surface);
   color: var(--foreground);
   padding: 8px;
   display: grid;
@@ -320,28 +359,16 @@ svg.flow-lines path.head.hot {
   line-height: 1.3;
 }
 
-.flow-pic > .flow-sk {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-
 .flow-pic > .flow-sk.overlay {
-  left: auto;
+  position: absolute;
+  overflow: hidden;
   right: 6px;
   top: 28%;
   bottom: -12px;
   width: 64%;
   border-radius: 6px;
-  border: 1px dashed var(--accent);
-}
-
-.flow-sk.large {
-  border-radius: 8px;
-  border: 1px dashed var(--accent);
-  padding: 8px 10px;
-  gap: 4px;
-  background: var(--surface);
+  border: 1px dashed var(--flow-line);
+  background: var(--background);
 }
 
 .flow-sk-head {
@@ -360,15 +387,15 @@ svg.flow-lines path.head.hot {
   white-space: nowrap;
 }
 
+/* (A drawing of a button: the window's own one to press is Build.) */
 .flow-sk-btn.primary {
-  background: var(--foreground);
-  color: var(--background);
-  border-color: var(--foreground);
+  background: var(--on);
+  border-color: transparent;
 }
 
 .flow-sk-field {
   padding: 2px 7px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--background-05);
   border-radius: 5px;
   color: var(--muted);
 }
@@ -434,7 +461,7 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-chips {
-  padding: 0 6px 6px;
+  padding: 0 4px 6px;
   display: grid;
   gap: 2px;
 }
@@ -444,12 +471,11 @@ svg.flow-lines path.head.hot {
   border-radius: 4px;
   color: var(--muted);
   text-align: left;
-  cursor: pointer;
 }
 
 .flow-chip:hover,
 .flow-chip:focus-visible {
-  background: var(--background);
+  background: var(--hover-fill);
   color: var(--foreground);
 }
 
@@ -467,7 +493,18 @@ svg.flow-lines path.head.hot {
   place-items: center;
   opacity: 0;
   z-index: 2;
-  cursor: pointer;
+  transition: scale var(--duration-micro) var(--ease-micro);
+}
+
+/* (A wider place to press than the dot shows.) */
+.flow-add::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.flow-add:active {
+  scale: var(--press-scale);
 }
 
 .flow-step:hover .flow-add,
@@ -478,52 +515,47 @@ svg.flow-lines path.head.hot {
 
 /* ── zoom controls ──────────────────────────────────────────────────────────────────────────── */
 
-.flow-zoom {
+.flow-over {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  z-index: 3;
+  inset: auto 8px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.flow-over > * {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.flow-zoom {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--background-05);
   border-radius: 8px;
-  background: var(--card);
-}
-
-.flow-zoom button {
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: var(--text-control);
-  cursor: pointer;
-}
-
-.flow-zoom button:hover {
-  background: var(--card-hover);
-}
-
-/* ── foot: selected step inspector ──────────────────────────────────────────────────────────── */
-
-.flow-foot {
-  flex: none;
-  max-height: 36%;
-  overflow-y: auto;
-  border-top: 1px solid var(--rule);
-  padding: 8px 12px;
-  display: grid;
-  gap: 6px;
   background: var(--background);
 }
 
+.flow-zoom > * {
+  color: var(--foreground);
+}
+
+/* The page waits for a word of the reviewer's: over the map's foot, by what it is about. */
 .flow-walk {
+  align-self: stretch;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--surface);
+  gap: 4px 12px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--background-05);
+  border-radius: 8px;
+  background: var(--background);
 }
 
 .flow-walk-text {
@@ -531,11 +563,13 @@ svg.flow-lines path.head.hot {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  min-height: 28px;
   flex: 1 1 180px;
+  user-select: text;
 }
 
-.flow-walk.stopped .flow-walk-text > .icon,
-.flow-walk.lost .flow-walk-text > .icon {
+.flow-walk-text > .icon {
+  flex: none;
   color: var(--ink-bad);
 }
 
@@ -544,6 +578,25 @@ svg.flow-lines path.head.hot {
   align-items: center;
   gap: 6px;
   flex: none;
+  margin-left: auto;
+}
+
+/* ── foot: selected step inspector ──────────────────────────────────────────────────────────── */
+
+/* One height for every step, so the map keeps its place from step to step. */
+.flow-foot {
+  flex: none;
+  height: 146px;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  padding: 6px 12px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 6px;
+  background: var(--card);
+  --hover-fill: var(--card-hover);
 }
 
 .flow-foot-head {
@@ -571,28 +624,46 @@ svg.flow-lines path.head.hot {
   white-space: nowrap;
 }
 
+.flow-foot-going {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.flow-foot-head {
+  min-height: 24px;
+}
+
 .flow-foot-remove {
-  margin-left: auto;
+  margin: 0 -4px 0 auto;
   color: var(--muted);
 }
 
 .flow-what {
   width: 100%;
   field-sizing: content;
-  min-height: 34px;
-  max-height: 96px;
-  overflow-y: auto;
+  min-height: 32px;
+  overflow: hidden;
   padding: 5px 8px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--background-05);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--background);
   font-size: var(--text-ui);
   line-height: var(--text-ui--line-height);
   resize: none;
   user-select: text;
 }
 
-.flow-what:focus-visible {
+.flow-what::placeholder,
+.flow-ask::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.flow-what:focus-visible,
+.flow-ask:focus-visible {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
   outline-offset: 0;
@@ -619,9 +690,8 @@ svg.flow-lines path.head.hot {
 
 .flow-code-list {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 2px 16px;
 }
 
 .flow-code-link {
@@ -648,91 +718,84 @@ svg.flow-lines path.head.hot {
 /* ── bottom bar: ask input and action buttons ───────────────────────────────────────────────── */
 
 .flow-bar {
-  position: relative;
   flex: none;
   border-top: 1px solid var(--rule);
-  padding: 6px 10px;
-  display: grid;
+  padding: 6px 8px;
+  display: flex;
+  align-items: flex-end;
   gap: 6px;
   background: var(--card);
   --hover-fill: var(--card-hover);
 }
 
-.flow-ask {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.flow-bar > .icon-btn,
+.flow-bar > .btn {
+  flex: none;
+  margin-bottom: 2px;
 }
 
-.flow-ask-input {
+.flow-ask {
   flex: 1;
   min-width: 0;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--rule);
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 116px;
+  overflow-y: auto;
+  padding: 5px 8px;
+  border: 1px solid var(--background-05);
   border-radius: var(--radius);
   background: var(--background);
   font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  resize: none;
   user-select: text;
 }
 
-.flow-ask-input:focus-visible {
-  border-color: var(--accent);
-  outline: 1px solid var(--accent);
-  outline-offset: 0;
+.flow-build {
+  anchor-name: --flow-build;
 }
 
-.flow-ask-input::placeholder {
-  color: var(--muted);
-  opacity: 1;
+.flow-more {
+  anchor-name: --flow-more;
 }
 
-.flow-ask-input:disabled {
-  color: var(--muted);
-}
-
-.flow-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.flow-pop-wrap {
-  position: relative;
-}
-
-.flow-pop-right {
-  margin-left: auto;
-}
-
+/* (Over everything, as the message box's own lists are: chat.css, .model-pop.) */
 .flow-pop {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  z-index: 4;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   border: 1px solid var(--background-05);
   border-radius: 8px;
   background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
   padding: 10px 12px;
-  display: grid;
   gap: 8px;
   --hover-fill: var(--surface-strong);
+}
+
+.flow-pop:popover-open {
+  display: grid;
   animation: pop-in var(--duration-enter) var(--ease-entrance);
 }
 
 .flow-pop-build {
-  left: 10px;
-  right: 10px;
-  max-width: 400px;
-  transform-origin: bottom left;
+  position-anchor: --flow-build;
+  right: anchor(right);
+  bottom: calc(anchor(top) + 8px);
+  width: min(400px, 90vw);
+  transform-origin: bottom right;
 }
 
 .flow-pop-more {
-  right: 0;
+  position-anchor: --flow-more;
+  right: anchor(right);
+  top: calc(anchor(bottom) + 4px);
   min-width: 170px;
   padding: 4px;
   gap: 2px;
-  transform-origin: bottom right;
+  transform-origin: top right;
 }
 
 .flow-pop h3 {
@@ -767,11 +830,10 @@ svg.flow-lines path.head.hot {
   border-radius: var(--radius);
   text-align: left;
   font-size: var(--text-control);
-  cursor: pointer;
 }
 
 .flow-pop-item:not(:disabled):hover {
-  background: var(--surface-strong);
+  background: var(--hover-fill);
 }
 
 .flow-pop-item:disabled {

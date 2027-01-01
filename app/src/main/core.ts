@@ -1539,6 +1539,7 @@ export function createCore(host: Host): Core {
       return (await b.waiting(id)).includes(message) || !!(await b.session(id))?.busy
     },
     cancel: ({ session: id, message }) => need().cancelQueued(id, message),
+    halt: ({ session: id, message }) => need().stop(id, message),
     resume: ({ session: id }) => need().resume(id),
     onChange: () => (roomForFlow(), push()),
     log,
@@ -3310,6 +3311,8 @@ export function createCore(host: Host): Core {
     sendFlow: (text) => flows.send(typeof text === "string" ? text : ""),
     editFlow: (edit) => flows.edit(edit),
     undoFlow: () => flows.undo(),
+    redoFlow: () => flows.redo(),
+    stopFlow: () => flows.halt(),
     showFlowStep: (step, press) => flows.showStep(step, press === true),
     takeFlowPictures: () => flows.takePictures(),
     useFlowPage: (step) => flows.usePage(step),

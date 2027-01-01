@@ -213,11 +213,13 @@ const KEY_PATHS: Record<string, { d: string; name: string }> = {
   "↵": { name: "Return", d: "M20 5v6a4 4 0 0 1-4 4H4M8.5 10.5L4 15l4.5 4.5" },
   "↑": { name: "Up", d: "M12 19V5M6 11l6-6 6 6" }, // kkrll-ignore: the key's name in this table; Kbd draws it as the path beside it, not as type
   "↓": { name: "Down", d: "M12 5v14M6 13l6 6 6-6" }, // kkrll-ignore: the key's name in this table; Kbd draws it as the path beside it, not as type
+  "←": { name: "Left", d: "M19 12H5M11 6l-6 6 6 6" }, // kkrll-ignore: the key's name in this table; Kbd draws it as the path beside it, not as type
+  "→": { name: "Right", d: "M5 12h14M13 6l6 6-6 6" }, // kkrll-ignore: the key's name in this table; Kbd draws it as the path beside it, not as type
 }
 
 /** A key or a chord, "⌘⇧M" or "Ctrl+Enter": symbols drawn, everything else as type. */
 export function Kbd(props: { keys: string }): JSX.Element {
-  const parts = () => props.keys.split(/([⌘⇧⌥↵↑↓])/).filter(Boolean)
+  const parts = () => props.keys.split(/([⌘⇧⌥↵↑↓←→])/).filter(Boolean)
   return (
     <kbd>
       <For each={parts()}>

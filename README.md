@@ -434,6 +434,15 @@ has the keyboard, `←` `→` (and `Home`, `End`) go along it.
 | `shift+1` / `shift+0` | Fit everything / 100% |
 | double-click a frame | Zoom to it |
 
+| Flow (`/flow`'s map) | |
+|---|---|
+| `↑` `↓` `←` `→` | The step before, after, or on a branch; the page goes to the one you stop at |
+| `Enter` | Bring the page to the step again |
+| `F2`, or double-click | Rename the step |
+| `Delete` | Take the step out. A branch only it led to goes on from the step before it |
+| `mod+Z` / `mod+shift+Z` | Undo / redo: your edits, and the map the agent last changed. A build starts afresh |
+| drag / wheel, pinch or `mod`+wheel | Pan, or move a step / pan, zoom about the pointer |
+
 | Annotate mode | |
 |---|---|
 | click / `shift`+click / drag | Select an element / add one / select an area |

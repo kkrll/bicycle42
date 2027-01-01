@@ -56,7 +56,10 @@ test("a step added goes on the path it follows; one removed closes the path behi
   assert.deepEqual(ids(added), ["room", "new-1", "menu", "offline", "gone"])
   assert.deepEqual(links(added), ["room>new-1", "menu>offline", "menu>gone", "new-1>menu"])
   const cut = editFlow(flow(), { op: "remove", step: "menu" })
-  assert.deepEqual(links(cut), ["room>gone"])
+  // Caught 2027-01-01: its branch was left with nothing leading to it, drawn beside the first step.
+  assert.deepEqual(links(cut), ["room>gone", "room>offline"])
+  const first = editFlow(flow(), { op: "remove", step: "room" })
+  assert.deepEqual(links(first), ["menu>offline", "menu>gone"])
   const last = editFlow(editFlow(cut, { op: "remove", step: "gone" }), { op: "remove", step: "offline" })
   assert.throws(() => editFlow(last, { op: "remove", step: "room" }), /at least one step/)
 })
