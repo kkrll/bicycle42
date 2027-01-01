@@ -767,6 +767,7 @@ export function createFlows(deps: FlowsDeps): Flows {
     const origin = originOf(p?.state().url ?? "")
     if (!p || !origin || p.state().error) throw new Error("Open the page that is the step first.")
     if (await midNote(p)) throw new Error(MID_NOTE)
+    const { stop: waits } = held
     const r = begin(place, held, origin)
     r.home = true
     onChange()
@@ -775,6 +776,10 @@ export function createFlows(deps: FlowsDeps): Flows {
     const taken = await takePicture(r, step, look)
     if (run !== r) return
     finish(r)
+    // (Their word that this is the step: there is no click to approve any more. Without the
+    // picture all is as it was.)
+    if (!taken) held.stop = waits
+    else if (held.shown?.step === step.id) (held.shown = { step: step.id, state: "there" }), onChange()
     if (!taken) throw new Error("The page could not be pictured. Try again once it has loaded.")
   }
 

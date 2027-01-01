@@ -1,0 +1,154 @@
+// The flow's map in the built window (flow.tsx), against the mock (mock.ts), in real Electron,
+// headless: pressed, dragged and typed as a reviewer does. The mock answers as main does, a
+// command's reply first and then the state it made, which is where most of these were caught.
+//
+//   node scripts/build.mjs --tests
+//   node_modules/.bin/electron --ozone-platform=headless --disable-gpu dist/test/flow-window.e2e.cjs
+import { app, BrowserWindow } from "electron"
+import path from "node:path"
+
+const results: boolean[] = []
+const check = (name: string, ok: boolean, detail: unknown = "") => {
+  results.push(ok)
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail === "" ? "" : `  (${JSON.stringify(detail)})`}`)
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function main() {
+  const win = new BrowserWindow({ width: 1440, height: 900, show: false, webPreferences: { offscreen: true } })
+  win.setContentSize(1440, 900)
+  const wc = win.webContents
+  const errors: string[] = []
+  wc.on("console-message", (e) => e.level === "error" && errors.push(e.message))
+  const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code)
+  const open = async () => {
+    await wc.session.clearStorageData({ storages: ["localstorage"] })
+    await wc.loadFile(path.join(__dirname, "../renderer/index.html"), { search: "mock=flow" })
+    await until(`document.querySelectorAll(".flow-step").length > 5`)
+    await sleep(250)
+  }
+  const until = async (code: string, ms = 2500) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(25)) if (await js(`!!(${code})`)) return true
+    return false
+  }
+  const key = (keyCode: string, modifiers: ("control" | "shift" | "isautorepeat")[] = []) => {
+    wc.sendInputEvent({ type: "keyDown", keyCode, modifiers })
+    wc.sendInputEvent({ type: "keyUp", keyCode, modifiers })
+  }
+  const mouse = (type: "mouseDown" | "mouseMove" | "mouseUp", x: number, y: number) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1, ...(type === "mouseMove" ? { modifiers: ["leftbuttondown"] } : {}) })
+  const at = (sel: string) => js<{ x: number; y: number }>(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  const count = () => js<number>(`document.querySelectorAll(".flow-step").length`)
+  const ON = `document.querySelector(".flow-step.on")`
+  const foot = () => js<string>(`document.querySelector(".flow-foot h2").textContent`)
+  const mockFlow = <T>(read: string) => js<T>(`(() => { const f = window.__mock.state.flow; return ${read} })()`)
+
+  await wc.loadURL("about:blank")
+  wc.debugger.attach()
+  await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
+
+  // ── a step made by hand ──
+  await open()
+  const before = await count()
+  await js(`document.querySelector(".flow-step.on .flow-add").click()`)
+  await until(`document.querySelector(".flow-rename")`)
+  await sleep(120)
+  // Caught 2027-01-01: the reply came before the step, and the selection went back to another one.
+  check("a step that is added is the one selected, its name ready to be typed", (await count()) === before + 1 && (await foot()) === "New step" && (await js(`document.activeElement.className`)) === "flow-rename", await foot())
+  await wc.insertText("Confirm email")
+  key("Return")
+  await until(`document.querySelector(".flow-foot h2").textContent === "Confirm email"`)
+  const changes = await mockFlow<string[]>("f.changes")
+  check("…named, Build is not told “New step” of it", changes.some((c) => c.includes("Confirm email")) && !changes.some((c) => c.includes("New step")), changes)
+  check("…and the step keeps its outline", await js(`!!${ON}`))
+
+  // ── keys on a card ──
+  const steps = await count()
+  await js(`${ON}.focus()`)
+  key("Delete")
+  await until(`document.querySelectorAll(".flow-step").length === ${steps - 1}`)
+  await sleep(60)
+  for (let i = 0; i < 3; i++) key("Delete", ["isautorepeat"])
+  await sleep(120)
+  check("Delete held down takes out one step", (await count()) === steps - 1, [steps, await count()])
+  const all = await js<[number, number]>(`[document.querySelectorAll(".flow-step button").length, document.querySelectorAll(".flow-step button[tabindex='0']").length]`)
+  check("Tab goes through the selected step's buttons only", all[1] < all[0] && all[1] === (await js(`${ON}.querySelectorAll("button").length`)), all)
+  await js(`${ON}.focus()`)
+  await js(`window.dispatchEvent(Object.assign(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true }), {})) `)
+  await until(`document.querySelectorAll(".flow-step").length === ${steps}`)
+  check("mod+Z takes the edit back", (await count()) === steps)
+
+  // ── a click on a map that is zoomed out, and a drag ──
+  for (let i = 0; i < 6; i++) await js(`document.querySelector(".flow-zoom button").click()`)
+  await sleep(350)
+  const id = await js<string>(`[...document.querySelectorAll(".flow-step")].find((e) => !e.classList.contains("on") && e.getBoundingClientRect().top > document.querySelector(".flow-room").getBoundingClientRect().top + 5).dataset.id`)
+  const card = `.flow-step[data-id="${id}"]`
+  let p = await at(`${card} h2`)
+  mouse("mouseDown", p.x, p.y)
+  mouse("mouseMove", p.x + 2, p.y + 1)
+  mouse("mouseUp", p.x + 2, p.y + 1)
+  await until(`document.querySelector(${JSON.stringify(card)}).classList.contains("on")`)
+  const of = (read: string) => mockFlow<unknown>(`f.flow.steps.find((s) => s.id === ${JSON.stringify(id)})${read}`)
+  check("a click with a shake of the hand is a click, however far out the map is", (await js<boolean>(`document.querySelector(${JSON.stringify(card)}).classList.contains("on")`)) && !(await of(".at")), await of(".at"))
+  p = await at(`${card} h2`)
+  mouse("mouseDown", p.x, p.y)
+  for (let i = 1; i <= 8; i++) (mouse("mouseMove", p.x + i * 10, p.y), await sleep(16))
+  mouse("mouseUp", p.x + 80, p.y)
+  const trail: number[] = []
+  for (let i = 0; i < 12; i++) (trail.push((await at(`${card} h2`)).x), await sleep(30))
+  check("a dragged step stays where it is dropped", !!(await of(".at")) && trail.every((x) => Math.abs(x - p.x - 80) < 2), trail.map(Math.round))
+
+  // ── Build and More ──
+  await js(`document.querySelector(".flow-actions .btn.primary").focus()`)
+  await js(`document.activeElement.click()`)
+  const opened = await until(`document.querySelector(".flow-pop-build")`)
+  key("Escape")
+  check("Escape closes Build from the button that opened it", opened && (await until(`!document.querySelector(".flow-pop-build")`)))
+  await js(`document.querySelector(".flow-actions .btn.primary").click()`)
+  await until(`document.querySelector(".flow-pop-build")`)
+  p = await at(`${card} h2`)
+  mouse("mouseDown", p.x, p.y)
+  mouse("mouseUp", p.x, p.y)
+  check("…and so does a press on a step", await until(`!document.querySelector(".flow-pop-build")`))
+
+  // ── words that could not be sent ──
+  await js(`(() => { const t = document.querySelector(".flow-ask-input"); t.focus(); t.value = "ask me first"; t.dispatchEvent(new Event("input", { bubbles: true })); window.__mock.failing = "sendFlow"; document.querySelector(".flow-ask-send").click() })()`)
+  check("a message that was not sent is back in its field, and why is said", (await until(`document.querySelector(".flow-ask-input").value === "ask me first"`)) && (await until(`/could not be sent/.test(document.body.textContent)`)))
+
+  // ── from the map to the chat ──
+  for (let i = 0; i < 4; i++) {
+    await open()
+    await js(`${ON}.focus()`)
+    key("k", ["control"])
+    if (!(await until(`document.activeElement?.matches(".composer textarea")`))) {
+      check("mod+K: the message box has the cursor", false, await js(`document.activeElement?.className`))
+      break
+    }
+    if (i === 3) check("mod+K: the message box has the cursor, each time", true)
+  }
+  await open()
+  key("K", ["control", "shift"])
+  check("mod+shift+K: the conversations, on screen", await until(`document.querySelector(".convo > .menu")?.checkVisibility()`))
+
+  // ── mod+Z with the panel put away ──
+  await open()
+  await js(`document.querySelector(".flow-step.on .flow-add").click()`)
+  await until(`window.__mock.state.flow.undo && document.querySelector(".flow-rename")`)
+  key("Escape")
+  await until(`!document.querySelector(".flow-rename")`)
+  await js(`window.__mock.shortcut("toggle-panel")`)
+  check("(the panel is put away)", await until(`!document.querySelector(".flow").checkVisibility()`))
+  await js(`document.activeElement?.blur()`)
+  key("z", ["control"])
+  await sleep(150)
+  check("mod+Z takes back no edit of a map that is not on screen", (await mockFlow("f.undo")) === true)
+
+  check("nothing went wrong in the window", errors.length === 0, errors)
+  const bad = results.filter((ok) => !ok).length
+  console.log(bad ? `${bad} of ${results.length} checks failed` : `all ${results.length} checks passed`)
+  app.exit(bad ? 1 : 0)
+}
+
+app.whenReady().then(main).catch((err) => {
+  console.error(err)
+  app.exit(1)
+})

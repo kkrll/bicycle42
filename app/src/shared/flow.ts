@@ -229,7 +229,7 @@ export function editFlow(flow: Flow, edit: FlowEdit): Flow {
   switch (edit?.op) {
     case "title": {
       const title = words(edit.title, 80)
-      return title ? change(edit.step, (s) => (s.title === title ? s : { ...s, title })) : flow
+      return title ? change(edit.step, (s) => (s.title === title ? s : { ...s, title, ...(s.what === s.title ? { what: title } : {}) })) : flow
     }
     case "what": {
       const what = words(edit.what, 600)

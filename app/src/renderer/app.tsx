@@ -7,7 +7,7 @@
 //   · no page is open yet, or the connect screen is up
 //   · the settings dialog is open
 //   · the panel is being resized (the native view would swallow the drag)
-import { For, Match, Show, Suspense, Switch, batch, createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Suspense, Switch, batch, createEffect, createMemo, createRoot, createSignal, lazy, on, onCleanup, onMount } from "solid-js"
 import { PHONES, phoneOf, type Device, type Rect, type ReviewMode, type Shortcut } from "../shared/types"
 import { isKey } from "../shared/keys"
 import { sizeOf } from "../shared/wire"
@@ -1020,13 +1020,25 @@ export function App() {
   // With the flow open the composer is off screen, so docks keep their own Send.)
   createEffect(() => setPanelUp(panelShown() && !setup() && !flowOpen()))
   const asideShown = () => phone() && !(crowded() && panelOpen())
+  /** The map put away when it is over the chat, and then `go`, once the chat is laid out. (The
+   *  state that closes it comes after the command's reply: that is waited for, not the reply.) */
+  const leaveFlow = (go: () => void) => {
+    if (!flowOpen()) return void requestAnimationFrame(go)
+    act("openFlow", false)
+    createRoot((done) =>
+      createEffect(() => {
+        if (flowOpen()) return
+        done()
+        requestAnimationFrame(go)
+      }),
+    )
+  }
   /** From the top bar's note counts: the panel, open on the notes, at the first one that needs
    *  the reviewer (failed, else working). */
   const showNotes = () => {
     openPanel()
-    if (flowOpen()) act("openFlow", false)
     expandNotes()
-    requestAnimationFrame(() => {
+    leaveFlow(() => {
       const first =
         document.querySelector('.note:has(.note-status[data-status="failed"])') ??
         document.querySelector('.note:has(.note-status[data-status="working"])')
@@ -1172,10 +1184,9 @@ export function App() {
   }
   const focusChat = () => {
     if (!panelOpen()) togglePanel()
-    if (flowOpen()) act("openFlow", false)
     window.focus()
     // The panel may have just been un-hidden; a hidden field cannot take focus until it is laid out.
-    requestAnimationFrame(() => composerEl?.focus())
+    leaveFlow(() => composerEl?.focus())
   }
   // The conversations' list and the new conversation in it put the cursor here too.
   setFocusMessageBox(focusChat)
@@ -1202,7 +1213,7 @@ export function App() {
     openPanel()
     window.focus()
     // (A panel just shown is laid out in the next frame; the list's search takes the keyboard.)
-    requestAnimationFrame(() => setConversationsOpen(true))
+    leaveFlow(() => setConversationsOpen(true))
   }
   /** mod+shift+C: the page's whole address on the clipboard, said for a moment where hints are. */
   const copyUrl = async () => {
@@ -1324,9 +1335,8 @@ export function App() {
     // A pin clicked on the page: its row in the list and its message in the chat come into view.
     const offFocus = b42.onNoteFocus(({ id }) => {
       openPanel()
-      if (flowOpen()) act("openFlow", false)
       expandNotes()
-      setFocusedNote({ id, at: Date.now() })
+      leaveFlow(() => setFocusedNote({ id, at: Date.now() }))
     })
     onCleanup(() => {
       window.removeEventListener("keydown", onKey)

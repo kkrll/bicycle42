@@ -3,7 +3,7 @@
 // cards; step pictures live in a local store here, fetched on demand when `taken` changes.
 import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
-import { FLOW_STEPS_MAX, type FlowPicture, type FlowState, type FlowStep } from "../shared/flow"
+import { FLOW_STEPS_MAX, stopsAt, type FlowPicture, type FlowState, type FlowStep } from "../shared/flow"
 import { clampZoom, fitCamera, zoomAt, type Camera } from "./board-layout"
 import { FLOW_CARD_W, layoutFlow, neighborStep, type Point } from "./flow-layout"
 import { Icon } from "./icons"
@@ -169,7 +169,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   const canRemove = (s: FlowStep) => !busy() && (s.side || mainCount() > 1)
   const canAdd = () => !busy() && (flow()?.steps.length ?? 0) < FLOW_STEPS_MAX
   const hasMoved = createMemo(() => !!flow()?.steps.some((s) => s.at))
-  const hasScreens = createMemo(() => !!flow()?.steps.some((s) => s.kind === "screen" && s.screen))
+  /** There is a screen without a picture that the app can go to by itself (main takes those). */
+  const canPicture = createMemo(() => !!flow()?.steps.some((s) => s.screen && !fs().pictures[s.id] && stopsAt(s.screen) < 0))
 
   // ── pictures (kept local here, never put in AppState) ─────────────────────────────────────────
   const [pics, setPics] = createStore<Record<string, string>>({})
@@ -415,21 +416,29 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   }
   const cancelRename = () => setRenamingId(null)
 
+  /** A step just added, until it is on the map: a command's reply comes before the state it made. */
+  let adding = ""
+  createEffect(() => {
+    const there = flow()?.steps.map((s) => s.id)
+    if (!adding || !there?.includes(adding)) return
+    const id = adding
+    adding = ""
+    setSelectedId(id)
+    setRenamingId(id)
+    setRenameDraft("New step")
+    requestAnimationFrame(() => centerOn(id))
+  })
   const addAfter = (afterId: string) => {
     const f = flow()
     if (!f || !canAdd()) return
     let id = `step-${Date.now().toString(36)}`
     let n = 1
     while (f.steps.some((s) => s.id === id)) id = `step-${Date.now().toString(36)}-${n++}`
-    void b42.invoke("editFlow", { op: "add", after: afterId, id, title: "New step" }).then(
-      () => {
-        setSelectedId(id)
-        setRenamingId(id)
-        setRenameDraft("New step")
-        requestAnimationFrame(() => centerOn(id))
-      },
-      (err) => setNotice(message(err)),
-    )
+    adding = id
+    b42.invoke("editFlow", { op: "add", after: afterId, id, title: "New step" }).catch((err) => {
+      adding = ""
+      setNotice(message(err))
+    })
   }
 
   const removeStep = (s: FlowStep) => {
@@ -458,7 +467,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   const onCardPointerDown = (e: PointerEvent, s: FlowStep) => {
     if (e.button !== 0) return
     if ((e.target as HTMLElement).closest("button, input, textarea")) return
-    e.stopPropagation()
     const card = e.currentTarget as HTMLElement
     const startPos = layout()?.pos[s.id]
     if (!startPos) return
@@ -474,7 +482,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const onMove = (m: PointerEvent) => {
       const dx = (m.clientX - x0) / zoom
       const dy = (m.clientY - y0) / zoom
-      if (!moved && Math.hypot(dx, dy) < 4) return
+      // (By the pointer's own way, however far out the map is zoomed.)
+      if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return
       moved = true
       latest = { x: Math.round(fromX + dx), y: Math.round(fromY + dy) }
       dragQueued = { id: s.id, at: latest }
@@ -491,11 +500,13 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       dragQueued = null
       if (u.type === "pointercancel") return void setDragOverride(null)
       if (!moved) return pick(s.id, false)
-      setDragOverride({ id: s.id, at: latest })
+      const dropped = { id: s.id, at: latest }
+      setDragOverride(dropped)
+      const over = () => void (dragOverride() === dropped && setDragOverride(null))
       void b42
         .invoke("editFlow", { op: "move", step: s.id, at: latest })
-        .catch((err) => setNotice(message(err)))
-        .finally(() => setDragOverride(null))
+        // (The state that has the step there comes a moment after the reply.)
+        .then(() => setTimeout(over, 250), (err) => (over(), setNotice(message(err))))
     }
     card.addEventListener("pointermove", onMove)
     card.addEventListener("pointerup", onUp)
@@ -534,7 +545,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       startRename(s)
       return
     }
-    if ((e.key === "Delete" || e.key === "Backspace") && canRemove(s)) {
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && canRemove(s)) {
       e.preventDefault()
       removeStep(s)
     }
@@ -543,7 +554,10 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   // mod+Z takes the last edit back while the flow pane is visible and no text field has focus.
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (props.hidden || typing(e.target)) return
+      if (e.defaultPrevented || props.hidden || state.board || typing(e.target)) return
+      // (Only the map's own: not under the settings or a hidden panel, nor from a dock's list.)
+      const at = document.activeElement
+      if (!sectionEl?.checkVisibility() || (at && at !== document.body && !sectionEl.contains(at))) return
       const mod = mac() ? e.metaKey : e.ctrlKey
       if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
         if (!busy() && fs().undo) {
@@ -588,7 +602,11 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const text = askDraft().trim()
     if (!text || busy()) return
     setAskDraft("")
-    act("sendFlow", text)
+    b42.invoke("sendFlow", text).catch((err) => {
+      // Not sent: the words are still theirs.
+      if (!askDraft()) setAskDraft(text)
+      setNotice(message(err))
+    })
   }
 
   // Close popovers when work starts or flow switches.
@@ -625,8 +643,10 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     return parts.join(", ")
   }
 
+  let sectionEl: HTMLElement | undefined
   return (
     <section
+      ref={sectionEl}
       class="flow"
       aria-label={flow() ? `Flow: ${flow()!.title}` : "Flow"}
       hidden={props.hidden}
@@ -634,6 +654,13 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
         if ((buildOpen() || moreOpen()) && !(e.target as HTMLElement).closest(".flow-pop, .flow-pop-trigger")) {
           closePopovers()
         }
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !(buildOpen() || moreOpen())) return
+        e.stopPropagation()
+        const from = e.currentTarget.querySelector<HTMLElement>('.flow-pop-trigger[aria-expanded="true"]')
+        closePopovers()
+        from?.focus()
       }}
     >
       <Switch>
@@ -788,8 +815,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                             const chips = () => l().chips[s.id] ?? []
                             return (
                               <article
-                                class={`flow-step ${s.kind} ${s.state}`}
-                                classList={{ on: isOn() }}
+                                class={`flow-step ${s.kind} ${s.state}${isOn() ? " on" : ""}`}
                                 data-id={s.id}
                                 tabindex={isOn() ? 0 : -1}
                                 aria-label={stepAriaLabel(s)}
@@ -827,12 +853,14 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                       class="flow-rename"
                                       type="text"
                                       aria-label="Step title"
+                                      maxLength={80}
                                       value={renameDraft()}
                                       ref={(el) => queueMicrotask(() => (el.focus(), el.select()))}
                                       onInput={(e) => setRenameDraft(e.currentTarget.value)}
                                       onBlur={() => commitRename(s)}
                                       onKeyDown={(e) => {
                                         e.stopPropagation()
+                                        if (e.isComposing) return
                                         if (e.key === "Enter") {
                                           e.preventDefault()
                                           commitRename(s)
@@ -862,6 +890,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                         <button
                                           type="button"
                                           class="flow-chip"
+                                          tabindex={isOn() ? 0 : -1}
                                           onClick={(e) => {
                                             e.stopPropagation()
                                             pick(chip.to, true)
@@ -878,6 +907,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                   <button
                                     type="button"
                                     class="flow-add"
+                                    tabindex={isOn() ? 0 : -1}
                                     title="Add a step after this one"
                                     aria-label={`Add a step after ${s.title}`}
                                     onClick={(e) => {
@@ -999,6 +1029,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                       class="flow-what thin-scroll"
                       rows={1}
                       aria-label="What happens in this step"
+                      maxLength={600}
                       disabled={busy()}
                       value={whatDraft()}
                       onInput={(e) => setWhatDraft(e.currentTarget.value)}
@@ -1089,7 +1120,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                   <button
                     type="button"
                     class="btn"
-                    disabled={busy() || !!fs().picturing || !hasScreens()}
+                    disabled={busy() || !!fs().picturing || !canPicture()}
                     onClick={() => act("takeFlowPictures")}
                   >
                     <Show when={fs().picturing} fallback="Take pictures">
@@ -1133,7 +1164,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                       <div
                         class="flow-pop flow-pop-more"
                         role="menu"
-                        onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), closePopovers())}
                       >
                         <Show
                           when={confirmDrop()}
@@ -1191,7 +1221,6 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                     class="flow-pop flow-pop-build"
                     role="dialog"
                     aria-label="Confirm build changes"
-                    onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), closePopovers())}
                   >
                     <h3>Build these changes?</h3>
                     <p class="flow-pop-note">The agent will edit your files to match:</p>

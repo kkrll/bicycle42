@@ -528,7 +528,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
   const push = () => {
     const pins = document.querySelector<HTMLElement>("[data-pins]")
     if (pins) pins.hidden = !state.review.enabled
-    stateFns.forEach((fn) => fn(structuredClone(state)))
+    // As main does (core.ts push): a command's reply first, then the state it made.
+    setTimeout(() => stateFns.forEach((fn) => fn(structuredClone(state))))
   }
   const emit = (e: ChatEvent) => chatFns.forEach((fn) => fn(e))
   const panelFns = new Set<(m: PanelMessage) => void>()
@@ -1278,6 +1279,8 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     },
     sendFlow(text: string) {
       if (!state.flow || state.flow.work) return
+      // (What a test makes fail: __mock.failing.)
+      if ((window as { __mock?: { failing?: string } }).__mock?.failing === "sendFlow") throw new Error("The message could not be sent.")
       const clean = text.trim()
       if (!clean) return
       state.flow.work = "mapping"
