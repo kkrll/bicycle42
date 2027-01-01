@@ -1,0 +1,1225 @@
+// The flow map (shared/flow.ts, main/flow.ts): an interactive map of a site's process in the
+// left panel. Panning and zooming move one CSS transform on `.flow-plane` without re-rendering
+// cards; step pictures live in a local store here, fetched on demand when `taken` changes.
+import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { createStore } from "solid-js/store"
+import { FLOW_STEPS_MAX, type FlowPicture, type FlowState, type FlowStep } from "../shared/flow"
+import { clampZoom, fitCamera, zoomAt, type Camera } from "./board-layout"
+import { FLOW_CARD_W, layoutFlow, neighborStep, type Point } from "./flow-layout"
+import { Icon } from "./icons"
+import { act, b42, keys, mac, setNotice, message, state } from "./store"
+import "./flow.css"
+
+const PIC_W = 224
+const PIC_H = 145
+
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLInputElement ||
+  t instanceof HTMLSelectElement ||
+  t instanceof HTMLTextAreaElement ||
+  (t instanceof HTMLElement && t.isContentEditable)
+
+/** Renders a step's `sketch` lines ("Heading: …", "Button: …", "Field: …", "Picture: …", …). */
+function FlowSketch(props: { parts: string[]; overlay?: boolean; large?: boolean }) {
+  const rows = createMemo(() => {
+    let firstButton = true
+    return props.parts.map((raw) => {
+      const m = /^([^:]+):\s*(.*)$/.exec(raw)
+      const kind = (m?.[1] ?? "Text").toLowerCase()
+      const text = m?.[2] ?? raw
+      if (kind.includes("heading")) return { role: "heading" as const, text }
+      if (kind.includes("button")) {
+        const primary = firstButton
+        firstButton = false
+        return { role: primary ? ("btn-primary" as const) : ("btn" as const), text }
+      }
+      if (kind.includes("field")) return { role: "field" as const, text }
+      if (kind.includes("picture")) return { role: "picture" as const, text }
+      if (kind.includes("error")) return { role: "error" as const, text }
+      return { role: "text" as const, text }
+    })
+  })
+  return (
+    <div class="flow-sk" classList={{ overlay: !!props.overlay, large: !!props.large }}>
+      <For each={rows()}>
+        {(row) => (
+          <Switch>
+            <Match when={row.role === "heading"}>
+              <span class="flow-sk-head">{row.text}</span>
+            </Match>
+            <Match when={row.role === "btn-primary"}>
+              <span class="flow-sk-btn primary">{row.text}</span>
+            </Match>
+            <Match when={row.role === "btn"}>
+              <span class="flow-sk-btn">{row.text}</span>
+            </Match>
+            <Match when={row.role === "field"}>
+              <span class="flow-sk-field">{row.text}</span>
+            </Match>
+            <Match when={row.role === "picture"}>
+              <span class="flow-sk-pic">{row.text}</span>
+            </Match>
+            <Match when={row.role === "error"}>
+              <span class="flow-sk-err">{row.text}</span>
+            </Match>
+            <Match when={true}>
+              <span class="flow-sk-text">{row.text}</span>
+            </Match>
+          </Switch>
+        )}
+      </For>
+    </div>
+  )
+}
+
+/** A step's thumbnail on its card: cropped around `look` with its outline when reached by clicks
+ *  (or changed), whole page when reached by address alone, sketch for new steps, or a quiet
+ *  placeholder naming what the screen needs before a picture has been taken. */
+function StepPicture(props: { step: FlowStep; meta?: FlowPicture; src?: string }) {
+  const crop = createMemo(() => {
+    const meta = props.meta
+    if (!meta || !props.src) return null
+    const pw = meta.width || 1280
+    const ph = meta.height || 800
+    const r = meta.look
+    const close = !!r && ((props.step.screen?.clicks.length ?? 0) > 0 || props.step.state === "changed")
+    const w = close ? Math.min(pw, Math.max(400, r!.width + 80)) : pw
+    const h = (w * PIC_H) / PIC_W
+    const z = PIC_W / w
+    const x = close ? Math.max(0, Math.min(Math.max(0, pw - w), r!.x + r!.width / 2 - w / 2)) : 0
+    const y = close ? Math.max(0, Math.min(Math.max(0, ph - h), r!.y + r!.height / 2 - h * 0.6)) : 0
+    return {
+      img: { width: `${pw * z}px`, left: `${-x * z}px`, top: `${-y * z}px` },
+      mark:
+        close && r
+          ? {
+              left: `${(r.x - x) * z - 3}px`,
+              top: `${(r.y - y) * z - 3}px`,
+              width: `${r.width * z + 6}px`,
+              height: `${r.height * z + 6}px`,
+            }
+          : null,
+    }
+  })
+
+  return (
+    <div class="flow-pic" classList={{ empty: !crop() && !props.step.sketch.length }}>
+      <Show when={crop()}>
+        {(c) => (
+          <>
+            <img src={props.src!} alt="" draggable={false} style={c().img} />
+            <Show when={c().mark}>{(m) => <span class="flow-mark" style={m()} aria-hidden="true" />}</Show>
+          </>
+        )}
+      </Show>
+      <Show when={props.step.sketch.length > 0}>
+        <FlowSketch parts={props.step.sketch} overlay={!!crop()} />
+      </Show>
+      <Show when={!crop() && !props.step.sketch.length}>
+        <div class="flow-pic-placeholder">
+          <Show
+            when={props.step.state === "new"}
+            fallback={
+              <>
+                <span class="flow-pic-label">{props.step.screen?.needs ? "Needs" : "No picture yet"}</span>
+                <span class="flow-pic-needs">
+                  {props.step.screen?.needs || props.step.screen?.path || "Click to open this screen"}
+                </span>
+              </>
+            }
+          >
+            <span class="flow-pic-label">New screen</span>
+            <span class="flow-pic-needs">Describe it below, or ask the agent to sketch it.</span>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+/** `id`: the flow's id (panel.tsx keys this component on it so a fresh /flow gets a fresh canvas). */
+export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boolean }) {
+  const fs = () => props.flowState
+  const flow = () => fs().flow
+  const work = () => fs().work
+  const busy = () => !!work()
+
+  // ── selection ─────────────────────────────────────────────────────────────────────────────────
+  const [selectedId, setSelectedId] = createSignal(fs().shown?.step ?? flow()?.steps[0]?.id ?? "")
+  createEffect(
+    on(
+      () => fs().shown?.step,
+      (stepId) => {
+        if (stepId && flow()?.steps.some((s) => s.id === stepId)) setSelectedId(stepId)
+      },
+      { defer: true },
+    ),
+  )
+  createEffect(() => {
+    const f = flow()
+    if (!f?.steps.length) return
+    if (!f.steps.some((s) => s.id === selectedId())) setSelectedId(fs().shown?.step ?? f.steps[0]!.id)
+  })
+  const selectedStep = createMemo(() => {
+    const f = flow()
+    if (!f) return undefined
+    return f.steps.find((s) => s.id === selectedId()) ?? f.steps[0]
+  })
+  const mainCount = createMemo(() => flow()?.steps.filter((s) => !s.side).length ?? 0)
+  const canRemove = (s: FlowStep) => !busy() && (s.side || mainCount() > 1)
+  const canAdd = () => !busy() && (flow()?.steps.length ?? 0) < FLOW_STEPS_MAX
+  const hasMoved = createMemo(() => !!flow()?.steps.some((s) => s.at))
+  const hasScreens = createMemo(() => !!flow()?.steps.some((s) => s.kind === "screen" && s.screen))
+
+  // ── pictures (kept local here, never put in AppState) ─────────────────────────────────────────
+  const [pics, setPics] = createStore<Record<string, string>>({})
+  const asked: Record<string, number> = {}
+  createEffect(() => {
+    const map = fs().pictures
+    for (const id of Object.keys(asked)) {
+      if (!(id in map)) {
+        delete asked[id]
+        setPics(id, "")
+      }
+    }
+    for (const [id, meta] of Object.entries(map)) {
+      if (!meta || asked[id] === meta.taken) continue
+      const taken = (asked[id] = meta.taken)
+      void b42.invoke("flowPicture", id).then(
+        (src) => {
+          if (asked[id] === taken) setPics(id, src ?? "")
+        },
+        () => {},
+      )
+    }
+  })
+
+  // ── card height measurement and layout ────────────────────────────────────────────────────────
+  const [heights, setHeights] = createStore<Record<string, number>>({})
+  const cardEls = new Map<string, HTMLElement>()
+  let pendingHeights = new Map<string, number>()
+  let heightFrame = 0
+  const flushHeights = () => {
+    heightFrame = 0
+    if (!pendingHeights.size) return
+    const next = pendingHeights
+    pendingHeights = new Map()
+    batch(() => {
+      for (const [id, h] of next) {
+        if (heights[id] !== h) setHeights(id, h)
+      }
+    })
+  }
+  const cardObserver = new ResizeObserver((entries) => {
+    let changed = false
+    for (const entry of entries) {
+      const el = entry.target as HTMLElement
+      const id = el.dataset.id
+      if (!id) continue
+      const h = Math.round(el.offsetHeight)
+      if (h > 0 && heights[id] !== h && pendingHeights.get(id) !== h) {
+        pendingHeights.set(id, h)
+        changed = true
+      }
+    }
+    if (changed && !heightFrame) heightFrame = requestAnimationFrame(flushHeights)
+  })
+  onCleanup(() => {
+    cardObserver.disconnect()
+    if (heightFrame) cancelAnimationFrame(heightFrame)
+  })
+
+  const [dragOverride, setDragOverride] = createSignal<{ id: string; at: Point } | null>(null)
+  const layout = createMemo(() => {
+    const f = flow()
+    if (!f) return null
+    const d = dragOverride()
+    return layoutFlow(f, heights, d ? { [d.id]: d.at } : undefined)
+  })
+  const titleById = createMemo(() => {
+    const m = new Map<string, string>()
+    for (const s of flow()?.steps ?? []) m.set(s.id, s.title)
+    return m
+  })
+
+  // ── camera (reuses board-layout.ts camera math and rAF batching) ──────────────────────────────
+  let roomEl: HTMLDivElement | undefined
+  const [size, setSize] = createSignal({ width: 0, height: 0 })
+  const [cam, setCam] = createSignal<Camera>({ x: 24, y: 24, zoom: 1 })
+  const [easing, setEasing] = createSignal(false)
+  const [panning, setPanning] = createSignal(false)
+
+  let pendingCam: Camera | null = null
+  let camFrame = 0
+  let roomOrigin: { x: number; y: number } | null = null
+  const cancelPendingCam = () => {
+    if (camFrame) {
+      cancelAnimationFrame(camFrame)
+      camFrame = 0
+    }
+    pendingCam = null
+    roomOrigin = null
+  }
+  const flushCam = () => {
+    camFrame = 0
+    roomOrigin = null
+    if (!pendingCam) return
+    const next = pendingCam
+    pendingCam = null
+    setCam(next)
+  }
+  const commitCam = (next: Camera, ease = false) => {
+    cancelPendingCam()
+    setEasing(ease)
+    setCam(next)
+  }
+  const moveCam = (to: (c: Camera) => Camera) => {
+    userMoved = true
+    if (easing()) setEasing(false)
+    pendingCam = to(pendingCam ?? cam())
+    if (!camFrame) camFrame = requestAnimationFrame(flushCam)
+  }
+  onCleanup(() => cancelPendingCam())
+
+  /** Fits the flow's width at up to 100%, and frames the selected step when it lies below the fold. */
+  const fitInitial = () => {
+    const l = layout()
+    const s = size()
+    if (!l || l.bounds.width <= 0 || s.width <= 0 || s.height <= 0) return
+    const zoom = clampZoom(Math.min(1, (s.width - 48) / l.bounds.width))
+    const x = Math.max(24, (s.width - l.bounds.width * zoom) / 2) - l.bounds.x * zoom
+    let y = 24 - l.bounds.y * zoom
+    const sel = selectedId()
+    const p = sel ? l.pos[sel] : undefined
+    if (p) {
+      const h = l.heights[sel] ?? 120
+      const topOnScreen = p.y * zoom + y
+      const bottomOnScreen = (p.y + h) * zoom + y
+      if (topOnScreen < 16 || bottomOnScreen > s.height - 16) {
+        y = s.height / 2 - (p.y + h / 2) * zoom
+      }
+    }
+    commitCam({ x, y, zoom }, false)
+  }
+  const fitAll = () => {
+    const l = layout()
+    if (!l) return
+    commitCam(fitCamera(l.bounds, size(), 24, 1), true)
+  }
+  const zoomBy = (factor: number) => {
+    const s = size()
+    const cur = pendingCam ?? cam()
+    commitCam(zoomAt(cur, cur.zoom * factor, { x: s.width / 2, y: s.height / 2 }), true)
+  }
+  const centerOn = (id: string) => {
+    const l = layout()
+    const s = size()
+    const p = l?.pos[id]
+    if (!l || !p || s.width <= 0 || s.height <= 0) return
+    const h = l.heights[id] ?? 120
+    const cur = pendingCam ?? cam()
+    commitCam(
+      {
+        zoom: cur.zoom,
+        x: s.width / 2 - (p.x + FLOW_CARD_W / 2) * cur.zoom,
+        y: s.height / 2 - (p.y + h / 2) * cur.zoom,
+      },
+      true,
+    )
+  }
+
+  // Fit on first size and refine once real card heights have been measured, until the user moves
+  // the camera themselves.
+  let userMoved = false
+  let fittedMeasured = false
+  createEffect(() => {
+    const s = size()
+    const l = layout()
+    const measuredCount = Object.keys(heights).length
+    if (userMoved || fittedMeasured || s.width <= 0 || !l || l.bounds.width <= 0) return
+    fitInitial()
+    if (measuredCount >= (flow()?.steps.length ?? 0) && measuredCount > 0) fittedMeasured = true
+  })
+
+  // Pan on empty canvas drag; wheel pans, pinch/mod+wheel zooms about the pointer.
+  let panDrag: { id: number; x: number; y: number } | undefined
+  const onRoomDown = (e: PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return
+    if ((e.target as HTMLElement).closest(".flow-step, .flow-zoom")) return
+    if (!roomEl) return
+    panDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    roomEl.setPointerCapture(e.pointerId)
+    setPanning(true)
+  }
+  const onRoomMove = (e: PointerEvent) => {
+    if (!panDrag || e.pointerId !== panDrag.id) return
+    const dx = e.clientX - panDrag.x
+    const dy = e.clientY - panDrag.y
+    if (!dx && !dy) return
+    panDrag.x = e.clientX
+    panDrag.y = e.clientY
+    moveCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }))
+  }
+  const onRoomUp = (e: PointerEvent) => {
+    if (!panDrag || e.pointerId !== panDrag.id) return
+    panDrag = undefined
+    setPanning(false)
+  }
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault()
+    if (!roomEl) return
+    if (e.ctrlKey || e.metaKey) {
+      const at = roomOrigin ?? (roomOrigin = roomEl.getBoundingClientRect())
+      const d = Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY))
+      moveCam((c) => zoomAt(c, c.zoom * Math.exp(-d * 0.01), { x: e.clientX - at.x, y: e.clientY - at.y }))
+      return
+    }
+    const k = e.deltaMode ? 20 : 1
+    const dx = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * k
+    const dy = (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * k
+    moveCam((c) => ({ ...c, x: c.x - dx, y: c.y - dy }))
+  }
+
+  const bindRoom = (el: HTMLDivElement) => {
+    roomEl = el
+    const watch = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }))
+    watch.observe(el)
+    el.addEventListener("wheel", onWheel, { passive: false })
+    onCleanup(() => {
+      watch.disconnect()
+      el.removeEventListener("wheel", onWheel)
+    })
+  }
+
+  // ── card actions: pick, drag, rename, add, remove, undo ───────────────────────────────────────
+  const [renamingId, setRenamingId] = createSignal<string | null>(null)
+  const [renameDraft, setRenameDraft] = createSignal("")
+
+  const pick = (id: string, go: boolean) => {
+    setSelectedId(id)
+    act("showFlowStep", id)
+    if (go) centerOn(id)
+  }
+
+  const startRename = (s: FlowStep) => {
+    if (busy()) return
+    setRenamingId(s.id)
+    setRenameDraft(s.title)
+  }
+  const commitRename = (s: FlowStep) => {
+    const next = renameDraft().replace(/\s+/g, " ").trim()
+    setRenamingId(null)
+    if (next && next !== s.title) act("editFlow", { op: "title", step: s.id, title: next })
+  }
+  const cancelRename = () => setRenamingId(null)
+
+  const addAfter = (afterId: string) => {
+    const f = flow()
+    if (!f || !canAdd()) return
+    let id = `step-${Date.now().toString(36)}`
+    let n = 1
+    while (f.steps.some((s) => s.id === id)) id = `step-${Date.now().toString(36)}-${n++}`
+    void b42.invoke("editFlow", { op: "add", after: afterId, id, title: "New step" }).then(
+      () => {
+        setSelectedId(id)
+        setRenamingId(id)
+        setRenameDraft("New step")
+        requestAnimationFrame(() => centerOn(id))
+      },
+      (err) => setNotice(message(err)),
+    )
+  }
+
+  const removeStep = (s: FlowStep) => {
+    const f = flow()
+    if (!f || !canRemove(s)) return
+    const idx = f.steps.findIndex((x) => x.id === s.id)
+    const fallback = f.steps[idx - 1]?.id ?? f.steps[idx + 1]?.id ?? ""
+    act("editFlow", { op: "remove", step: s.id })
+    if (fallback) {
+      setSelectedId(fallback)
+      requestAnimationFrame(() => cardEls.get(fallback)?.focus())
+    }
+  }
+
+  // Card drag: moves the card in rAF and commits one `move` edit on drop.
+  let dragFrame = 0
+  let dragQueued: { id: string; at: Point } | null = null
+  const flushDrag = () => {
+    dragFrame = 0
+    if (dragQueued) setDragOverride(dragQueued)
+  }
+  onCleanup(() => {
+    if (dragFrame) cancelAnimationFrame(dragFrame)
+  })
+
+  const onCardPointerDown = (e: PointerEvent, s: FlowStep) => {
+    if (e.button !== 0) return
+    if ((e.target as HTMLElement).closest("button, input, textarea")) return
+    e.stopPropagation()
+    const card = e.currentTarget as HTMLElement
+    const startPos = layout()?.pos[s.id]
+    if (!startPos) return
+    const fromX = startPos.x
+    const fromY = startPos.y
+    const x0 = e.clientX
+    const y0 = e.clientY
+    const zoom = (pendingCam ?? cam()).zoom
+    let moved = false
+    let latest: Point = { x: fromX, y: fromY }
+    card.setPointerCapture(e.pointerId)
+
+    const onMove = (m: PointerEvent) => {
+      const dx = (m.clientX - x0) / zoom
+      const dy = (m.clientY - y0) / zoom
+      if (!moved && Math.hypot(dx, dy) < 4) return
+      moved = true
+      latest = { x: Math.round(fromX + dx), y: Math.round(fromY + dy) }
+      dragQueued = { id: s.id, at: latest }
+      if (!dragFrame) dragFrame = requestAnimationFrame(flushDrag)
+    }
+    const onUp = () => {
+      card.removeEventListener("pointermove", onMove)
+      card.removeEventListener("pointerup", onUp)
+      card.removeEventListener("pointercancel", onUp)
+      if (dragFrame) {
+        cancelAnimationFrame(dragFrame)
+        dragFrame = 0
+      }
+      dragQueued = null
+      if (!moved) {
+        pick(s.id, false)
+        return
+      }
+      setDragOverride({ id: s.id, at: latest })
+      void b42
+        .invoke("editFlow", { op: "move", step: s.id, at: latest })
+        .catch((err) => setNotice(message(err)))
+        .finally(() => setDragOverride(null))
+    }
+    card.addEventListener("pointermove", onMove)
+    card.addEventListener("pointerup", onUp)
+    card.addEventListener("pointercancel", onUp)
+  }
+
+  const onCardKeyDown = (e: KeyboardEvent, s: FlowStep) => {
+    if (e.target !== e.currentTarget) return
+    const dir =
+      e.key === "ArrowUp"
+        ? "up"
+        : e.key === "ArrowDown"
+          ? "down"
+          : e.key === "ArrowLeft"
+            ? "left"
+            : e.key === "ArrowRight"
+              ? "right"
+              : null
+    if (dir) {
+      const l = layout()
+      const next = l && neighborStep(l, s.id, dir)
+      if (next) {
+        e.preventDefault()
+        pick(next, true)
+        cardEls.get(next)?.focus()
+      }
+      return
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      pick(s.id, false)
+      return
+    }
+    if (e.key === "F2" && !busy()) {
+      e.preventDefault()
+      startRename(s)
+      return
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && canRemove(s)) {
+      e.preventDefault()
+      removeStep(s)
+    }
+  }
+
+  // mod+Z takes the last edit back while the flow pane is visible and no text field has focus.
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (props.hidden || typing(e.target)) return
+      const mod = mac() ? e.metaKey : e.ctrlKey
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+        if (!busy() && fs().undo) {
+          e.preventDefault()
+          act("undoFlow")
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    onCleanup(() => window.removeEventListener("keydown", onKey))
+  })
+
+  // ── foot: editable `what` ─────────────────────────────────────────────────────────────────────
+  const [whatDraft, setWhatDraft] = createSignal("")
+  createEffect(() => {
+    setWhatDraft(selectedStep()?.what ?? "")
+  })
+  const commitWhat = () => {
+    const s = selectedStep()
+    if (!s || busy()) return
+    const next = whatDraft().replace(/\s+/g, " ").trim()
+    if (!next) {
+      setWhatDraft(s.what)
+      return
+    }
+    if (next !== s.what) act("editFlow", { op: "what", step: s.id, what: next })
+  }
+
+  // ── bottom bar: ask, Build confirm, More (Tidy up / Throw away) ───────────────────────────────
+  const [askDraft, setAskDraft] = createSignal("")
+  const [buildOpen, setBuildOpen] = createSignal(false)
+  const [moreOpen, setMoreOpen] = createSignal(false)
+  const [confirmDrop, setConfirmDrop] = createSignal(false)
+
+  const closePopovers = () => {
+    setBuildOpen(false)
+    setMoreOpen(false)
+    setConfirmDrop(false)
+  }
+  const onSendAsk = (e: SubmitEvent) => {
+    e.preventDefault()
+    const text = askDraft().trim()
+    if (!text || busy()) return
+    setAskDraft("")
+    act("sendFlow", text)
+  }
+
+  // Close popovers when work starts or flow switches.
+  createEffect(() => {
+    if (busy() || props.hidden) closePopovers()
+  })
+
+  const planeTransform = () => {
+    const c = cam()
+    return `translate(${c.x}px, ${c.y}px) scale(${c.zoom})`
+  }
+
+  const shownForSelected = () => {
+    const s = selectedStep()
+    const sh = fs().shown
+    return s && sh && sh.step === s.id ? sh : undefined
+  }
+
+  const notesTitle = (kind: "findings" | "questions", n: number) =>
+    kind === "findings"
+      ? n === 1
+        ? "1 problem found"
+        : `${n} problems found`
+      : n === 1
+        ? "1 question for you"
+        : `${n} questions for you`
+
+  const stepAriaLabel = (s: FlowStep) => {
+    const parts = [s.title]
+    if (s.state === "new") parts.push("new")
+    else if (s.state === "changed") parts.push("changes")
+    parts.push(s.kind)
+    if (!s.sure) parts.push("not confirmed in the code")
+    return parts.join(", ")
+  }
+
+  return (
+    <section
+      class="flow"
+      aria-label={flow() ? `Flow: ${flow()!.title}` : "Flow"}
+      hidden={props.hidden}
+      onPointerDown={(e) => {
+        if ((buildOpen() || moreOpen()) && !(e.target as HTMLElement).closest(".flow-pop, .flow-pop-trigger")) {
+          closePopovers()
+        }
+      }}
+    >
+      <Switch>
+        {/* Waiting for the first map to arrive. */}
+        <Match when={!flow() && work()}>
+          <div class="flow-empty" role="status">
+            <Icon name="spinner" size={20} />
+            <h2>{work() === "building" ? "Building the flow…" : "Mapping the flow…"}</h2>
+            <Show when={fs().ask}>
+              <p class="flow-empty-ask">“{fs().ask}”</p>
+            </Show>
+            <p class="flow-empty-note">The agent is reading the code to draw the map. Open Chat to follow along.</p>
+          </div>
+        </Match>
+
+        {/* Agent ended without producing a map. */}
+        <Match when={!flow() && fs().error}>
+          <div class="flow-empty" role="alert">
+            <Icon name="alert" size={20} class="flow-bad-icon" />
+            <h2>Could not map this flow</h2>
+            <p class="flow-empty-note">{fs().error}</p>
+            <div class="flow-empty-actions">
+              <button class="btn" onClick={() => act("openFlow", false)}>
+                Back to Chat
+              </button>
+              <button class="btn" onClick={() => act("dropFlow")}>
+                Throw away
+              </button>
+            </div>
+          </div>
+        </Match>
+
+        {/* Fallback when no map, no work and no error. */}
+        <Match when={!flow()}>
+          <div class="flow-empty">
+            <p class="flow-empty-note">No map yet.</p>
+            <button class="btn" onClick={() => act("dropFlow")}>
+              Throw away
+            </button>
+          </div>
+        </Match>
+
+        {/* Map present. */}
+        <Match when={flow()}>
+          {(f) => (
+            <>
+              <header class="flow-head">
+                <div class="flow-head-top">
+                  <h1>{f().title}</h1>
+                </div>
+                <Show when={f().summary}>
+                  <p class="flow-summary">{f().summary}</p>
+                </Show>
+                <Show when={f().findings.length > 0}>
+                  <details class="flow-notes">
+                    <summary>
+                      <Icon name="right" class="caret" />
+                      <span>{notesTitle("findings", f().findings.length)}</span>
+                    </summary>
+                    <ul class="thin-scroll">
+                      <For each={f().findings}>{(item) => <li>{item}</li>}</For>
+                    </ul>
+                  </details>
+                </Show>
+                <Show when={f().questions.length > 0}>
+                  <details class="flow-notes">
+                    <summary>
+                      <Icon name="right" class="caret" />
+                      <span>{notesTitle("questions", f().questions.length)}</span>
+                    </summary>
+                    <ul class="thin-scroll">
+                      <For each={f().questions}>{(item) => <li>{item}</li>}</For>
+                    </ul>
+                  </details>
+                </Show>
+              </header>
+
+              <Show when={work()}>
+                <div class="flow-status" role="status">
+                  <Icon name="spinner" />
+                  <span>
+                    {work() === "building"
+                      ? "The agent is building your changes. You can look around and move steps while it works."
+                      : "The agent is updating the map. You can look around and move steps while it works."}
+                  </span>
+                </div>
+              </Show>
+
+              <Show when={!work() && fs().error}>
+                <div class="flow-status bad" role="alert">
+                  <Icon name="alert" />
+                  <span>{fs().error}</span>
+                </div>
+              </Show>
+
+              <div
+                class="flow-room"
+                classList={{ pan: panning() }}
+                role="region"
+                aria-label={`Flow canvas: ${f().title}`}
+                ref={bindRoom}
+                onPointerDown={onRoomDown}
+                onPointerMove={onRoomMove}
+                onPointerUp={onRoomUp}
+                onPointerCancel={onRoomUp}
+              >
+                <div
+                  class="flow-plane"
+                  classList={{ ease: easing() }}
+                  style={{ transform: planeTransform() }}
+                >
+                  <Show when={layout()}>
+                    {(l) => (
+                      <>
+                        <svg
+                          class="flow-lines"
+                          width="100%"
+                          height="100%"
+                          style={{ overflow: "visible" }}
+                          aria-hidden="true"
+                        >
+                          <For each={l().lines}>
+                            {(line) => {
+                              const hot = () => selectedId() === line.from || selectedId() === line.to
+                              return (
+                                <>
+                                  <path d={line.d} classList={{ hot: hot() }} />
+                                  <path d={line.head} class="head" classList={{ hot: hot() }} />
+                                </>
+                              )
+                            }}
+                          </For>
+                        </svg>
+                        <For each={l().lines}>
+                          {(line) => (
+                            <Show when={line.label}>
+                              <span
+                                class="flow-cap"
+                                style={{ left: `${line.labelAt.x}px`, top: `${line.labelAt.y}px` }}
+                                aria-hidden="true"
+                              >
+                                {line.label}
+                              </span>
+                            </Show>
+                          )}
+                        </For>
+                        <For each={f().steps}>
+                          {(s) => {
+                            const pos = () => l().pos[s.id] ?? { x: 0, y: 0 }
+                            const isOn = () => selectedId() === s.id
+                            const isRenaming = () => renamingId() === s.id
+                            const chips = () => l().chips[s.id] ?? []
+                            return (
+                              <article
+                                class={`flow-step ${s.kind} ${s.state}`}
+                                classList={{ on: isOn() }}
+                                data-id={s.id}
+                                tabindex={isOn() ? 0 : -1}
+                                aria-label={stepAriaLabel(s)}
+                                aria-current={isOn() ? "step" : undefined}
+                                style={{ transform: `translate(${pos().x}px, ${pos().y}px)` }}
+                                ref={(el) => {
+                                  cardEls.set(s.id, el)
+                                  cardObserver.observe(el)
+                                  onCleanup(() => {
+                                    cardObserver.unobserve(el)
+                                    cardEls.delete(s.id)
+                                  })
+                                }}
+                                onPointerDown={(e) => onCardPointerDown(e, s)}
+                                onDblClick={(e) => {
+                                  if ((e.target as HTMLElement).closest("button, input")) return
+                                  startRename(s)
+                                }}
+                                onFocus={(e) => {
+                                  if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) {
+                                    centerOn(s.id)
+                                  }
+                                }}
+                                onKeyDown={(e) => onCardKeyDown(e, s)}
+                              >
+                                <Show when={s.kind === "screen"}>
+                                  <StepPicture step={s} meta={fs().pictures[s.id]} src={pics[s.id]} />
+                                </Show>
+                                <div class="flow-txt">
+                                  <Show
+                                    when={isRenaming()}
+                                    fallback={<h2>{s.title}</h2>}
+                                  >
+                                    <input
+                                      class="flow-rename"
+                                      type="text"
+                                      aria-label="Step title"
+                                      value={renameDraft()}
+                                      ref={(el) => queueMicrotask(() => (el.focus(), el.select()))}
+                                      onInput={(e) => setRenameDraft(e.currentTarget.value)}
+                                      onBlur={() => commitRename(s)}
+                                      onKeyDown={(e) => {
+                                        e.stopPropagation()
+                                        if (e.key === "Enter") {
+                                          e.preventDefault()
+                                          commitRename(s)
+                                          cardEls.get(s.id)?.focus()
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault()
+                                          cancelRename()
+                                          cardEls.get(s.id)?.focus()
+                                        }
+                                      }}
+                                    />
+                                  </Show>
+                                  <Show when={s.state !== "exists"}>
+                                    <span class="flow-tag">{s.state === "new" ? "New" : "Changes"}</span>
+                                  </Show>
+                                  <Show when={!s.sure}>
+                                    <span class="flow-tag guess">Not confirmed in the code</span>
+                                  </Show>
+                                  <Show when={s.kind !== "screen"}>
+                                    <p class="flow-step-what">{s.what}</p>
+                                  </Show>
+                                </div>
+                                <Show when={chips().length > 0}>
+                                  <div class="flow-chips">
+                                    <For each={chips()}>
+                                      {(chip) => (
+                                        <button
+                                          type="button"
+                                          class="flow-chip"
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            pick(chip.to, true)
+                                            cardEls.get(chip.to)?.focus()
+                                          }}
+                                        >
+                                          {`${chip.label || "Then"} → ${titleById().get(chip.to) ?? chip.to}`}
+                                        </button>
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+                                <Show when={canAdd()}>
+                                  <button
+                                    type="button"
+                                    class="flow-add"
+                                    title="Add a step after this one"
+                                    aria-label={`Add a step after ${s.title}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      addAfter(s.id)
+                                    }}
+                                  >
+                                    <Icon name="plus" size={16} />
+                                  </button>
+                                </Show>
+                              </article>
+                            )
+                          }}
+                        </For>
+                      </>
+                    )}
+                  </Show>
+                </div>
+
+                <div class="flow-zoom" role="group" aria-label="Zoom">
+                  <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => ((userMoved = true), zoomBy(0.8))}>
+                    −
+                  </button>
+                  <button type="button" title="Fit map in view" onClick={() => ((userMoved = true), fitAll())}>
+                    Fit
+                  </button>
+                  <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => ((userMoved = true), zoomBy(1.25))}>
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <Show when={selectedStep()}>
+                {(step) => (
+                  <div class="flow-foot thin-scroll">
+                    <Show when={shownForSelected()}>
+                      {(sh) => (
+                        <Switch>
+                          <Match when={sh().state === "walking"}>
+                            <div class="flow-walk" role="status">
+                              <Icon name="spinner" />
+                              <span>Walking to this step…</span>
+                            </div>
+                          </Match>
+                          <Match when={sh().state === "stopped"}>
+                            <div class="flow-walk stopped" role="status">
+                              <div class="flow-walk-text">
+                                <Icon name="alert" />
+                                <span>
+                                  Stopped before “{sh().next || "this step"}”
+                                  <Show when={sh().say}> — {sh().say}</Show>
+                                </span>
+                              </div>
+                              <div class="flow-walk-actions">
+                                <button
+                                  type="button"
+                                  class="btn primary"
+                                  disabled={busy()}
+                                  onClick={() => act("showFlowStep", step().id, true)}
+                                >
+                                  Press it
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn"
+                                  disabled={busy()}
+                                  onClick={() => act("useFlowPage", step().id)}
+                                >
+                                  Use this page
+                                </button>
+                              </div>
+                            </div>
+                          </Match>
+                          <Match when={sh().state === "lost"}>
+                            <div class="flow-walk lost" role="status">
+                              <div class="flow-walk-text">
+                                <Icon name="alert" />
+                                <span>{sh().say || "Could not reach this step."}</span>
+                              </div>
+                              <div class="flow-walk-actions">
+                                <button
+                                  type="button"
+                                  class="btn"
+                                  disabled={busy()}
+                                  onClick={() => act("useFlowPage", step().id)}
+                                >
+                                  Use this page
+                                </button>
+                              </div>
+                            </div>
+                          </Match>
+                        </Switch>
+                      )}
+                    </Show>
+
+                    <div class="flow-foot-head">
+                      <h2>{step().title}</h2>
+                      <Show when={step().screen?.path}>
+                        {(p) => <span class="flow-foot-path mono">{p()}</span>}
+                      </Show>
+                      <Show when={canRemove(step())}>
+                        <button
+                          type="button"
+                          class="icon-btn small flow-foot-remove"
+                          title="Remove step (Delete)"
+                          aria-label={`Remove ${step().title}`}
+                          onClick={() => removeStep(step())}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      </Show>
+                    </div>
+
+                    <Show when={step().state === "new" && step().sketch.length > 0}>
+                      <FlowSketch parts={step().sketch} large />
+                    </Show>
+
+                    <textarea
+                      class="flow-what thin-scroll"
+                      rows={1}
+                      aria-label="What happens in this step"
+                      disabled={busy()}
+                      value={whatDraft()}
+                      onInput={(e) => setWhatDraft(e.currentTarget.value)}
+                      onBlur={commitWhat}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault()
+                          setWhatDraft(step().what)
+                          e.currentTarget.blur()
+                        } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault()
+                          e.currentTarget.blur()
+                        }
+                      }}
+                    />
+
+                    <Show when={step().screen?.needs || step().code.length > 0}>
+                      <dl class="flow-meta">
+                        <Show when={step().screen?.needs}>
+                          {(needs) => (
+                            <>
+                              <dt>Needs</dt>
+                              <dd>{needs()}</dd>
+                            </>
+                          )}
+                        </Show>
+                        <Show when={step().code.length > 0}>
+                          <dt>Code</dt>
+                          <dd class="flow-code-list">
+                            <For each={step().code}>
+                              {(loc) => (
+                                <button
+                                  type="button"
+                                  class="flow-code-link mono"
+                                  disabled={!state.site?.directory}
+                                  title={state.site?.directory ? `Open ${loc.file}:${loc.line} in Zed` : undefined}
+                                  onClick={() => act("openInZed", { file: loc.file, line: loc.line })}
+                                >
+                                  {`${loc.file}:${loc.line}`}
+                                </button>
+                              )}
+                            </For>
+                          </dd>
+                        </Show>
+                      </dl>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
+              <div class="flow-bar">
+                <form class="flow-ask" onSubmit={onSendAsk}>
+                  <input
+                    class="flow-ask-input"
+                    type="text"
+                    placeholder="Ask for a change to this map"
+                    aria-label="Ask for a change to this map"
+                    disabled={busy()}
+                    value={askDraft()}
+                    onInput={(e) => setAskDraft(e.currentTarget.value)}
+                  />
+                  <button
+                    type="submit"
+                    class="icon-btn small flow-ask-send"
+                    aria-label="Send map request"
+                    title="Send"
+                    disabled={busy() || !askDraft().trim()}
+                  >
+                    <Icon name="send" />
+                  </button>
+                </form>
+
+                <div class="flow-actions">
+                  <button
+                    type="button"
+                    class="btn primary flow-pop-trigger"
+                    disabled={busy() || fs().changes.length === 0}
+                    aria-expanded={buildOpen()}
+                    onClick={() => {
+                      setMoreOpen(false)
+                      setConfirmDrop(false)
+                      setBuildOpen(!buildOpen())
+                    }}
+                  >
+                    {fs().changes.length > 0 ? `Build (${fs().changes.length})` : "Build"}
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn"
+                    disabled={busy() || !!fs().picturing || !hasScreens()}
+                    onClick={() => act("takeFlowPictures")}
+                  >
+                    <Show when={fs().picturing} fallback="Take pictures">
+                      {(p) => (
+                        <>
+                          <Icon name="spinner" />
+                          <span>{`Pictures ${p().done}/${p().total}`}</span>
+                        </>
+                      )}
+                    </Show>
+                  </button>
+
+                  <Show when={fs().undo}>
+                    <button
+                      type="button"
+                      class="text-btn"
+                      disabled={busy()}
+                      title={`Take back the last edit (${keys("mod", "Z")})`}
+                      onClick={() => act("undoFlow")}
+                    >
+                      Undo
+                    </button>
+                  </Show>
+
+                  <div class="flow-pop-wrap flow-pop-right">
+                    <button
+                      type="button"
+                      class="text-btn flow-pop-trigger"
+                      disabled={busy()}
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen()}
+                      onClick={() => {
+                        setBuildOpen(false)
+                        setConfirmDrop(false)
+                        setMoreOpen(!moreOpen())
+                      }}
+                    >
+                      More
+                    </button>
+                    <Show when={moreOpen()}>
+                      <div
+                        class="flow-pop flow-pop-more"
+                        role="menu"
+                        onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), closePopovers())}
+                      >
+                        <Show
+                          when={confirmDrop()}
+                          fallback={
+                            <>
+                              <button
+                                type="button"
+                                class="flow-pop-item"
+                                role="menuitem"
+                                disabled={!hasMoved()}
+                                onClick={() => {
+                                  closePopovers()
+                                  act("editFlow", { op: "tidy" })
+                                }}
+                              >
+                                Tidy up
+                              </button>
+                              <button
+                                type="button"
+                                class="flow-pop-item bad"
+                                role="menuitem"
+                                onClick={() => setConfirmDrop(true)}
+                              >
+                                Throw away
+                              </button>
+                            </>
+                          }
+                        >
+                          <div class="flow-pop-confirm">
+                            <p>Throw away this map?</p>
+                            <div class="flow-pop-actions">
+                              <button type="button" class="btn" onClick={closePopovers}>
+                                Keep it
+                              </button>
+                              <button
+                                type="button"
+                                class="btn flow-btn-bad"
+                                onClick={() => {
+                                  closePopovers()
+                                  act("dropFlow")
+                                }}
+                              >
+                                Throw away
+                              </button>
+                            </div>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+                  </div>
+                </div>
+
+                <Show when={buildOpen()}>
+                  <div
+                    class="flow-pop flow-pop-build"
+                    role="dialog"
+                    aria-label="Confirm build changes"
+                    onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), closePopovers())}
+                  >
+                    <h3>Build these changes?</h3>
+                    <p class="flow-pop-note">The agent will edit your files to match:</p>
+                    <ul class="flow-pop-list thin-scroll">
+                      <For each={fs().changes}>{(line) => <li>{line}</li>}</For>
+                    </ul>
+                    <div class="flow-pop-actions">
+                      <button type="button" class="btn" onClick={closePopovers}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        class="btn primary"
+                        onClick={() => {
+                          closePopovers()
+                          act("buildFlow")
+                        }}
+                      >
+                        Build changes
+                      </button>
+                    </div>
+                  </div>
+                </Show>
+              </div>
+            </>
+          )}
+        </Match>
+      </Switch>
+    </section>
+  )
+}

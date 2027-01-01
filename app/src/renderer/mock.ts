@@ -35,7 +35,9 @@ import type {
   SlashCommand,
 } from "../shared/types"
 import { BOARD_SHOW, type BoardPane, type BoardShow, type BoardTakes, PHONE, phoneEdge, phoneOf, type PhoneSurround, takePanes } from "../shared/types"
+import { editFlow as applyFlowEdit, flowChanges, stopsAt, type Flow, type FlowEdit } from "../shared/flow"
 import { canvasView } from "./mock-canvas"
+import { initialMockFlow, mockFlowPicture } from "./mock-flow"
 import { setFocusedNote, setOpenedNote } from "./store"
 import type { MotionView } from "../../../overlay/protocol-motion"
 import type { FactsView } from "../../../overlay/protocol-facts"
@@ -105,6 +107,7 @@ const COMMANDS: SlashCommand[] = [
   { name: "redo", description: "Bring back what /undo took away", builtin: true },
   { name: "rename", description: "Name this conversation: /rename new name", builtin: true },
   { name: "fork", description: "Go on in a copy of this conversation", builtin: true },
+  { name: "flow", description: "Map a process of the site step by step", builtin: true },
   // The agent's, for the site's folder.
   { name: "review", description: "Look over the changes since the last commit" },
   { name: "test", description: "Run the tests and fix what fails" },
@@ -630,6 +633,10 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
     stream(reply)
   }
 
+  // The mock flow's baseline (as the agent last sent it) and its edit undo stack.
+  let flowBaseline: Flow | undefined
+  const flowUndo: Flow[] = []
+
   // ?context=0.62: the open conversation's context is that full, of the model's 200k window.
   const full = Number(params.get("context"))
   if (full > 0) state.context = { used: Math.round(full * 200_000), limit: 200_000 }
@@ -864,6 +871,21 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         ],
       }
       break
+    case "flow":
+    case "flow-new":
+    case "flow-working":
+    case "flow-stopped": {
+      const init = initialMockFlow(scenario, params.has("empty"))
+      flowBaseline = init.baseline
+      state.flow = init.state
+      // While mapping in flow-working, also surface a permission ask so the Chat tab shows it.
+      if (scenario === "flow-working") {
+        state.permissions = [
+          { id: "p-flow", session: SESSION, action: "shell", resources: ["git log -n 5 -- server/src/auth.ts"], message: "Check recent changes to auth" },
+        ]
+      }
+      break
+    }
     case "refused":
       // The page tried to open an app's link, and was stopped.
       state.page.refused = "zoommtg:"
@@ -1203,6 +1225,14 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
         return { say: `Renamed to ${JSON.stringify(args)}.` }
       }
       if (name === "fork") return { say: "This is a copy. The original is still in the list of conversations." }
+      if (name === "flow") {
+        const init = initialMockFlow(/share|new|design/i.test(args) ? "flow-new" : "flow")
+        flowBaseline = init.baseline
+        flowUndo.length = 0
+        state.flow = { ...init.state, ask: args || init.state.ask }
+        push()
+        return
+      }
       deliver(`/${name}${args ? ` ${args}` : ""}`, images, options, COMMAND_REPLY[name] ?? "Done.")
     },
     async mentions(query) {
@@ -1240,17 +1270,109 @@ export function install(scenario: string, params: URLSearchParams): Bridge {
       push()
       emit({ type: "reset", session: id, items: id === SESSION ? transcript() : [] })
     },
-    // ── the flow (stubs) ──
-    openFlow() {},
-    sendFlow() {},
-    editFlow() {},
-    undoFlow() {},
-    showFlowStep() {},
-    takeFlowPictures() {},
-    useFlowPage() {},
-    flowPicture: () => null,
-    buildFlow() {},
-    dropFlow() {},
+    // ── the flow (shared/flow.ts) ──
+    openFlow(open: boolean) {
+      if (!state.flow) return
+      state.flow.open = open
+      push()
+    },
+    sendFlow(text: string) {
+      if (!state.flow || state.flow.work) return
+      const clean = text.trim()
+      if (!clean) return
+      state.flow.work = "mapping"
+      state.flow.ask = clean
+      push()
+      setTimeout(() => {
+        if (!state.flow) return
+        delete state.flow.work
+        push()
+      }, 600)
+    },
+    editFlow(edit: FlowEdit) {
+      if (!state.flow?.flow) return
+      if (state.flow.work && edit.op !== "move") throw new Error("Wait until the agent finishes working on the map.")
+      const cur = state.flow.flow
+      const next = applyFlowEdit(cur, edit)
+      if (next === cur) return
+      flowUndo.push(structuredClone(cur))
+      state.flow.flow = next
+      state.flow.undo = flowUndo.length > 0
+      state.flow.changes = flowBaseline ? flowChanges(flowBaseline, next) : []
+      push()
+    },
+    undoFlow() {
+      if (!state.flow || state.flow.work) return
+      const prev = flowUndo.pop()
+      if (!prev) return
+      state.flow.flow = prev
+      state.flow.undo = flowUndo.length > 0
+      state.flow.changes = flowBaseline ? flowChanges(flowBaseline, prev) : []
+      push()
+    },
+    showFlowStep(stepId: string, press?: boolean) {
+      const f = state.flow?.flow
+      if (!state.flow || !f) return
+      const step = f.steps.find((s) => s.id === stepId)
+      if (!step) return
+      if (step.kind !== "screen" || !step.screen) {
+        state.flow.shown = { step: stepId, state: "still" }
+        push()
+        return
+      }
+      const stop = stopsAt(step.screen)
+      if (stop >= 0 && !press) {
+        state.flow.shown = { step: stepId, state: "stopped", next: step.screen.clicks[stop] }
+        push()
+        return
+      }
+      state.flow.shown = { step: stepId, state: "there" }
+      if (!state.flow.pictures[stepId]) {
+        state.flow.pictures[stepId] = { width: 1280, height: 800, taken: Date.now() }
+      }
+      push()
+    },
+    takeFlowPictures() {
+      const f = state.flow?.flow
+      if (!state.flow || !f || state.flow.work) return
+      const todo = f.steps.filter((s) => s.kind === "screen" && s.screen && stopsAt(s.screen) < 0 && !state.flow!.pictures[s.id])
+      if (!todo.length) return
+      state.flow.picturing = { done: 0, total: todo.length }
+      push()
+      setTimeout(() => {
+        if (!state.flow) return
+        for (const s of todo) state.flow.pictures[s.id] = { width: 1280, height: 800, taken: Date.now() }
+        delete state.flow.picturing
+        push()
+      }, 300)
+    },
+    useFlowPage(stepId: string) {
+      if (!state.flow?.flow) return
+      if (!state.flow.flow.steps.some((s) => s.id === stepId)) return
+      state.flow.pictures[stepId] = { width: 1280, height: 800, taken: Date.now() }
+      state.flow.shown = { step: stepId, state: "there" }
+      push()
+    },
+    flowPicture(stepId: string) {
+      if (!state.flow?.pictures[stepId]) return null
+      return mockFlowPicture(stepId, state.flow.flow?.mode ?? "now")
+    },
+    buildFlow() {
+      if (!state.flow || state.flow.work) return
+      state.flow.work = "building"
+      push()
+      setTimeout(() => {
+        if (!state.flow) return
+        delete state.flow.work
+        push()
+      }, 800)
+    },
+    dropFlow() {
+      delete state.flow
+      flowBaseline = undefined
+      flowUndo.length = 0
+      push()
+    },
     openBoard(what?: BoardPane[] | BoardTakes) {
       const url = state.page.url
       const list: BoardPane[] = Array.isArray(what) ? what : what ? takePanes(state.takes) : [

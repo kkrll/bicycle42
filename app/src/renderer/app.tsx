@@ -42,6 +42,8 @@ import {
 
 const PANEL_MIN = 320
 const PANEL_DEFAULT = 400
+/** With the flow open, the panel may go wider than Chat's 50% cap while leaving the page at least this wide. */
+const FLOW_PAGE_MIN = 420
 /** A dock under the page: its height, between these. (Beside a phone's page it takes the width left.) */
 const DOCK_MIN = 160
 const DOCK_DEFAULT = 360
@@ -726,7 +728,8 @@ const sameRect = (a: Rect | null | undefined, b: Rect | null) =>
 
 export function App() {
   const [panelOpen, setPanelOpen] = createSignal(recall("panel.open") !== "0")
-  const [panelWidth, setPanelWidth] = createSignal(Math.max(PANEL_MIN, Number(recall("panel.width")) || PANEL_DEFAULT))
+  const [chatWidth, setChatWidth] = createSignal(Math.max(PANEL_MIN, Number(recall("panel.width")) || PANEL_DEFAULT))
+  const [flowWidth, setFlowWidth] = createSignal<number | undefined>(Number(recall("flow.width")) || undefined)
   const [settings, setSettings] = createSignal(false)
   /** The sheet of keys ("?", Help ▸ Keyboard Shortcuts). */
   const [keysOpen, setKeysOpen] = createSignal(false)
@@ -1010,14 +1013,18 @@ export function App() {
   // shows two of them: with a dock (Edit, Motion) the page and the dock, which the mode cannot
   // do without; else the panel and the page, and what the column says of the page waits.
   const crowded = () => phone() && winWidth() < PANEL_MIN + drawn().width + PHONE_SIDES + COLUMN_MIN + 8
+  const flowOpen = () => !!state.flow?.open
+  const panelWidth = () => (flowOpen() ? (flowWidth() ?? Math.floor(winWidth() / 2)) : chatWidth())
   const panelShown = () => panelOpen() && !(crowded() && !!dockShown())
-  // (The docks send from the panel's message box while it is on screen: store.ts, composerUp.)
-  createEffect(() => setPanelUp(panelShown() && !setup()))
+  // (The docks send from the panel's message box while it is on screen: store.ts, composerUp.
+  // With the flow open the composer is off screen, so docks keep their own Send.)
+  createEffect(() => setPanelUp(panelShown() && !setup() && !flowOpen()))
   const asideShown = () => phone() && !(crowded() && panelOpen())
   /** From the top bar's note counts: the panel, open on the notes, at the first one that needs
    *  the reviewer (failed, else working). */
   const showNotes = () => {
     openPanel()
+    if (flowOpen()) act("openFlow", false)
     expandNotes()
     requestAnimationFrame(() => {
       const first =
@@ -1027,14 +1034,36 @@ export function App() {
       else document.querySelector(".notes-list")?.scrollTo({ top: 0 })
     })
   }
-  // Half the window at most; beside a phone's page, no more than leaves the column at the
-  // page's right the 300px a dock needs (COLUMN_MIN), with the page's own column and the gaps.
+  // Chat: half the window at most; Flow: wider if dragged, leaving the page at least 420px (plus
+  // its 18px margin and border). Beside a phone's page, also keep the phone and its column.
   const maxWidth = () => {
+    const phoneRoom = phone() ? winWidth() - (drawn().width + PHONE_SIDES) - COLUMN_MIN - 8 : Infinity
+    if (flowOpen()) {
+      const pageRoom = winWidth() - FLOW_PAGE_MIN - 18
+      return Math.max(PANEL_MIN, Math.min(pageRoom, phoneRoom))
+    }
     const half = Math.floor(winWidth() / 2)
-    const room = phone() ? winWidth() - (drawn().width + PHONE_SIDES) - COLUMN_MIN - 8 : half
-    return Math.max(PANEL_MIN, Math.min(half, room))
+    return Math.max(PANEL_MIN, Math.min(half, phoneRoom))
   }
   const clampWidth = (w: number) => Math.min(maxWidth(), Math.max(PANEL_MIN, Math.round(w)))
+  const setPanelWidthNow = (w: number, save: boolean) => {
+    const next = clampWidth(w)
+    if (flowOpen()) {
+      setFlowWidth(next)
+      if (save) remember("flow.width", String(next))
+    } else {
+      setChatWidth(next)
+      if (save) remember("panel.width", String(next))
+    }
+  }
+  const resetPanelWidth = () => {
+    if (flowOpen()) {
+      setFlowWidth(undefined)
+      remember("flow.width", "")
+    } else {
+      setPanelWidthNow(PANEL_DEFAULT, true)
+    }
+  }
 
   let dragFrom: { x: number; width: number } | undefined
   const dragStart = (e: PointerEvent) => {
@@ -1047,18 +1076,15 @@ export function App() {
     // The page goes away on the first move, not on press, so a plain click does not blink it.
     setResizing(true)
     // (The panel is at the left: its edge is dragged right to widen it.)
-    setPanelWidth(clampWidth(dragFrom.width + e.clientX - dragFrom.x))
+    setPanelWidthNow(dragFrom.width + e.clientX - dragFrom.x, false)
   }
   const dragEnd = () => {
     if (!dragFrom) return
     dragFrom = undefined
     setResizing(false)
-    remember("panel.width", String(panelWidth()))
+    setPanelWidthNow(panelWidth(), true)
   }
-  const nudge = (by: number) => {
-    setPanelWidth(clampWidth(clampWidth(panelWidth()) + by))
-    remember("panel.width", String(panelWidth()))
-  }
+  const nudge = (by: number) => setPanelWidthNow(clampWidth(panelWidth()) + by, true)
 
   // ── the dock under the page: its height, dragged by its top edge as the panel is by its side ──
   // (The 16 are the page's and the dock's own margins: PAGE_MIN is the page, not its share of the stage.)
@@ -1146,6 +1172,7 @@ export function App() {
   }
   const focusChat = () => {
     if (!panelOpen()) togglePanel()
+    if (flowOpen()) act("openFlow", false)
     window.focus()
     // The panel may have just been un-hidden; a hidden field cannot take focus until it is laid out.
     requestAnimationFrame(() => composerEl?.focus())
@@ -1297,6 +1324,7 @@ export function App() {
     // A pin clicked on the page: its row in the list and its message in the chat come into view.
     const offFocus = b42.onNoteFocus(({ id }) => {
       openPanel()
+      if (flowOpen()) act("openFlow", false)
       expandNotes()
       setFocusedNote({ id, at: Date.now() })
     })
@@ -1357,7 +1385,7 @@ export function App() {
             onPointerUp={dragEnd}
             onPointerCancel={dragEnd}
             onLostPointerCapture={dragEnd}
-            onDblClick={() => nudge(PANEL_DEFAULT - clampWidth(panelWidth()))}
+            onDblClick={resetPanelWidth}
             onKeyDown={(e) => {
               // (As the notes' divider and the dock's: arrows step, Home and End go to the limits.)
               if (e.key === "ArrowRight") nudge(16)

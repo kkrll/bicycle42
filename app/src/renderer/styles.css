@@ -2633,6 +2633,62 @@ button.note-group-name:hover {
   flex-direction: column;
 }
 
+.chat[hidden] {
+  display: none;
+}
+
+/* Two-part switch (Chat | Flow) at the top of the panel when the project has a flow. */
+.panel-switch {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--card);
+  --hover-fill: var(--card-hover);
+}
+
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: var(--text-control);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-tab:not([aria-selected="true"]):hover {
+  background: var(--card-hover);
+  color: var(--foreground);
+}
+
+.panel-tab[aria-selected="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: var(--weight-strong);
+  cursor: default;
+}
+
+.panel-tab.alert {
+  color: var(--foreground);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+.panel-tab-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+}
+
 .convo {
   position: relative;
   flex: none;
