@@ -99,6 +99,26 @@ async function main() {
   for (let i = 0; i < 12; i++) (trail.push((await at(`${card} h2`)).x), await sleep(30))
   check("a dragged step stays where it is dropped", !!(await of(".at")) && trail.every((x) => Math.abs(x - p.x - 80) < 2), trail.map(Math.round))
 
+  // ── the whole map: every step in view, its words no smaller ──
+  const FIT = `document.querySelector(".flow-zoom .text-btn")`
+  const inRoom = () => js<boolean>(`(() => { const r = document.querySelector(".flow-room").getBoundingClientRect(); return [...document.querySelectorAll(".flow-step")].every((e) => { const b = e.getBoundingClientRect(); return b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom }) })()`)
+  const inkH = () => js<number>(`Math.round(${ON}.querySelector(".flow-tab").getBoundingClientRect().height)`)
+  await js(`${FIT}.click()`)
+  await sleep(100)
+  const whole = [await inRoom(), await inkH(), await js(`${FIT}.textContent`)]
+  check("Fit has every step in view as a pill, as large as its title always is", whole[0] === true && whole[1] === 28 && whole[2] === "Cards", whole)
+  const putAt = JSON.stringify(await of(".at"))
+  p = await at(`${card} h2`)
+  mouse("mouseDown", p.x, p.y)
+  for (let i = 1; i <= 4; i++) (mouse("mouseMove", p.x + i * 10, p.y), await sleep(16))
+  mouse("mouseUp", p.x + 40, p.y)
+  await sleep(200)
+  check("…a pill dragged stays, and its card's own place is kept", JSON.stringify(await of(".at")) === putAt && Math.abs((await at(`${card} h2`)).x - p.x) < 1)
+  await js(`${FIT}.click()`)
+  await sleep(350)
+  const back = await js<[boolean, boolean]>(`(() => { const r = document.querySelector(".flow-room").getBoundingClientRect(), b = ${ON}.getBoundingClientRect(); return [b.top < r.bottom && b.bottom > r.top && b.left < r.right && b.right > r.left, ${ON}.querySelector(".flow-body").offsetHeight > 0] })()`)
+  check("…and Cards goes back to the selected step's card", back.every(Boolean), back)
+
   // ── Build and More ──
   const POP = `document.querySelector(".flow-pop:popover-open")`
   const focus = () => js<string>(`document.activeElement?.className ?? ""`)

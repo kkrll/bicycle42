@@ -1,6 +1,5 @@
 /* The flow map (flow.tsx): sits in the left panel in place of the notes and conversation.
-   Uses only the app's own tokens, type sizes 12 (--text-control) and 14 (--text-ui), no shadows,
-   sans for controls and mono only for code places and paths. */
+   One type size, 12 (--text-control), for everything on it. What matters more is stronger or darker, not bigger. Sans, and mono only for code places and paths. */
 
 .flow {
   position: relative;
@@ -14,12 +13,29 @@
   overflow: hidden;
   font-size: var(--text-control);
   line-height: var(--text-control--line-height);
-  --flow-line: color-mix(in srgb, var(--foreground) 42%, var(--background));
+  --flow-line: color-mix(in srgb, var(--foreground) 50%, var(--background));
+  /* Three steps toward the reviewer, in either theme: the room, a card in it, what lies on a card. */
+  --flow-room: var(--surface);
+  --flow-card: var(--background);
+  --flow-well: var(--surface);
+  --flow-round: 12px;
   --hover-fill: var(--surface-strong);
+}
+
+.dark .flow {
+  --flow-room: var(--background);
+  --flow-card: var(--card);
+  --flow-well: var(--card-hover);
 }
 
 .flow[hidden] {
   display: none;
+}
+
+/* (A browser's own headings are larger than what they head.) */
+.flow :is(h1, h2, h3) {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 /* ── waiting / error states ─────────────────────────────────────────────────────────────────── */
@@ -36,15 +52,11 @@
 }
 
 .flow-empty h2 {
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
 }
 
 .flow-empty-ask {
   max-width: 44ch;
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   color: var(--foreground);
   user-select: text;
 }
@@ -91,8 +103,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
 }
 
@@ -132,8 +142,8 @@
 }
 
 .flow-notes ul {
-  margin: 2px 0 2px 16px;
-  padding-left: 14px;
+  margin: 2px 0 2px 8px;
+  padding-left: 22px;
   list-style: disc;
   display: grid;
   gap: 4px;
@@ -186,7 +196,7 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
-  background: var(--surface);
+  background: var(--flow-room);
 }
 
 .flow-room.pan {
@@ -220,20 +230,24 @@ svg.flow-lines {
 svg.flow-lines path {
   fill: none;
   stroke: var(--flow-line);
-  stroke-width: 1.5;
+  stroke-width: 1;
 }
 
-svg.flow-lines path.head {
+/* (To or from a step that is not in the app yet.) */
+svg.flow-lines path.new {
+  stroke-dasharray: 4 3;
+}
+
+svg.flow-lines path.ends {
   fill: var(--flow-line);
   stroke: none;
 }
 
 svg.flow-lines path.hot {
   stroke: var(--accent);
-  stroke-width: 2;
 }
 
-svg.flow-lines path.head.hot {
+svg.flow-lines path.ends.hot {
   fill: var(--accent);
   stroke: none;
 }
@@ -248,47 +262,158 @@ svg.flow-lines path.head.hot {
 
 /* ── step cards ─────────────────────────────────────────────────────────────────────────────── */
 
-/* Paper on the map's surface, as the board's frames are (board.css). */
+/* A folder: the title in a tab, and under it what the step is. No outline: the card is its fill. */
 .flow-step {
   position: absolute;
   left: 0;
   top: 0;
   width: 232px;
-  border-radius: 8px;
-  background: var(--background);
-  box-shadow: 0 0 0 1px var(--background-05);
   cursor: pointer;
   user-select: none;
+  outline: none;
+  --tab: var(--flow-card);
 }
 
-.flow-step.choice,
+.flow-tab {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: fit-content;
+  min-width: 64px;
+  max-width: calc(100% - var(--flow-round));
+  min-height: 28px;
+  padding: 5px 12px;
+  border-radius: var(--flow-round) var(--flow-round) 0 0;
+  background: var(--tab);
+}
+
+/* (The inside corner, where the tab's side runs out into the top of the card.) */
+.flow-tab::after {
+  content: "";
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  width: var(--flow-round);
+  height: var(--flow-round);
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--flow-round) - 0.5px), var(--tab) var(--flow-round));
+}
+
+.flow-body {
+  position: relative;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-radius: 0 var(--flow-round) var(--flow-round) var(--flow-round);
+  background: var(--flow-card);
+}
+
 .flow-step:hover {
-  box-shadow: 0 0 0 1px var(--flow-line);
+  --tab: color-mix(in srgb, var(--foreground) 12%, var(--flow-card));
 }
 
-.flow-step.end {
-  border-radius: 18px;
-}
-
-/* (Its word says it is new or changed. The accent is the selected step's.) */
-.flow-step.new {
-  box-shadow: none;
-  outline: 1.5px dashed var(--flow-line);
-  outline-offset: 0;
-}
-
+/* The selected one: its tab is filled, and the card is ringed with the same. */
 .flow-step.on {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  --tab: var(--accent);
+}
+
+.flow-step.on:not(.end) .flow-tab {
+  color: var(--background);
+}
+
+.flow-step.on :is(.flow-tab, .flow-body) {
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* The keys go to it, as against to the page or a field. */
-.flow-step.on:focus-visible {
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 25%, transparent);
+.flow-step.on:not(.end):focus-visible :is(.flow-tab, .flow-body) {
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 0 0 5px color-mix(in srgb, var(--accent) 25%, var(--flow-room));
+}
+
+/* (One ring around the two: the tab lies over the card's, and its own stops where they meet.) */
+.flow-step.on:not(.end):focus-visible .flow-tab {
+  z-index: 1;
+  clip-path: inset(-5px calc(-5px - var(--flow-round)) 0 -5px);
+}
+
+/* Where the process ends: a plain outline, with no card to open. */
+.flow-step.end {
+  border-radius: 18px;
+  background: var(--flow-room);
+  box-shadow: 0 0 0 1px var(--flow-line);
+}
+
+.flow-step.end :is(.flow-tab, .flow-body) {
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.flow-step.end .flow-tab {
+  padding-top: 9px;
+}
+
+.flow-step.end .flow-tab::after {
+  content: none;
+}
+
+.flow-step.end.on {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.flow-step.end.on:focus-visible {
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 0 0 5px color-mix(in srgb, var(--accent) 25%, var(--flow-room));
 }
 
 .flow-step:active {
   cursor: grabbing;
+}
+
+/* The whole map: each step a pill with its title. */
+.pills .flow-step {
+  width: max-content;
+  max-width: 208px;
+}
+
+.pills .flow-tab {
+  width: auto;
+  max-width: none;
+  height: 28px;
+  border-radius: 14px;
+}
+
+.pills .flow-step :is(h2, .flow-rename) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pills .flow-body,
+.pills .flow-tab::after {
+  display: none;
+}
+
+.pills .flow-step.end {
+  border-radius: 14px;
+}
+
+.pills .flow-step.end .flow-tab {
+  padding-top: 5px;
+}
+
+/* (A pill is all tab: chosen, it is filled, an end's too.) */
+.pills .flow-step.end.on .flow-tab {
+  background: var(--accent);
+  color: var(--background);
+}
+
+.pills .flow-step.on:focus-visible .flow-tab {
+  clip-path: none;
 }
 
 /* ── card picture and sketch ────────────────────────────────────────────────────────────────── */
@@ -296,14 +421,9 @@ svg.flow-lines path.head.hot {
 .flow-pic {
   position: relative;
   height: 145px;
-  margin: 4px 4px 0;
-  border-radius: 5px;
+  border-radius: 8px;
   overflow: hidden;
-  background: var(--surface);
-}
-
-.flow-pic.empty {
-  border: 1px dashed var(--background-05);
+  background: var(--flow-well);
 }
 
 /* A drawn screen shows all of its parts. */
@@ -349,7 +469,7 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-sk {
-  background: var(--surface);
+  background: var(--flow-well);
   color: var(--foreground);
   padding: 8px;
   display: grid;
@@ -368,7 +488,7 @@ svg.flow-lines path.head.hot {
   width: 64%;
   border-radius: 6px;
   border: 1px dashed var(--flow-line);
-  background: var(--background);
+  background: var(--flow-card);
 }
 
 .flow-sk-head {
@@ -418,41 +538,43 @@ svg.flow-lines path.head.hot {
 
 /* ── card body, rename, chips, add button ───────────────────────────────────────────────────── */
 
-.flow-txt {
-  padding: 8px 10px 10px;
-  display: grid;
-  gap: 2px;
-}
-
 .flow-step h2 {
-  font-size: var(--text-ui);
-  line-height: 1.3;
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 
+/* (As wide as its words, as the title it stands in for is.) */
 .flow-rename {
-  width: 100%;
-  font-size: var(--text-ui);
-  line-height: 1.3;
+  field-sizing: content;
+  min-width: 40px;
+  max-width: 100%;
   font-weight: var(--weight-strong);
-  padding: 0 2px;
+  padding: 0;
   border: 0;
-  border-bottom: 1.5px solid var(--accent);
-  background: var(--background);
+  background: none;
+  color: inherit;
   outline: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   user-select: text;
 }
 
 .flow-tag {
+  flex: none;
   color: var(--accent);
 }
 
-.flow-tag.guess {
+.flow-step.on .flow-tag {
+  color: inherit;
+}
+
+.flow-guess {
+  padding: 0 8px;
   color: var(--ink-bad);
 }
 
 .flow-step-what {
+  margin: 4px 8px;
   color: var(--muted);
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -460,33 +582,53 @@ svg.flow-lines path.head.hot {
   overflow: hidden;
 }
 
-.flow-chips {
-  padding: 0 4px 6px;
+.flow-step.end .flow-step-what {
+  margin-top: -4px;
+}
+
+.flow-way {
+  padding: 0 4px 4px;
   display: grid;
-  gap: 2px;
+  justify-items: start;
+  gap: 4px;
+}
+
+.flow-way > span {
+  padding: 0 4px;
+  color: var(--muted);
 }
 
 .flow-chip {
-  padding: 3px 6px;
-  border-radius: 4px;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 4px 12px 4px 8px;
+  border-radius: 13px;
+  background: var(--flow-well);
   text-align: left;
 }
 
-.flow-chip:hover,
-.flow-chip:focus-visible {
-  background: var(--hover-fill);
-  color: var(--foreground);
+.flow-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+.flow-chip:hover {
+  background: color-mix(in srgb, var(--foreground) 12%, var(--flow-well));
+}
+
+/* (On the line down to the next step: FLOW_SPINE_X.) */
 .flow-add {
   position: absolute;
-  left: 50%;
-  bottom: -11px;
-  width: 22px;
-  height: 22px;
-  margin-left: -11px;
-  border-radius: 11px;
+  left: 14px;
+  bottom: -15px;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
   background: var(--accent);
   color: var(--background);
   display: grid;
@@ -586,7 +728,7 @@ svg.flow-lines path.head.hot {
 /* One height for every step, so the map keeps its place from step to step. */
 .flow-foot {
   flex: none;
-  height: 146px;
+  height: 136px;
   overflow-y: auto;
   border-top: 1px solid var(--rule);
   padding: 6px 12px 8px;
@@ -607,8 +749,6 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-foot-head h2 {
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   font-weight: var(--weight-strong);
   min-width: 0;
   overflow: hidden;
@@ -645,13 +785,12 @@ svg.flow-lines path.head.hot {
   width: 100%;
   field-sizing: content;
   min-height: 32px;
+  align-content: center;
   overflow: hidden;
   padding: 5px 8px;
   border: 1px solid var(--background-05);
   border-radius: var(--radius);
   background: var(--background);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   resize: none;
   user-select: text;
 }
@@ -739,14 +878,13 @@ svg.flow-lines path.head.hot {
   min-width: 0;
   field-sizing: content;
   min-height: 32px;
+  align-content: center;
   max-height: 116px;
   overflow-y: auto;
   padding: 5px 8px;
   border: 1px solid var(--background-05);
   border-radius: var(--radius);
   background: var(--background);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
   resize: none;
   user-select: text;
 }
@@ -799,7 +937,6 @@ svg.flow-lines path.head.hot {
 }
 
 .flow-pop h3 {
-  font-size: var(--text-ui);
   font-weight: var(--weight-strong);
 }
 

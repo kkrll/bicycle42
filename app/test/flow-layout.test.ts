@@ -207,3 +207,54 @@ test("arrow-key navigation moves along main path, into side branches, and back",
   assert.equal(neighborStep(l, "side-b", "up"), "side-a")
   assert.equal(neighborStep(l, "a", "up"), undefined)
 })
+
+test("a line is straight wherever the cards let it be, square-cornered with a bend where not, and none between two that touch", () => {
+  const f = makeFlow(
+    [step("a"), step("b", { at: { x: 90, y: 260 } }), step("side", { side: true }), step("low", { side: true })],
+    [
+      { from: "a", to: "b", label: "" },
+      { from: "a", to: "side", label: "" },
+      { from: "a", to: "low", label: "" },
+    ],
+  )
+  const line = (l: ReturnType<typeof layoutFlow>, to: string) => l.lines.find((x) => x.to === to)!
+  const l = layoutFlow(f, { a: 180, b: 180, side: 90, low: 180 })
+  assert.match(line(l, "side").d, /^M[\d.]+ [\d.]+H[\d.]+$/, "across, though the two cards are not as tall")
+  assert.match(line(l, "low").d, /^M[^CL]+H[^CL]+V[^CL]+H[\d.]+$/, "across, down and across")
+  assert.match(line(l, "b").d, /^M[^CL]+V[^CL]+H[^CL]+V[\d.]+$/, "down, across and down")
+  const touching = layoutFlow(f, { a: 180, b: 180, side: 90, low: 180 }, { side: { x: FLOW_CARD_W + 4, y: 0 } })
+  assert.equal(line(touching, "side").d, "")
+  assert.equal(line(touching, "side").ends, "")
+})
+
+test("the whole map as pills: no higher than their titles, lines from each one's own right, places of cards let be", () => {
+  const f = makeFlow(
+    [step("a", { at: { x: 500, y: 900 } }), step("b"), step("side", { side: true })],
+    [
+      { from: "a", to: "b", label: "" },
+      { from: "a", to: "side", label: "" },
+    ],
+  )
+  const l = layoutFlow(f, { a: 300, b: 300, side: 300 }, undefined, { a: 90, b: 120, side: 100 })
+  assert.deepEqual(l.pos.a, { x: 0, y: 0 })
+  assert.deepEqual(l.pos.b, { x: 0, y: 56 })
+  assert.deepEqual(l.heights, { a: 28, b: 28, side: 28 })
+  assert.match(l.lines.find((x) => x.to === "side")!.d, /^M90 14\.5H[\d.]+$/)
+  assert.equal(l.bounds.width, l.pos.side!.x + 100)
+})
+
+test("among the pills, a branch goes down clear of every pill of its own column", () => {
+  const f = makeFlow(
+    [step("a"), step("long"), step("c"), step("s1", { side: true }), step("s2", { side: true }), step("s3", { side: true })],
+    [
+      { from: "a", to: "long", label: "" },
+      { from: "long", to: "c", label: "" },
+      { from: "a", to: "s1", label: "" },
+      { from: "a", to: "s2", label: "" },
+      { from: "a", to: "s3", label: "" },
+    ],
+  )
+  const l = layoutFlow(f, {}, undefined, { a: 60, long: 208, c: 90, s1: 90, s2: 90, s3: 90 })
+  const trunk = Number(/Q([\d.]+) /.exec(l.lines.find((x) => x.to === "s3")!.d)![1])
+  assert.ok(trunk > l.pos.long!.x + 208 && trunk < l.pos.s3!.x, `${trunk}`)
+})

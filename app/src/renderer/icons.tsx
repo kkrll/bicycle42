@@ -18,9 +18,12 @@ const PATHS = {
   tokens: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM16.75 13.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5z",
   phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM10.5 18h3",
   server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
-  down: "M6 9l6 6 6-6",
-  right: "M9 6l6 6-6 6",
+  // (A chevron stands by a line of words: as tall as their small letters, not their capitals.)
+  down: "M7.5 10l4.5 4.5 4.5-4.5",
+  right: "M10 7.5l4.5 4.5-4.5 4.5",
   plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  arrow: "M5 12h14M13.5 6.5L19 12l-5.5 5.5",
   close: "M6 6l12 12M18 6L6 18",
   // Send is the key that sends: ↵, the same drawing as on the keys.
   send: "M20 5v6a4 4 0 0 1-4 4H4M8.5 10.5L4 15l4.5 4.5",
@@ -39,11 +42,11 @@ const PATHS = {
 
   jump: "M12 5v14M6 13l6 6 6-6",
   thought: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
-  up: "M6 15l6-6 6 6",
+  up: "M7.5 14l4.5-4.5 4.5 4.5",
   pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6",
   branch: "M7 5v14M17 5v3a5 5 0 0 1-5 5H7",
   flag: "M6 21V4M6 5h11l-2 4 2 4H6",
-  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5",
+  trash: "M5 7.5h14M9.5 7.5V5h5v2.5M7 7.5L8 19h8l1-11.5",
   archive: "M4 5h16v4H4zM6 9v10h12V9M10 13h4",
   restore: "M4 5h16v4H4zM6 9v10h12V9M12 17v-5M9.5 14.5L12 12l2.5 2.5",
   attach: "M19 11.5l-7.4 7.4a4.6 4.6 0 0 1-6.5-6.5l7.8-7.8a3 3 0 0 1 4.3 4.3l-7.8 7.8a1.5 1.5 0 0 1-2.1-2.1L14.5 7.5",
