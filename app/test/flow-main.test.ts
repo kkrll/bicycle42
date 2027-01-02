@@ -499,8 +499,13 @@ test("pictures taken together are shown as they come and saved once: at the end,
   const taken = () => Object.keys(flow(h).pictures).join("")
   const onDisk = () => {
     const dir = path.join(h.dir, "flows")
-    const at = path.join(dir, fs.readdirSync(dir)[0]!)
-    return Object.keys(JSON.parse(fs.readFileSync(path.join(at, "flow.json"), "utf8")).pictures).join("") + fs.readdirSync(at).filter((f) => f.endsWith(".jpg")).length
+    if (!fs.existsSync(dir)) return ""
+    const name = fs.readdirSync(dir)[0]
+    if (!name) return ""
+    const at = path.join(dir, name)
+    const file = path.join(at, "flow.json")
+    if (!fs.existsSync(file)) return ""
+    return Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).pictures).join("") + fs.readdirSync(at).filter((f) => f.endsWith(".jpg")).length
   }
   /** Takes them, up to a page that never comes. */
   const upTo = async (last: string) => {
