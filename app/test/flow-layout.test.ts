@@ -258,3 +258,27 @@ test("among the pills, a branch goes down clear of every pill of its own column"
   const trunk = Number(/Q([\d.]+) /.exec(l.lines.find((x) => x.to === "s3")!.d)![1])
   assert.ok(trunk > l.pos.long!.x + 208 && trunk < l.pos.s3!.x, `${trunk}`)
 })
+
+test("a step's branches leave from one dot and its next step's line from another; lines keep their ids as cards move", () => {
+  const f = makeFlow(
+    [step("a"), step("b"), step("s1", { side: true }), step("s2", { side: true })],
+    [
+      { from: "a", to: "s1", label: "" },
+      { from: "a", to: "b", label: "" },
+      { from: "a", to: "s2", label: "" },
+    ],
+  )
+  const h = { a: 180, b: 180, s1: 180, s2: 180 }
+  const l = layoutFlow(f, h)
+  assert.deepEqual(l.ports, {
+    a: [
+      { kind: "side", at: { x: FLOW_CARD_W, y: 60.5 }, to: ["s1", "s2"] },
+      { kind: "main", at: { x: 24.5, y: 180 }, to: ["b"] },
+    ],
+  })
+  // (Up against the card it comes from, a step has no line, and the dot is the other one's.)
+  const moved = layoutFlow(f, h, { s1: { x: FLOW_CARD_W + 4, y: 0 } })
+  assert.deepEqual(moved.ports.a!.find((p) => p.kind === "side")!.to, ["s2"])
+  assert.deepEqual(moved.lines.map((x) => x.id), l.lines.map((x) => x.id))
+  assert.equal(new Set(l.lines.map((x) => x.id)).size, 3)
+})

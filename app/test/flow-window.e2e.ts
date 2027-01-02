@@ -137,10 +137,13 @@ async function main() {
   check("Escape closes it, back on the button that opened it", (await until(`!${POP}`)) && /flow-build/.test(await focus()), await focus())
   await js(`document.querySelector(".flow-build").click()`)
   await until(POP)
-  p = await at(`${card} h2`)
+  // (One that is in view, once the map has come to the step that was added.)
+  await sleep(350)
+  const inView = await js<string>(`[...document.querySelectorAll(".flow-step:not(.on)")].find((e) => { const r = e.querySelector("h2").getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })?.dataset.id`)
+  p = await at(`.flow-step[data-id="${inView}"] h2`)
   mouse("mouseDown", p.x, p.y)
   mouse("mouseUp", p.x, p.y)
-  check("…and so does a press on a step", await until(`!${POP}`))
+  check("…and so does a press on a step, which is then the selected one", await until(`!${POP} && ${ON}?.dataset.id === ${JSON.stringify(inView)}`), inView)
   await js(`document.querySelector(".flow-more").click()`)
   await until(POP)
   await js(`(document.querySelector(".flow-pop-item.bad").click(), document.querySelector(".flow-pop-confirm .flow-btn-bad").click())`)
@@ -205,6 +208,100 @@ async function main() {
   await js(`document.querySelector(".panel-tab").click()`)
   await sleep(260)
   check("an arrow just before going to the chat sends the page nowhere", (await mockFlow<string>("f.shown?.step")) === at0)
+
+  // ── what is drawn stays the same elements as the steps move ──
+  await open()
+  const pickStep = async (id: string) => {
+    await js(`document.querySelector('.flow-step[data-id="${id}"]').focus()`)
+    key("Return")
+    await until(`${ON}?.dataset.id === "${id}"`)
+    await sleep(350)
+  }
+  // (A second branch out of one step, which the mock's flow has none of; choosing a step sends the state.)
+  await mockFlow(`f.flow.links.push({ from: "armed", to: "too-old", label: "too late" })`)
+  await pickStep("armed")
+  await until(`document.querySelectorAll(".flow-cap").length > 8 && /too late/.test(document.querySelector(".flow-plane").textContent)`)
+  await js(`(() => {
+    window.__redrawn = []
+    new MutationObserver((all) => { for (const m of all) for (const n of [...m.addedNodes, ...m.removedNodes]) window.__redrawn.push(n.className?.baseVal ?? n.className ?? n.nodeName) })
+      .observe(document.querySelector(".flow-plane"), { childList: true, subtree: true })
+    window.__paths = [...document.querySelectorAll(".flow-lines path")]
+  })()`)
+  const redrawn = () => js<string[]>(`[...new Set(window.__redrawn)]`)
+  const ways = () => js<string>(`window.__paths.map((p) => p.getAttribute("d")).join()`)
+  const way0 = await ways()
+  await js(`${ON}.querySelector(".flow-chip").focus()`)
+  await js(`${ON}.querySelector(".flow-body").style.paddingBottom = "60px"`)
+  await sleep(120)
+  const grown = [(await ways()) !== way0, await focus(), await redrawn()] as const
+  // Caught 2027-01-02: each new height made every line, dot and way out again, and the keyboard was nowhere.
+  check("a card that grows moves the lines, and the way out that has the keyboard keeps it", grown[0] && grown[1] === "flow-chip" && !grown[2].length, grown)
+  const armed = `.flow-step[data-id="armed"]`
+  p = await at(`${armed} h2`)
+  const way1 = await ways()
+  mouse("mouseDown", p.x, p.y)
+  for (let i = 1; i <= 6; i++) (mouse("mouseMove", p.x + i * 8, p.y + i * 4), await sleep(16))
+  const way2 = await ways()
+  mouse("mouseUp", p.x + 48, p.y + 24)
+  await until(`window.__mock.state.flow.flow.steps.find((s) => s.id === "armed").at`)
+  await sleep(60)
+  check("a drag moves the lines, and makes none of them again", way2 !== way1 && !(await redrawn()).length, await redrawn())
+
+  // Caught 2027-01-02: for a quarter of a second after a drop the card was held there, whatever the map said.
+  await js(`${ON}.focus()`)
+  key("z", ["control"])
+  await until(`!window.__mock.state.flow.flow.steps.find((s) => s.id === "armed").at`)
+  await sleep(40)
+  const undone = await at(`${armed} h2`)
+  check("a drop taken back at once puts the card back at once", Math.abs(undone.x - p.x) < 2 && Math.abs(undone.y - p.y) < 2, [p, undone])
+
+  // ── two branches of one step, one of them the selected one's ──
+  await js(`window.__redrawn.length = 0`)
+  await pickStep("stuck")
+  const branch = await js<{ last: boolean[]; hot: number[]; dots: boolean[]; same: boolean }>(`(() => {
+    const layers = [...document.querySelectorAll("svg.flow-lines")].map((s) => [...s.querySelectorAll("path")])
+    return {
+      last: layers.map((l) => l.at(-1).classList.contains("hot")),
+      hot: layers.map((l) => l.filter((p) => p.classList.contains("hot")).length),
+      dots: [...document.querySelectorAll('${armed} .flow-port')].map((d) => d.classList.contains("hot")).sort(),
+      same: layers.flat().length === window.__paths.length && layers.flat().every((p) => window.__paths.includes(p)),
+    }
+  })()`)
+  // Caught 2027-01-02: a grey branch, and its dot, were painted over the selected one's.
+  check("the selected step's line is painted last, over the branch beside it", branch.last.every(Boolean) && branch.hot.join() === "1,1", branch)
+  check("…with one dot for both branches, in its colour, and the same lines as before", branch.dots.join() === "false,true" && branch.same, branch)
+
+  // ── nearer and further with the pills ──
+  const plane = () => js<[boolean, string]>(`(() => { const e = document.querySelector(".flow-plane"); return [e.classList.contains("pills"), e.style.transform] })()`)
+  const pinch = (sel: string, deltaY: number) =>
+    js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}), r = e.getBoundingClientRect(); e.dispatchEvent(new WheelEvent("wheel", { deltaY: ${deltaY}, ctrlKey: true, bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 })) })()`)
+  await js(`${FIT}.click()`)
+  await sleep(100)
+  const pilled = await plane()
+  await pinch(".flow-room", 100)
+  await js(`document.querySelector('[aria-label="Zoom out"]').click()`)
+  await pinch(".flow-room", -6)
+  await sleep(60)
+  const still = await plane()
+  check("nothing is further out than the pills: they keep their size", pilled[0] && still.join() === pilled.join() && (await js<boolean>(`document.querySelector('[aria-label="Zoom out"]').disabled`)), [pilled, still])
+  p = await at(`${armed} h2`)
+  mouse("mouseDown", p.x, p.y)
+  await until(`document.querySelector('${armed}').matches(":active")`)
+  const held = await js<[boolean, string]>(`[document.querySelector('${armed}').matches(":active"), getComputedStyle(document.querySelector('${armed}')).cursor]`)
+  mouse("mouseMove", p.x + 20, p.y)
+  mouse("mouseUp", p.x + 20, p.y)
+  check("a pill that is pressed is not shown as one to drag", held[0] && held[1] === "pointer", held)
+  await sleep(220)
+  await pinch(armed, -100)
+  await pinch(armed, -100)
+  await sleep(60)
+  const near = await plane()
+  const mid = await js<[number, number]>(`(() => { const r = document.querySelector(".flow-room").getBoundingClientRect(), b = document.querySelector('${armed}').getBoundingClientRect(); return [b.x + b.width / 2 - r.x - r.width / 2, b.y + b.height / 2 - r.y - r.height / 2] })()`)
+  check("a pinch toward a pill brings its card, at full size", !near[0] && !near[1].includes("scale") && mid.every((d) => Math.abs(d) < 3), [near, mid])
+  await sleep(220)
+  await pinch(armed, 20)
+  await sleep(60)
+  check("…and the next one zooms the cards", (await plane())[1].includes("scale"), await plane())
 
   // ── the Build dialog in the narrowest panel, and with the panel put away ──
   await open()

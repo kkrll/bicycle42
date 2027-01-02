@@ -33,6 +33,8 @@ const BEND = 12
 export type Point = { x: number; y: number }
 
 export type FlowLine = {
+  /** The same for as long as the two steps are linked, wherever they are. */
+  id: string
   from: string
   to: string
   label: string
@@ -41,10 +43,17 @@ export type FlowLine = {
   d: string
   /** SVG path for the arrow it ends in. */
   head: string
-  /** Where on its source card the dot is that it leaves from, from the card's top left. */
-  port: Point
   /** Top-left of its label, in canvas space. */
   labelAt: Point
+}
+
+/** The dot on a card's edge that lines leave from: one for all of its branches, one for the next step. */
+export type FlowPort = {
+  kind: FlowLine["kind"]
+  /** From the card's top left. */
+  at: Point
+  /** The steps its lines go to. */
+  to: string[]
 }
 
 export type FlowChip = { from: string; to: string; label: string }
@@ -60,13 +69,15 @@ export type FlowLayout = {
   col: Record<string, number>
   /** Drawn neighbour lines, with their paths and label places. */
   lines: FlowLine[]
+  /** The dots those lines leave from, by their source step's id. */
+  ports: Record<string, FlowPort[]>
   /** Back/skip/cycle links grouped by their source step id. */
   chips: Record<string, FlowChip[]>
   /** Tight bounding box of every card on the canvas. */
   bounds: Rect
 }
 
-type RawLine = { from: string; to: string; label: string; kind: "main" | "side" }
+type RawLine = { id: string; from: string; to: string; label: string; kind: "main" | "side" }
 
 const defaultHeight = (step: FlowStep) => (step.kind === "screen" ? FLOW_DEFAULT_SCREEN_H : FLOW_DEFAULT_STEP_H)
 
@@ -88,7 +99,7 @@ export function layoutFlow(
 ): FlowLayout {
   const steps = flow.steps
   if (!steps.length) {
-    return { pos: {}, heights: {}, widths: {}, col: {}, lines: [], chips: {}, bounds: { x: 0, y: 0, width: 0, height: 0 } }
+    return { pos: {}, heights: {}, widths: {}, col: {}, lines: [], ports: {}, chips: {}, bounds: { x: 0, y: 0, width: 0, height: 0 } }
   }
 
   const byId = new Map(steps.map((s) => [s.id, s]))
@@ -126,11 +137,11 @@ export function layoutFlow(
   const col: Record<string, number> = {}
   const rawLines: RawLine[] = []
   const lineKey = new Set<string>()
-  const addLine = (l: RawLine) => {
-    const k = `${l.from}\0${l.to}`
-    if (lineKey.has(k)) return
-    lineKey.add(k)
-    rawLines.push(l)
+  const addLine = (l: FlowLink, kind: RawLine["kind"]) => {
+    const id = `${l.from}\0${l.to}`
+    if (lineKey.has(id)) return
+    lineKey.add(id)
+    rawLines.push({ id, from: l.from, to: l.to, label: l.label, kind })
   }
 
   // Main steps occupy column 0; BFS outward assigns every reachable side step its shallowest
@@ -147,7 +158,7 @@ export function layoutFlow(
       for (const l of outLinks.get(from) ?? []) {
         if (col[l.to] !== undefined) continue
         col[l.to] = col[from]! + 1
-        addLine({ from: l.from, to: l.to, label: l.label, kind: "side" })
+        addLine(l, "side")
         queue.push(l.to)
       }
     }
@@ -169,7 +180,7 @@ export function layoutFlow(
     const prev = main[i - 1]!
     const cur = main[i]!
     const link = links.find((l) => l.from === prev.id && l.to === cur.id)
-    if (link) addLine({ from: link.from, to: link.to, label: link.label, kind: "main" })
+    if (link) addLine(link, "main")
   }
 
   // Every remaining link (skips, back-edges, cross-edges, cycle closers) becomes a jump chip on
@@ -223,6 +234,14 @@ export function layoutFlow(
     (a, b) => pos[b]!.y - pos[a]!.y,
   )
 
+  const ports: Record<string, FlowPort[]> = {}
+  const leaves = (l: RawLine, at: Point) => {
+    const own = (ports[l.from] ??= [])
+    const port = own.find((p) => p.kind === l.kind)
+    if (port) port.to.push(l.to)
+    else own.push({ kind: l.kind, at, to: [l.to] })
+  }
+
   const lines: FlowLine[] = rawLines.map((l) => {
     const a = pos[l.from]!
     const b = pos[l.to]!
@@ -246,11 +265,11 @@ export function layoutFlow(
         // The reviewer dragged the next step above this one: a curve, out of the foot and in at the top.
         seg = `C${x1} ${round(y1 + 48)} ${x2} ${round(y2 - 48)} ${x2} ${y2}`
       }
+      leaves(l, { x: x1 - a.x, y: ah })
       return {
         ...l,
         d: `M${x1} ${y1}${seg}`,
         head: arrowDown(x2, tip),
-        port: { x: x1 - a.x, y: ah },
         labelAt: { x: round(Math.max(x1, x2) + 12), y: round(m - 9) },
       }
     }
@@ -268,7 +287,7 @@ export function layoutFlow(
     const dy = y2 - y1
     const labelAt = { x: round(b.x + 12), y: round(b.y - 21) }
     // (Dragged up against each other, or one over the other: no room for a line, and none needed.)
-    if (Math.abs(b.x - a.x - aw) < 14 && Math.abs(dy) < bh) return { ...l, d: "", head: "", port: { x: aw, y: y1 - a.y }, labelAt }
+    if (Math.abs(b.x - a.x - aw) < 14 && Math.abs(dy) < bh) return { ...l, d: "", head: "", labelAt }
     let seg: string
     if (!dy && x2 > x1) {
       seg = `H${x2}`
@@ -280,11 +299,11 @@ export function layoutFlow(
       // Reviewer dragged the target left of its source: curve cleanly instead of folding back.
       seg = `C${round(x1 + 48)} ${y1} ${round(x2 - 48)} ${y2} ${x2} ${y2}`
     }
+    leaves(l, { x: aw, y: y1 - a.y })
     return {
       ...l,
       d: `M${x1} ${y1}${seg}`,
       head: arrowRight(tip, y2),
-      port: { x: aw, y: y1 - a.y },
       // (Over the title, and in line with it.)
       labelAt,
     }
@@ -309,6 +328,7 @@ export function layoutFlow(
     widths,
     col,
     lines,
+    ports,
     chips,
     bounds: { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) },
   }

@@ -1,7 +1,7 @@
 // The flow map (shared/flow.ts, main/flow.ts): an interactive map of a site's process in the
 // left panel. Panning and zooming move one CSS transform on `.flow-plane` without re-rendering
 // cards; step pictures live in a local store here, fetched on demand when `taken` changes.
-import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createSelector, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { FLOW_STEPS_MAX, stopsAt, type FlowPicture, type FlowState, type FlowStep } from "../shared/flow"
 import { fitCamera, zoomAt, type Camera } from "./board-layout"
@@ -18,6 +18,9 @@ const typing = (t: EventTarget | null) =>
   t instanceof HTMLSelectElement ||
   t instanceof HTMLTextAreaElement ||
   (t instanceof HTMLElement && t.isContentEditable)
+
+/** Ids alone, so that a list drawn from them keeps its elements while what they stand for moves. */
+const sameIds = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]) }
 
 /** Renders a step's `sketch` lines ("Heading: …", "Button: …", "Field: …", "Picture: …", …). */
 function FlowSketch(props: { parts: string[]; overlay?: boolean }) {
@@ -107,7 +110,7 @@ function StepPicture(props: { step: FlowStep; meta?: FlowPicture; src?: string }
       <Show when={crop()}>
         {(c) => (
           <>
-            <img src={props.src!} alt="" draggable={false} style={c().img} />
+            <img src={props.src!} alt="" decoding="async" draggable={false} style={c().img} />
             <Show when={c().mark}>{(m) => <span class="flow-mark" style={m()} aria-hidden="true" />}</Show>
           </>
         )}
@@ -146,6 +149,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
   // ── selection ─────────────────────────────────────────────────────────────────────────────────
   const [selectedId, setSelectedId] = createSignal(fs().shown?.step ?? flow()?.steps[0]?.id ?? "")
+  const isSelected = createSelector(selectedId)
   createEffect(() => {
     const f = flow()
     if (!f?.steps.length) return
@@ -206,26 +210,31 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
    *  too small to read). Their widths are measured as they are drawn, the cards' heights kept. */
   const [pills, setPills] = createSignal(false)
   const [widths, setWidths] = createStore<Record<string, number>>({})
-  const cardObserver = new ResizeObserver((entries) => {
-    if (pills()) return void measurePills()
-    let changed = false
-    for (const entry of entries) {
-      const el = entry.target as HTMLElement
-      const id = el.dataset.id
-      if (!id) continue
-      const h = Math.round(el.offsetHeight)
-      if (h > 0 && heights[id] !== h && pendingHeights.get(id) !== h) {
-        pendingHeights.set(id, h)
-        changed = true
+  const cardObserver = new ResizeObserver((entries) =>
+    batch(() => {
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement
+        const id = el.dataset.id
+        if (!id) continue
+        // (As the observer has it: asking the card would have the browser lay the page out again.)
+        const box = entry.borderBoxSize[0]
+        if (pills()) {
+          const w = Math.round(box?.inlineSize ?? el.offsetWidth)
+          if (w > 0) setWidths(id, w)
+        } else {
+          const h = Math.round(box?.blockSize ?? el.offsetHeight)
+          if (h > 0) pendingHeights.set(id, h)
+        }
       }
-    }
-    if (changed && !heightFrame) heightFrame = requestAnimationFrame(flushHeights)
-  })
+      if (pendingHeights.size && !heightFrame) heightFrame = requestAnimationFrame(flushHeights)
+    }),
+  )
   onCleanup(() => {
     cardObserver.disconnect()
     if (heightFrame) cancelAnimationFrame(heightFrame)
   })
 
+  /** Every pill at once, as they have just been drawn: Fit places them before the observer is heard from. */
   const measurePills = () =>
     batch(() => {
       for (const [id, el] of cardEls) if (el.offsetWidth && widths[id] !== el.offsetWidth) setWidths(id, el.offsetWidth)
@@ -238,7 +247,23 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     const d = dragOverride()
     return layoutFlow(f, heights, d ? { [d.id]: d.at } : undefined, pills() ? widths : undefined)
   })
-  const isNew = (id: string) => !!flow()?.steps.some((s) => s.id === id && s.state === "new")
+  const lineById = createMemo(() => new Map(layout()?.lines.map((l) => [l.id, l])))
+  const lineIds = createMemo(() => layout()?.lines.map((l) => l.id) ?? [], [], sameIds)
+  const isHot = (id: string) => {
+    const l = lineById().get(id)
+    return !!l && (isSelected(l.from) || isSelected(l.to))
+  }
+  /** As they are painted: the selected step's lines last, over the grey ones they share a way with. */
+  const paintedIds = createMemo(
+    () => {
+      const sel = selectedId()
+      const hot = (id: string) => id.split("\0").includes(sel)
+      return [...lineIds().filter((id) => !hot(id)), ...lineIds().filter(hot)]
+    },
+    [],
+    sameIds,
+  )
+  const newIds = createMemo(() => new Set(flow()?.steps.filter((s) => s.state === "new").map((s) => s.id)))
   const titleById = createMemo(() => {
     const m = new Map<string, string>()
     for (const s of flow()?.steps ?? []) m.set(s.id, s.title)
@@ -329,14 +354,14 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       y: along(s.height, bounds.y - 20, bounds.height + 20, p.y + (high[id] ?? 0) / 2),
     })
   }
-  /** Back to the cards, at the selected one. */
-  const showCards = () => {
+  /** Back to the cards, at the selected one or the one asked for. */
+  const showCards = (id = selectedId()) => {
     setPills(false)
-    commitCam({ ...cam(), zoom: 1 })
-    centerOn(selectedId(), false)
+    centerOn(id, false)
   }
+  /** The pills are always at their own size: nothing is further out, and nearer are the cards. */
   const zoomBy = (factor: number) => {
-    if (pills() && factor > 1) return showCards()
+    if (pills()) return void (factor > 1 && showCards())
     const s = size()
     const cur = pendingCam ?? cam()
     commitCam(zoomAt(cur, cur.zoom * factor, { x: s.width / 2, y: s.height / 2 }), true)
@@ -375,10 +400,12 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
   let userMoved = false
   let fittedMeasured = false
   createEffect(() => {
+    // (First: what is not read is not listened to, and this is done with after the first fit.)
+    if (userMoved || fittedMeasured) return
     const s = size()
     const l = layout()
     const measuredCount = Object.keys(heights).length
-    if (userMoved || fittedMeasured || s.width <= 0 || !l || l.bounds.width <= 0) return
+    if (s.width <= 0 || !l || l.bounds.width <= 0) return
     fitInitial()
     if (measuredCount >= (flow()?.steps.length ?? 0) && measuredCount > 0) fittedMeasured = true
   })
@@ -407,12 +434,26 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     panDrag = undefined
     setPanning(false)
   }
+  /** How far a pinch on the pills has come toward the cards, and when the last of it was heard. */
+  let nearer = 0
+  let pinched = -Infinity
+  const NEARER = 20
   const onWheel = (e: WheelEvent) => {
     e.preventDefault()
     if (!roomEl) return
     if (e.ctrlKey || e.metaKey) {
-      const at = roomOrigin ?? (roomOrigin = roomEl.getBoundingClientRect())
       const d = Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY))
+      const goesOn = e.timeStamp - pinched < 200
+      if (pills()) {
+        nearer = d < 0 ? (goesOn ? nearer : 0) - d : 0
+        pinched = e.timeStamp
+        if (nearer < NEARER) return
+        userMoved = true
+        return showCards((e.target as HTMLElement).closest<HTMLElement>(".flow-step")?.dataset.id)
+      }
+      // (The rest of the pinch that brought the cards: it would take them past their own size.)
+      if (goesOn) return void (pinched = e.timeStamp)
+      const at = roomOrigin ?? (roomOrigin = roomEl.getBoundingClientRect())
       moveCam((c) => zoomAt(c, c.zoom * Math.exp(-d * 0.01), { x: e.clientX - at.x, y: e.clientY - at.y }))
       return
     }
@@ -552,6 +593,13 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
     if (dragFrame) cancelAnimationFrame(dragFrame)
   })
 
+  // A card that was dropped is held where it is until the map has it there.
+  createEffect(() => {
+    const held = dragOverride()
+    const at = held && flow()?.steps.find((s) => s.id === held.id)?.at
+    if (at && at.x === held.at.x && at.y === held.at.y) setDragOverride(null)
+  })
+
   const onCardPointerDown = (e: PointerEvent, s: FlowStep) => {
     if (e.button !== 0) return
     if ((e.target as HTMLElement).closest("button, input, textarea")) return
@@ -596,8 +644,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
       const over = () => void (dragOverride() === dropped && setDragOverride(null))
       void b42
         .invoke("editFlow", { op: "move", step: s.id, at: latest })
-        // (The state that has the step there comes a moment after the reply.)
-        .then(() => setTimeout(over, 250), (err) => (over(), setNotice(message(err))))
+        // (The state that has the step there comes a moment after the reply, and lets go of it; this is for one that never does.)
+        .then(() => setTimeout(over, 1000), (err) => (over(), setNotice(message(err))))
     }
     card.addEventListener("pointermove", onMove)
     card.addEventListener("pointerup", onUp)
@@ -1009,34 +1057,36 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                           style={{ overflow: "visible" }}
                           aria-hidden="true"
                         >
-                          <For each={l().lines}>
-                            {(line) => {
-                              const hot = () => selectedId() === line.from || selectedId() === line.to
-                              return (
-                                <path d={line.d} classList={{ hot: hot(), new: isNew(line.from) || isNew(line.to) }} />
-                              )
+                          <For each={paintedIds()}>
+                            {(id) => {
+                              const line = () => lineById().get(id)
+                              const isNew = () => newIds().has(line()?.from ?? "") || newIds().has(line()?.to ?? "")
+                              return <path d={line()?.d} classList={{ hot: isHot(id), new: isNew() }} />
                             }}
                           </For>
                         </svg>
-                        <For each={l().lines}>
-                          {(line) => (
-                            <Show when={line.label}>
-                              <span
-                                class="flow-cap"
-                                style={{ left: `${line.labelAt.x}px`, top: `${line.labelAt.y}px` }}
-                                aria-hidden="true"
-                              >
-                                {line.label}
-                              </span>
-                            </Show>
-                          )}
+                        <For each={lineIds()}>
+                          {(id) => {
+                            const line = () => lineById().get(id)
+                            return (
+                              <Show when={line()?.label}>
+                                <span
+                                  class="flow-cap"
+                                  style={{ left: `${line()?.labelAt.x}px`, top: `${line()?.labelAt.y}px` }}
+                                  aria-hidden="true"
+                                >
+                                  {line()?.label}
+                                </span>
+                              </Show>
+                            )
+                          }}
                         </For>
                         <For each={f().steps}>
                           {(s) => {
                             const pos = () => l().pos[s.id] ?? { x: 0, y: 0 }
-                            const isOn = () => selectedId() === s.id
+                            const isOn = () => isSelected(s.id)
                             const isRenaming = () => renamingId() === s.id
-                            const chips = () => l().chips[s.id] ?? []
+                            const goesTo = createMemo(() => (l().chips[s.id] ?? []).map((c) => c.to), [], sameIds)
                             return (
                               <article
                                 class={`flow-step ${s.kind} ${s.state}${isOn() ? " on" : ""}`}
@@ -1107,40 +1157,44 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                                     <p class="flow-guess">Not confirmed in the code</p>
                                   </Show>
                                   {/* The ways out that go to a step drawn elsewhere: what one does, then where it goes. */}
-                                  <For each={chips()}>
-                                    {(chip) => (
-                                      <div class="flow-way">
-                                        <Show when={chip.label}>
-                                          <span aria-hidden="true">{chip.label}</span>
-                                        </Show>
-                                        <button
-                                          type="button"
-                                          class="flow-chip"
-                                          aria-label={`${chip.label || "Then"}: go to ${titleById().get(chip.to) ?? chip.to}`}
-                                          tabindex={isOn() ? 0 : -1}
-                                          onClick={(e) => {
-                                            e.stopPropagation()
-                                            pick(chip.to)
-                                            centerOn(chip.to)
-                                            focusCard(chip.to)
-                                          }}
-                                        >
-                                          <Icon name="arrow" />
-                                          <span>{titleById().get(chip.to) ?? chip.to}</span>
-                                        </button>
-                                      </div>
-                                    )}
+                                  <For each={goesTo()}>
+                                    {(to) => {
+                                      const label = () => l().chips[s.id]?.find((c) => c.to === to)?.label
+                                      const title = () => titleById().get(to) ?? to
+                                      return (
+                                        <div class="flow-way">
+                                          <Show when={label()}>
+                                            <span aria-hidden="true">{label()}</span>
+                                          </Show>
+                                          <button
+                                            type="button"
+                                            class="flow-chip"
+                                            aria-label={`${label() || "Then"}: go to ${title()}`}
+                                            tabindex={isOn() ? 0 : -1}
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              pick(to)
+                                              centerOn(to)
+                                              focusCard(to)
+                                            }}
+                                          >
+                                            <Icon name="arrow" />
+                                            <span>{title()}</span>
+                                          </button>
+                                        </div>
+                                      )
+                                    }}
                                   </For>
                                 </div>
-                                <For each={l().lines.filter((line) => line.from === s.id && line.head)}>
-                                  {(line) => (
+                                <Index each={l().ports[s.id]}>
+                                  {(port) => (
                                     <span
                                       class="flow-port"
-                                      classList={{ hot: isOn() || selectedId() === line.to }}
-                                      style={{ left: `${line.port.x}px`, top: `${line.port.y}px` }}
+                                      classList={{ hot: isOn() || port().to.some(isSelected) }}
+                                      style={{ left: `${port().at.x}px`, top: `${port().at.y}px` }}
                                     />
                                   )}
-                                </For>
+                                </Index>
                                 <Show when={canAdd()}>
                                   <button
                                     type="button"
@@ -1162,8 +1216,8 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
                         </For>
                         {/* (Over the cards: the keyboard's ring around one does not hide the arrow to it.) */}
                         <svg class="flow-lines" width="100%" height="100%" aria-hidden="true">
-                          <For each={l().lines}>
-                            {(line) => <path d={line.head} class="head" classList={{ hot: selectedId() === line.from || selectedId() === line.to }} />}
+                          <For each={paintedIds()}>
+                            {(id) => <path d={lineById().get(id)?.head} class="head" classList={{ hot: isHot(id) }} />}
                           </For>
                         </svg>
                       </>
@@ -1197,7 +1251,7 @@ export function FlowPane(props: { id: string; flowState: FlowState; hidden?: boo
 
                 <div class="flow-over">
                   <div class="flow-zoom" role="group" aria-label="Zoom">
-                    <button type="button" class="icon-btn small" aria-label="Zoom out" title="Zoom out" onClick={() => ((userMoved = true), zoomBy(0.8))}>
+                    <button type="button" class="icon-btn small" aria-label="Zoom out" title="Zoom out" disabled={pills()} onClick={() => ((userMoved = true), zoomBy(0.8))}>
                       <Icon name="minus" />
                     </button>
                     <button type="button" class="text-btn" title={pills() ? "Back to the cards" : "The whole map in view"} onClick={() => ((userMoved = true), pills() ? showCards() : fitAll())}>

@@ -336,7 +336,8 @@ svg.flow-lines path.head.hot {
   background: var(--accent);
 }
 
-.flow-step:active {
+/* (A pill is where the map puts it: there is nothing to drag.) */
+.flow-plane:not(.pills) .flow-step:active {
   cursor: grabbing;
 }
 
