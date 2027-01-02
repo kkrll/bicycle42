@@ -476,6 +476,140 @@ test("steps are pictured where no click is risky; maps and pictures are the proj
   }
 })
 
+/** Four screens, none with a click of the reviewer's. */
+const screens = () => ({ ...map(), steps: ["a", "b", "c", "d"].map((id) => ({ id, title: id, kind: "screen", what: "A page.", screen: screen([], { path: `/${id}` }) })), links: [] })
+/** How often the map was saved while `what` runs; no file is written between `hold` and `go`. */
+async function writes(what: (saved: () => number, hold: () => void, go: () => void) => Promise<void>) {
+  const { open, rename } = fs.promises
+  let held: Promise<void> | undefined
+  let go = () => {}
+  let saved = 0
+  fs.promises.open = (async (...a: Parameters<typeof open>) => (await held, open(...a))) as typeof open
+  fs.promises.rename = async (from, to) => (await rename(from, to), void (path.basename(String(to)) === "flow.json" && saved++))
+  try {
+    await what(() => saved, () => void (held = new Promise((r) => (go = r))), () => go())
+  } finally {
+    go()
+    Object.assign(fs.promises, { open, rename })
+  }
+}
+
+test("pictures taken together are shown as they come and saved once: at the end, on a stop, and before a quit", async () => {
+  const h = await boot()
+  const taken = () => Object.keys(flow(h).pictures).join("")
+  const onDisk = () => {
+    const dir = path.join(h.dir, "flows")
+    const at = path.join(dir, fs.readdirSync(dir)[0]!)
+    return Object.keys(JSON.parse(fs.readFileSync(path.join(at, "flow.json"), "utf8")).pictures).join("") + fs.readdirSync(at).filter((f) => f.endsWith(".jpg")).length
+  }
+  /** Takes them, up to a page that never comes. */
+  const upTo = async (last: string) => {
+    h.page.walk = (to) => (to.url?.endsWith(last) ? new Promise(() => undefined) : {})
+    await h.cmd("takeFlowPictures")
+    await until(() => flow(h).picturing && h.page.calls.some((c) => c[0] === "walk" && (c[1] as { url: string }).url.endsWith(last)))
+  }
+  try {
+    await h.ready()
+    withPictures(h)
+    await mapped(h, screens())
+    await until(() => onDisk() === "0")
+    await sleep(50)
+    await writes(async (saved) => {
+      await upTo("/c")
+      assert.deepEqual([taken(), flow(h).picturing, onDisk(), saved()], ["ab", { done: 2, total: 4 }, "2", 0])
+      await h.cmd("openFlow", false)
+      await until(() => onDisk() === "ab2")
+      assert.equal(saved(), 1)
+    })
+    await upTo("/d")
+    await h.relaunch()
+    buried(h)
+    await until(() => h.snap().session)
+    assert.equal(taken(), "abc")
+
+    await mapped(h, { ...screens(), title: "Again", steps: screens().steps.map((s) => ({ ...s, screen: { ...s.screen, path: `/again${s.screen.path}` } })) })
+    await until(() => onDisk() === "0")
+    await sleep(50)
+    withPictures(h)
+    await writes(async (saved) => {
+      await h.cmd("takeFlowPictures")
+      await until(() => !flow(h).picturing)
+      await until(() => onDisk() === "abcd4")
+      await sleep(50)
+      assert.equal(saved(), 1)
+    })
+  } finally {
+    await h.close()
+  }
+})
+
+test("a map asked for while pictures are taken, and never sent, leaves the map there was with its pictures", async () => {
+  const dir = folder("flows-refused")
+  let refuse: (() => void) | undefined
+  let last = ""
+  const page = {
+    state: () => ({ url: last || `${SITE}/`, loading: false }), busy: async () => false, holdFrames: () => () => {}, load() {},
+    capture: async () => shot(last),
+    walk: async (to: { url: string }) => ((last = to.url), to.url.endsWith("/c") ? new Promise(() => undefined) : {}),
+  }
+  const flows = createFlows({
+    dataDir: dir, project: () => ({ directory: "/p" }), origin: () => SITE, page: () => page as never, boardOpen: () => false, preview() {},
+    frame: async () => 800, serial: (job) => job(), open: async () => ({ session: "s", message: "m" }),
+    send: async (_to, text) => (text.includes("another") ? new Promise((_, no) => (refuse = () => no(new Error("no agent")))) : undefined),
+    waits: async () => true, cancel: async () => {}, halt: async () => false, carryOn() {}, resume: async () => {}, onChange() {}, log() {},
+  })
+  const files = () => fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => /\.(jpg|json)$/.test(f)).length
+  await flows.start("how it works")
+  flows.event({ type: "inbox", session: "s", id: "m", status: "working" } as never)
+  flows.command({ directory: "/p" }, { op: "flow.set", map: screens() } as never)
+  flows.event({ type: "run", session: "s", status: "succeeded" } as never)
+  await flows.takePictures()
+  await until(() => flows.state()?.picturing?.done === 2)
+  const asking = flows.start("another")
+  await until(() => refuse)
+  await sleep(50)
+  assert.equal(files(), 3)
+  refuse!()
+  await assert.rejects(asking, /no agent/)
+  await flows.dispose()
+  assert.deepEqual([files(), Object.keys(flows.state()!.pictures), flows.state()!.flow!.title], [3, ["a", "b"], map().title])
+  assert.match(String(await flows.picture("a")), /^data:image/)
+})
+
+test("a picture is read while another file is written, and is not taken for gone while it is on its way", async () => {
+  const h = await boot()
+  const read = async (id: string) => Buffer.from(String(await h.cmd("flowPicture", id)).split(",")[1] ?? "", "base64").toString()
+  const late = <T>(p: Promise<T>) => Promise.race([p, sleep(300).then(() => "late" as const)])
+  try {
+    await h.ready()
+    withPictures(h)
+    await mapped(h, screens())
+    await h.cmd("takeFlowPictures")
+    await until(() => !flow(h).picturing && Object.keys(flow(h).pictures).length === 4)
+    await sleep(50)
+    await writes(async (_, hold, go) => {
+      hold()
+      await h.cmd("editFlow", { op: "title", step: "a", title: "A" })
+      assert.deepEqual(await late(Promise.all(["a", "b", "c", "d"].map(read))), ["a", "b", "c", "d"].map((id) => `${SITE}/${id}`))
+
+      const dir = path.join(h.dir, "flows")
+      for (const f of fs.readdirSync(dir, { recursive: true }).map(String)) if (f.endsWith(".jpg")) fs.rmSync(path.join(dir, f))
+      await h.cmd("navigate", `${SITE}/by-hand`)
+      const using = h.cmd("useFlowPage", "a")
+      await sleep(50)
+      const [a, b] = [read("a"), read("b")]
+      assert.equal(await late(a), "late")
+      assert.equal(!!flow(h).pictures.a, true)
+      go()
+      await using
+      assert.deepEqual([await a, await b], [`${SITE}/by-hand`, ""])
+      assert.deepEqual(Object.keys(flow(h).pictures).sort(), ["a", "c", "d"])
+    })
+  } finally {
+    await h.close()
+  }
+})
+
 // Caught 2027-01-01, in review: each left the map at work for ever, or went on with one that was gone.
 test("what goes away while something of the map is under way takes it along", async () => {
   const h = await boot()

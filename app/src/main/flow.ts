@@ -322,7 +322,7 @@ function readPicture(x: unknown): FlowPicture | undefined {
 export function createFlows(deps: FlowsDeps): Flows {
   const { log, onChange } = deps
   const places = new Map<string, Place>()
-  /** The files of one project are written, read and removed one at a time, in the order asked. */
+  /** The files of one project are written and removed one at a time, in the order asked. */
   const queue = createQueue()
   let run: Run | undefined
   /** How many documents the page has had: one that reloaded is not where it was. */
@@ -455,6 +455,9 @@ export function createFlows(deps: FlowsDeps): Flows {
     void queue.run(place.dir, async () => {
       delete place.dirty
       const held = place.held
+      // (The agent does not have the message yet, and may never: until then the map that was there,
+      // and its pictures, are left as they are. A save follows either way.)
+      if (held?.work && !held.work.sent && !held.flow) return
       const file = path.join(place.dir, "flow.json")
       try {
         if (held?.flow) await write(file, JSON.stringify({ version: VERSION, ask: held.ask, flow: held.flow, base: held.base, pictures: Object.fromEntries(held.pictures) }))
@@ -611,6 +614,8 @@ export function createFlows(deps: FlowsDeps): Flows {
     run = undefined
     if (!was) return
     was.walk?.abort()
+    // (Here and not in `takePictures`: a quit waits for what is asked for by now.)
+    if (was.held.picturing) save(was.place)
     delete was.held.picturing
     if (was.held.shown?.state === "walking") delete was.held.shown
   }
@@ -779,7 +784,8 @@ export function createFlows(deps: FlowsDeps): Flows {
           // (Gone while it was written: the save that follows removes the file.)
           return its() && !!held.pictures.set(step.id, picture)
         })
-        save(place)
+        // (One of several: they are saved together, once they are all taken or the run is stopped.)
+        if (run !== r || !held.picturing) save(place)
         if (kept) onChange()
         return kept
       } catch (err) {
@@ -818,6 +824,7 @@ export function createFlows(deps: FlowsDeps): Flows {
         onChange()
       }
       delete held.picturing
+      save(place)
       const shown = held.shown && held.shown.state !== "still" ? stepOf(held.flow, held.shown.step) : undefined
       if (shown?.screen) return show(r, shown as FlowStep & { screen: FlowScreen })
       finish(r)
@@ -983,11 +990,15 @@ export function createFlows(deps: FlowsDeps): Flows {
     async picture(id) {
       const place = current()
       const held = place?.held
-      if (!place || typeof id !== "string" || !held?.pictures.has(id)) return null
-      const bytes = await queue.run(place.dir, () => fs.promises.readFile(path.join(place.dir, pictureFile(id))).catch(() => undefined))
+      const picture = typeof id === "string" ? held?.pictures.get(id) : undefined
+      if (!place || !held || !picture) return null
+      const read = () => fs.promises.readFile(path.join(place.dir, pictureFile(id))).catch(() => undefined)
+      // (At once, and beside the others: a file is there whole or not at all. One that is not may be
+      // on its way, so it is looked for again after what is being written.)
+      const bytes = (await read()) ?? (await queue.run(place.dir, read))
       if (bytes) return `${JPEG}${bytes.toString("base64")}`
       // Its file is gone: it has no picture then, and can have one again.
-      if (held.pictures.delete(id)) onChange()
+      if (place.held === held && held.pictures.get(id) === picture && held.pictures.delete(id)) onChange()
       return null
     },
 
