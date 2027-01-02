@@ -39,6 +39,30 @@ const PAGE = `<!doctype html><title>site</title><style>body { margin: 20px } #ve
 <div id="host"></div><script>host.attachShadow({ mode: "open" }).innerHTML = '<button onclick="log(&quot;shadow&quot;)">Inside</button>'</script>
 <div style="height: 2000px"></div><p>Far <b>down here</b></p>`
 
+/** Each way an element has a name, and what stands in the way of reading it. */
+const NAMES = `<!doctype html><meta charset="utf-8"><title>Show later</title><style>[hidden] { display: none }</style>
+<script>window.pressed = []; const log = (x) => pressed.push(x)</script>
+<div hidden><button onclick="log('hidden')">Show later</button></div>
+<p>Show later</p><button onclick="log('split')">Show<i hidden> nothing</i>\n  <b>later</b></button>
+<button onclick="log('upper')" style="text-transform: uppercase">Straße</button>
+<button onclick="log('alt')"><img alt="Basket" width="20" height="20"></button>
+<button onclick="log('svg')"><svg width="20" height="20"><title>Search</title></svg></button>
+<button onclick="log('bin')">Tidy <svg width="20" height="20"><title>Delete all</title></svg></button>
+<b id="by1" hidden>Open</b><b id="by2">settings</b><button aria-labelledby="by1 by2" onclick="log('by')">x</button>
+<input type="button" value="Go back" onclick="log('value')">
+<label hidden for="tick">Remember</label><input id="tick" type="checkbox" onclick="log('label')">
+<span id="plain">Unfold</span>
+<div id="host"></div><div id="far">Slot<b>ted</b></div>
+<p id="long">Total of all</p><p id="total">Total</p><input id="mail" placeholder="Your address">
+<select id="choice"><option hidden>Choose a country</option><option>Norway</option></select>
+<details>Not to be seen</details>
+<div id="twice"><b>First</b> <span><i hidden>First</i><b>second</b></span></div>
+<script>
+  plain.addEventListener("click", () => log("plain"))
+  host.attachShadow({ mode: "open" }).innerHTML = '<button onclick="log(&quot;deep&quot;)"><i hidden>Not </i>In <b>here</b></button>'
+  far.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>"
+</script>`
+
 const watchdog = setTimeout(() => (console.error("timed out"), app.exit(1)), 60_000)
 app.whenReady().then(async () => {
   await heavyLock("flow walk e2e")
@@ -50,7 +74,7 @@ app.whenReady().then(async () => {
     if (q.url === "/favicon.ico") return void r.writeHead(404).end()
     loads++
     r.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" })
-    r.end(q.url === "/two" ? "<h1>Second</h1><button onclick=\"document.title='pressed'\">Go on</button>" : PAGE.replace("OTHER", elsewhere))
+    r.end(q.url === "/two" ? "<h1>Second</h1><button onclick=\"document.title='pressed'\">Go on</button>" : q.url === "/names" ? NAMES : PAGE.replace("OTHER", elsewhere))
   }).listen(0, "127.0.0.1")
   await new Promise((r) => site.once("listening", r))
   const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/`
@@ -104,6 +128,28 @@ app.whenReady().then(async () => {
   r = await walk(["Elsewhere"], "", { url, asked: true })
   check("a link to another site goes there on the reviewer's word alone", wc.getURL() === elsewhere, wc.getURL())
   check("…and nothing is pressed on it", (await walk(["Account"], "", { origin: new URL(url).origin, asked: true })).missing === "Account")
+
+  const names = { url: `${url}names` }
+  const by = [] as string[]
+  const ways = { "Show later": "split", STRASSE: "upper", Basket: "alt", Search: "svg", "Open settings": "by", "go  back": "value", Remember: "label", Unfold: "plain", "In here": "deep" }
+  for (const label of Object.keys(ways)) by.push((await walk([label], "", names), await pressed()).join("+"))
+  check("a button is found by any name it has, before a plain element with the same one", by.join() === Object.values(ways).join(), by)
+  check("…and is not pressed when a picture in it says that it is risky", (await walk(["Tidy"], "", names)).stopped === 0 && !(await pressed()).length)
+  const looks = [] as unknown[]
+  for (const [look, id] of [["Total", "total"], ["otal of", "long"], ["slotted", "far"], ["your address", "mail"], ["Choose a country", "choice"], ["First second", "twice"]] as const) {
+    const box = (await walk([], look, names)).look
+    const at = (await wc.executeJavaScript(`(({ x, y, width, height }) => ({ x, y, width, height }))(document.getElementById("${id}").getBoundingClientRect())`)) as unknown
+    if (!box || JSON.stringify(box) !== JSON.stringify(at)) looks.push([look, box, at])
+  }
+  check("what a step is about is the element with that whole name, or else with it in one", !looks.length, looks)
+  check("…and not what a closed part of the page has", !(await walk([], "Not to be seen", names)).look)
+
+  const world = wc.executeJavaScriptInIsolatedWorld
+  let [asked, sent] = [0, 0]
+  wc.executeJavaScriptInIsolatedWorld = (id, sources) => (asked++, /const PRESS =/.test(sources[0]!.code) && sent++, world.call(wc, id, sources))
+  await walk(["Next page", "Nowhere"])
+  wc.executeJavaScriptInIsolatedWorld = world
+  check("each document is sent the walker once, however often it is asked", sent === 2 && asked > 8, [sent, asked])
 
   const stop = new AbortController()
   const t0 = Date.now()
